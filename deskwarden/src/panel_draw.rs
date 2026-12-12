@@ -40,9 +40,9 @@ use eframe::egui::Color32;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    CreatePen, CreateSolidBrush, DeleteObject, LineTo, MoveToEx, SelectObject,
+    CreateSolidBrush, DeleteObject, SelectObject,
     SetBkMode, SetTextColor, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, HDC, HFONT, PS_SOLID, TRANSPARENT,
+    DT_VCENTER, HDC, HFONT, TRANSPARENT,
 };
 
 // ---------------------------------------------------------------------------
@@ -381,48 +381,39 @@ pub fn draw_accent_link(hdc: HDC, rc: RECT, label: &str, font: HFONT, hot: bool)
     }
 }
 
-/// The ✕ as two strokes. `weight` is in DEVICE pixels.
+/// The ✕ as two strokes: the design's own `CLOSE` glyph (`kit::icon::glyph`),
+/// antialiased, round-capped, 40 % of `rc` across. `weight` is in DEVICE pixels.
 pub fn draw_close_x(hdc: HDC, rc: RECT, weight: i32, ink: Color32) {
-    unsafe {
-        let pen = CreatePen(PS_SOLID, weight.max(1), rgb(ink));
-        let old = SelectObject(hdc, pen);
-        let w = rc.right - rc.left;
-        let pad = w * 3 / 10;
-        let _ = MoveToEx(hdc, rc.left + pad, rc.top + pad, None);
-        let _ = LineTo(hdc, rc.right - pad, rc.bottom - pad);
-        let _ = MoveToEx(hdc, rc.right - pad, rc.top + pad, None);
-        let _ = LineTo(hdc, rc.left + pad, rc.bottom - pad);
-        SelectObject(hdc, old);
-        let _ = DeleteObject(pen);
-    }
+    let w = (rc.right - rc.left).min(rc.bottom - rc.top) as f32;
+    // The glyph's strokes span half of its 24-unit box; 40 % of `rc` across
+    // means the box is 0.8 of it.
+    let side = w * 0.8;
+    let (cx, cy) = ((rc.left + rc.right) as f32 / 2.0, (rc.top + rc.bottom) as f32 / 2.0);
+    let r = (cx - side / 2.0, cy - side / 2.0, cx + side / 2.0, cy + side / 2.0);
+    crate::skia_paint::paint(hdc, rc, |c| c.icon(r, crate::kit::icon::glyph::CLOSE, weight.max(1) as f32, rgb(ink)));
 }
 
-/// The regenerate glyph (D 1.8): a circular arrow, stroked, in `rc`.
+/// The regenerate glyph (D 1.8): the design's circular arrow (`glyph::GEN`),
+/// stroked, in `rc`.
 pub fn draw_regenerate_icon(hdc: HDC, rc: RECT, ink: Color32, scale: i32) {
-    use windows::Win32::Graphics::Gdi::Polyline;
-    unsafe {
-        let w = (rc.right - rc.left).min(rc.bottom - rc.top);
-        let cx = (rc.left + rc.right) / 2;
-        let cy = (rc.top + rc.bottom) / 2;
-        let r = w / 2;
-        let pen = CreatePen(PS_SOLID, px(2, scale).max(1), rgb(ink));
-        let old = SelectObject(hdc, pen);
-        // A circle open at the upper right, with a two-stroke head. A polyline
-        // and not GDI's `Arc`: the tray's tile showed only the head with it
-        // (the arc's direction and endpoint rules left no stroke at all).
-        let at = |deg: f32| {
-            let rad = deg.to_radians();
-            POINT { x: cx + (r as f32 * rad.cos()).round() as i32, y: cy + (r as f32 * rad.sin()).round() as i32 }
-        };
-        let ring: Vec<POINT> = (0..=44).map(|i| at(-60.0 - 330.0 * i as f32 / 44.0)).collect();
-        let _ = Polyline(hdc, &ring);
-        let _ = MoveToEx(hdc, cx + r / 2, cy - r - px(2, scale), None);
-        let _ = LineTo(hdc, cx + r / 2, cy - r + px(3, scale));
-        let _ = MoveToEx(hdc, cx + r / 2, cy - r + px(3, scale), None);
-        let _ = LineTo(hdc, cx + r - px(3, scale), cy - r + px(3, scale));
-        SelectObject(hdc, old);
-        let _ = DeleteObject(pen);
-    }
+    draw_glyph_in(hdc, rc, crate::kit::icon::glyph::GEN, 1.15, px(2, scale).max(1), ink);
+}
+
+/// Strokes the 24 x 24 design glyph `d` into a square `zoom` times the shorter
+/// side of `rc`, centred in it, `stroke` DEVICE pixels wide. The paint's bounds
+/// are `rc` grown by whatever the zoom pushes outside it.
+fn draw_glyph_in(hdc: HDC, rc: RECT, d: &str, zoom: f32, stroke: i32, ink: Color32) {
+    let side = (rc.right - rc.left).min(rc.bottom - rc.top) as f32 * zoom;
+    let (cx, cy) = ((rc.left + rc.right) as f32 / 2.0, (rc.top + rc.bottom) as f32 / 2.0);
+    let r = (cx - side / 2.0, cy - side / 2.0, cx + side / 2.0, cy + side / 2.0);
+    let pad = stroke as f32 + 2.0;
+    let bounds = RECT {
+        left: (r.0 - pad).floor() as i32,
+        top: (r.1 - pad).floor() as i32,
+        right: (r.2 + pad).ceil() as i32,
+        bottom: (r.3 + pad).ceil() as i32,
+    };
+    crate::skia_paint::paint(hdc, bounds, |c| c.icon(r, d, stroke as f32, rgb(ink)));
 }
 
 // ---------------------------------------------------------------------------
@@ -481,78 +472,25 @@ pub fn draw_icon_button_frame(hdc: HDC, rc: RECT, hot: bool, live: bool, scale: 
     ink
 }
 
-/// The circular arrow D 1.8's regenerate button carries: a three-quarter turn,
-/// stroked 2 px, open at the upper right with an arrowhead on the free end,
-/// centred in `rc` (DEVICE pixels).
-///
-/// Drawn as a polyline rather than with `Arc`: the arc's end points have to be
-/// given as rays, which leaves the head's position to rounding; here the arc's
-/// last point *is* the head's tip.
+/// The circular arrow D 1.8's regenerate button carries: the design's refresh
+/// glyph (`glyph::GEN`), stroked 2 px, open at the upper right with the
+/// arrowhead on the free end, centred in `rc` (DEVICE pixels).
 pub fn draw_refresh_icon(hdc: HDC, rc: RECT, ink: Color32, scale: i32) {
-    unsafe {
-        let side = (rc.right - rc.left).min(rc.bottom - rc.top);
-        let cx = (rc.left + rc.right) / 2;
-        let cy = (rc.top + rc.bottom) / 2;
-        let r = (side * 40 / 100).max(3) as f64;
-        // Screen y grows downward, so the sine is negated to open the gap at the
-        // top right.
-        let start = 50.0_f64.to_radians();
-        let sweep = 280.0_f64.to_radians();
-        let steps = 28;
-        let point = |angle: f64| POINT {
-            x: cx + (r * angle.cos()).round() as i32,
-            y: cy - (r * angle.sin()).round() as i32,
-        };
-        let pen = CreatePen(PS_SOLID, px(2, scale).max(1), rgb(ink));
-        let old = SelectObject(hdc, pen);
-        let arc: Vec<POINT> = (0..=steps)
-            .map(|i| point(start + sweep * f64::from(i) / f64::from(steps)))
-            .collect();
-        let _ = windows::Win32::Graphics::Gdi::Polyline(hdc, &arc);
-        // The head sits on the arc's free end (the last point), its two barbs
-        // pointing back along the tangent.
-        if let Some(tip) = arc.last().copied() {
-            let head = (side * 22 / 100).max(2);
-            let barbs = [
-                POINT { x: tip.x + head, y: tip.y - head / 2 },
-                tip,
-                POINT { x: tip.x + head / 2, y: tip.y + head },
-            ];
-            let _ = windows::Win32::Graphics::Gdi::Polyline(hdc, &barbs);
-        }
-        SelectObject(hdc, old);
-        let _ = DeleteObject(pen);
-    }
+    draw_glyph_in(hdc, rc, crate::kit::icon::glyph::GEN, 1.05, px(2, scale).max(1), ink);
 }
 
-/// The copy glyph (D 1.8's sibling of the regenerate icon): a rounded square
-/// and the L-shaped corner of the one behind it, stroked, centred in `rc`.
+/// The copy glyph (D 1.8's sibling of the regenerate icon): the design's `COPY`
+/// -- a square and the L-shaped corner of the one behind it -- stroked, centred
+/// in `rc`.
 pub fn draw_copy_icon(hdc: HDC, rc: RECT, ink: Color32, scale: i32) {
-    unsafe {
-        let side = (px(18, scale)).max(8);
-        let left = (rc.left + rc.right - side) / 2;
-        let top = (rc.top + rc.bottom - side) / 2;
-        // The spec's glyph on a 24 grid: `rect x9 y9 12x12 rx2` and
-        // `M5 15V5a2 2 0 0 1 2-2h10`, scaled to `side`.
-        let u = |v: i32| v * side / 24;
-        let pen = CreatePen(PS_SOLID, px(2, scale).max(1), rgb(ink));
-        let old_pen = SelectObject(hdc, pen);
-        // The front square is an antialiased ring (the card's shapes all go through
-        // `win32_draw`'s painter, never GDI's hard-edged `RoundRect`).
-        crate::win32_draw::aa_round_ring(
-            hdc,
-            RECT { left: left + u(9), top: top + u(9), right: left + u(21), bottom: top + u(21) },
-            u(4).max(2),
-            rgb(ink),
-            px(2, scale).max(1),
-        );
-        let _ = MoveToEx(hdc, left + u(5), top + u(15), None);
-        let _ = LineTo(hdc, left + u(5), top + u(5));
-        let _ = LineTo(hdc, left + u(7), top + u(3));
-        let _ = LineTo(hdc, left + u(17), top + u(3));
-        SelectObject(hdc, old_pen);
-        let _ = DeleteObject(pen);
-    }
+    let side = px(18, scale).max(8);
+    let square = RECT {
+        left: (rc.left + rc.right - side) / 2,
+        top: (rc.top + rc.bottom - side) / 2,
+        right: (rc.left + rc.right - side) / 2 + side,
+        bottom: (rc.top + rc.bottom - side) / 2 + side,
+    };
+    draw_glyph_in(hdc, square, crate::kit::icon::glyph::COPY, 1.0, px(2, scale).max(1), ink);
 }
 
 // ---------------------------------------------------------------------------
@@ -1008,30 +946,18 @@ pub fn check_points(progress: f32) -> Vec<(f32, f32)> {
 pub fn draw_done_check(hdc: HDC, centre: POINT, scale: i32, elapsed_ms: u32) {
     let r = (px(DONE_DISC, scale) as f32 / 2.0 * ring_scale(elapsed_ms)).round() as i32;
     crate::win32_draw::aa_circle(hdc, centre.x, centre.y, r, rgb(crate::gdi_palette::done_wash()), None);
-    unsafe {
-        let points = check_points(check_progress(elapsed_ms));
-        if points.len() < 2 {
-            return;
-        }
-        // 42 px mark from a 24-unit path, drawn at the design's 2.6 stroke.
-        let unit = px(DONE_MARK, scale) as f32 / 24.0;
-        let to = |p: (f32, f32)| POINT {
-            x: centre.x + ((p.0 - 12.0) * unit).round() as i32,
-            y: centre.y + ((p.1 - 12.0) * unit).round() as i32,
-        };
-        // A `PS_SOLID` pen wider than one pixel is a geometric pen with round
-        // caps and joins, which is what the design's `stroke-linecap: round` is.
-        let pen = CreatePen(PS_SOLID, (2.6 * unit).round().max(1.0) as i32, rgb(crate::gdi_palette::done_mark()));
-        let old = SelectObject(hdc, pen);
-        let first = to(points[0]);
-        let _ = MoveToEx(hdc, first.x, first.y, None);
-        for p in &points[1..] {
-            let q = to(*p);
-            let _ = LineTo(hdc, q.x, q.y);
-        }
-        SelectObject(hdc, old);
-        let _ = DeleteObject(pen);
+    let points = check_points(check_progress(elapsed_ms));
+    if points.len() < 2 {
+        return;
     }
+    // 42 px mark from a 24-unit path, drawn at the design's 2.6 stroke, with the
+    // round caps and joins of its `stroke-linecap: round`.
+    let unit = px(DONE_MARK, scale) as f32 / 24.0;
+    let device: Vec<(f32, f32)> = points
+        .iter()
+        .map(|p| (centre.x as f32 + (p.0 - 12.0) * unit, centre.y as f32 + (p.1 - 12.0) * unit))
+        .collect();
+    crate::skia_paint::line(hdc, &device, false, (2.6 * unit).max(1.0), rgb(crate::gdi_palette::done_mark()));
 }
 
 #[cfg(test)]

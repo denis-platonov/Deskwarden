@@ -94,10 +94,39 @@
 //! that matters. See the entry in that file's `OPENS_NO_WINDOW`.
 
 use crate::kit::tokens::Palette;
-use crate::win32_draw::{coverage, rounded_rect_sdf};
 use eframe::egui::Color32;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
+
+// ---------------------------------------------------------------------------
+// The shell's own silhouette maths.
+//
+// The shell is composed per pixel -- the card colour, its hairline and the
+// blurred shadow beneath, premultiplied, with the footprint carved out for a
+// shadow-only look -- and the shadow's mask is evaluated on a coarse grid. That
+// is an analytic job (distance to the curve, one pixel of ramp), not a
+// rasterising one, so it keeps its own exact signed distance rather than going
+// through `crate::skia_paint`, which is for the shapes the cards draw with GDI.
+// It is not jagged: `the_corner_is_antialiased_not_stepped` pins it.
+// ---------------------------------------------------------------------------
+
+/// The signed distance from the point `(px, py)` to the edge of the rounded
+/// rectangle `[0, w] x [0, h]` whose corners have radius `r`: negative inside,
+/// zero on the edge, positive outside. `r` is clamped to what fits. Pure.
+fn rounded_rect_sdf(px: f32, py: f32, w: f32, h: f32, r: f32) -> f32 {
+    let r = r.clamp(0.0, (w.min(h) / 2.0).max(0.0));
+    let qx = (px - w / 2.0).abs() - (w / 2.0 - r);
+    let qy = (py - h / 2.0).abs() - (h / 2.0 - r);
+    let outside = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
+    let inside = qx.max(qy).min(0.0);
+    outside + inside - r
+}
+
+/// How much of a pixel whose centre is `d` from the edge the shape covers: all
+/// of it a half pixel inside, none a half pixel outside, linear between. Pure.
+fn coverage(d: f32) -> f32 {
+    (0.5 - d).clamp(0.0, 1.0)
+}
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{

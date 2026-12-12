@@ -200,6 +200,10 @@ pub mod session_store;
 pub mod settings;
 pub mod signature;
 pub mod single_instance;
+/// Antialiased shapes for the bare-Win32 cards, drawn by tiny-skia (already
+/// linked through `resvg`): rounded rects, rings, discs, strokes and the
+/// design's icon paths. Text stays on GDI.
+pub mod skia_paint;
 /// The one place in this repository a test HTTP server is stood up -- the
 /// hand-rolled listener that replaced `mockito`, whose 1.7.2 server resets
 /// accepted connections (`os error 10054`). Test-only at the declaration,
