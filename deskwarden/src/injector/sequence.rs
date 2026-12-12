@@ -45,14 +45,14 @@
 //! Per-token would still be too coarse: `{PASSWORD}` is one token and could
 //! be a 60-character passphrase. Per-*character* would be too fine -- a
 //! `GetForegroundWindow` between every keystroke triples the cost of the one
-//! operation that is already deliberately slowed to 3ms/char, and it buys
+//! operation that is already deliberately slowed to 15ms/char, and it buys
 //! nothing, because the gap it would close is microseconds wide.
 //!
 //! The gap that actually matters is measured in *time*, not tokens. So
 //! [`plan`] chops every run of typed text into chunks whose projected
 //! duration is at most [`MAX_BURST`], using the sequence's own current
 //! `{DELAY=n}` rate to project it. Whatever the rate, the window between two
-//! foreground checks is bounded by a quarter of a second, and a `{DELAY}` --
+//! foreground checks is bounded by half a second, and a `{DELAY}` --
 //! the long gap, the dangerous one -- is *always* followed by a check before
 //! anything is typed.
 //!
@@ -112,9 +112,17 @@ use zeroize::Zeroize;
 ///
 /// Controls that do per-character work on their own UI thread -- the game
 /// launchers the SendInput fallback exists for, in particular -- drop
-/// characters delivered faster than this. Three milliseconds is imperceptible
-/// to the user and substantially reduces the risk; it is a mitigation and not
-/// a guarantee, since detecting a partially delivered batch is out of scope.
+/// characters delivered faster than this. It is a mitigation and not a
+/// guarantee, since detecting a partially delivered batch is out of scope.
+///
+/// **Fifteen milliseconds, not the three it used to be.** At 3ms an Electron
+/// app's sign-in form (mabl's Email field) lost letters from the middle of a
+/// typed address: Chromium hands each key to its renderer asynchronously, and
+/// a page that re-renders its field on every keystroke can drop one that
+/// arrives before the last re-render is done. Fifteen is still about 67
+/// characters a second -- a forty-character username and password in about
+/// 0.6s -- and keeps every burst far inside [`MAX_SEQUENCE`]. A slower app can
+/// still be given more with `{DELAY=n}`.
 ///
 /// **The one such constant in the crate.** `send_input` used to hold a second
 /// 3ms literal of its own for the default fill's straight-line typing. The
@@ -122,17 +130,23 @@ use zeroize::Zeroize;
 /// [`crate::injector::default_plan`]), so a fill with no `{DELAY=n}` types at
 /// this rate because it is stamped with this constant, rather than because two
 /// literals happen to agree.
-pub const DEFAULT_RATE: Duration = Duration::from_millis(3);
+pub const DEFAULT_RATE: Duration = Duration::from_millis(15);
 
 /// The longest a single uninterrupted burst of typing may be projected to
 /// take before [`plan`] splits it, so [`run`] can re-verify foreground.
 ///
-/// A quarter of a second is chosen against the thing it is defending: a human
-/// alt-tabbing. Nobody switches windows and starts reading in under 250ms, so
-/// a burst this short cannot straddle a switch the user could notice, while
-/// still being ~80 characters at the default rate -- long enough that the
-/// common case (one password, one burst) costs exactly one extra check.
-pub const MAX_BURST: Duration = Duration::from_millis(250);
+/// Half a second is chosen against the thing it is defending: a human
+/// alt-tabbing. Switching windows and starting to type in the new one takes
+/// longer than that, so a burst this short cannot straddle a switch the user
+/// could act on, while still being ~33 characters at the default rate -- long
+/// enough that the common case (one username, one password, one burst each)
+/// costs exactly one extra check.
+///
+/// **It was a quarter of a second while [`DEFAULT_RATE`] was 3ms**, which was
+/// ~80 characters. When the rate went to 15ms that would have cut an ordinary
+/// email address in two; the bound doubled so a burst still holds a whole
+/// credential.
+pub const MAX_BURST: Duration = Duration::from_millis(500);
 
 /// What one `SendInput` call costs, charged by [`Step::projected`] on top of
 /// the sleep, once per UTF-16 unit typed and once per key press.
@@ -169,7 +183,7 @@ pub const MAX_BURST: Duration = Duration::from_millis(250);
 /// that the estimate is no longer of zero, and no longer describes a call the
 /// keyboard provably makes as costing nothing.
 ///
-/// At [`DEFAULT_RATE`] this is 0.3% of a keystroke and at [`MIN_RATE`] 1%, so
+/// At [`DEFAULT_RATE`] this is under 0.1% of a keystroke and at [`MIN_RATE`] 1%, so
 /// it does not meaningfully shrink an ordinary fill; its whole effect is on
 /// the two cases where the sleep was small or absent.
 pub const SEND_INPUT_COST: Duration = Duration::from_micros(10);
@@ -1173,7 +1187,10 @@ mod refusal_lifetime_tests {
         // mid-parse flush is that the password is in a step which is **not the
         // last** -- there is a `{TAB}` after it, which is exactly what forced
         // the flush that the refusing token then abandons.
-        let prefix = plan(&parse("{PASSWORD}{TAB}"), &values()).expect("the prefix plans");
+        // `{DELAY=3}` first: at the default rate the 40-character probe is
+        // chopped into two bursts and no single step holds it whole, which is
+        // the plaintext the probe watches for. Three milliseconds keeps it one.
+        let prefix = plan(&parse("{DELAY=3}{PASSWORD}{TAB}"), &values()).expect("the prefix plans");
         let before_the_last = &prefix.steps()[..prefix.len() - 1];
         assert!(
             before_the_last
@@ -1186,15 +1203,15 @@ mod refusal_lifetime_tests {
 
         for sequence in [
             // Unresolved -- a custom field the item has not got.
-            "{PASSWORD}{TAB}{S:NOPE}",
+            "{DELAY=3}{PASSWORD}{TAB}{S:NOPE}",
             // Unsupported -- a construct this build cannot type.
-            "{PASSWORD}{TAB}{PICKCHARS}",
+            "{DELAY=3}{PASSWORD}{TAB}{PICKCHARS}",
             // DanglingModifier, from the end-of-token-list check.
-            "{PASSWORD}{TAB}+",
+            "{DELAY=3}{PASSWORD}{TAB}+",
             // Unsupported -- a grouping.
-            "{PASSWORD}{TAB}(x)",
+            "{DELAY=3}{PASSWORD}{TAB}(x)",
             // DanglingModifier, from the in-loop check: a different `return`.
-            "{PASSWORD}{TAB}+hello",
+            "{DELAY=3}{PASSWORD}{TAB}+hello",
         ] {
             let tokens = parse(sequence);
             let mut refused = false;
@@ -1552,7 +1569,7 @@ mod plan_tests {
         let long = "x".repeat(500);
         let v = Resolved { password: &long, ..values() };
         let p = plan(&parse("{PASSWORD}"), &v).unwrap();
-        assert!(p.len() > 1, "500 chars at 3ms is 1.5s and must not be one burst");
+        assert!(p.len() > 1, "500 chars at the default rate is 7.5s and must not be one burst");
         for step in p.steps() {
             assert!(
                 step.projected() <= MAX_BURST,

@@ -81,22 +81,35 @@ pub fn sample_for(text_step_index: usize) -> &'static str {
 /// `rate` is carried through unchanged: it is what the keyboard sleeps
 /// between characters, and rewriting it would make the rehearsal's timing a
 /// story about a sequence the user is not going to send.
+///
+/// **Back-to-back text steps are one act.** [`sequence::plan`] joins every
+/// contiguous run of typing into one run, so two text steps in a row only ever
+/// come from that run being chopped into bursts -- a long password split for
+/// its foreground checks. Each burst used to get a sample of its own, so a
+/// rehearsal of a long password typed the password sample twice.
 pub fn substitute(steps: &[Step]) -> Vec<Step> {
     let mut text_seen = 0usize;
-    steps
-        .iter()
-        .map(|step| match step {
+    let mut out = Vec::with_capacity(steps.len());
+    let mut after_text = false;
+    for step in steps {
+        match step {
             Step::Text { rate, .. } => {
-                let text = sample_for(text_seen).to_string();
-                text_seen += 1;
-                Step::Text { text, rate: *rate }
+                if !after_text {
+                    let text = sample_for(text_seen).to_string();
+                    text_seen += 1;
+                    out.push(Step::Text { text, rate: *rate });
+                }
+                after_text = true;
+                continue;
             }
             // Untouched, deliberately: the pauses and the key presses are the
             // half of the timing a user is rehearsing to check.
-            Step::Key { key, mods } => Step::Key { key, mods: *mods },
-            Step::Wait(d) => Step::Wait(*d),
-        })
-        .collect()
+            Step::Key { key, mods } => out.push(Step::Key { key, mods: *mods }),
+            Step::Wait(d) => out.push(Step::Wait(*d)),
+        }
+        after_text = false;
+    }
+    out
 }
 
 /// The plan a rehearsal actually sends: [`substitute`], re-chunked and
@@ -457,12 +470,32 @@ mod tests {
     /// A burst-splitting sequence: the transcript joins the chunks back up, so
     /// `acts` stays a count of acts even when the plan is longer than it.
     #[test]
+    fn a_real_value_split_into_bursts_is_rehearsed_as_one_sample() {
+        // A password long enough that the real plan chops it.
+        let long = "p".repeat(400);
+        let values = Resolved { password: &long, ..real_values() };
+        let real = plan(&parse("{PASSWORD}{ENTER}"), &values).expect("plans");
+        assert!(
+            real.steps().iter().filter(|s| matches!(s, Step::Text { .. })).count() > 1,
+            "the fixture did not split, so this test cannot see the joining"
+        );
+        let typed: Vec<String> = substitute(real.steps())
+            .into_iter()
+            .filter_map(|s| match s {
+                Step::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(typed, [SAMPLE_USER], "each burst of one value got a sample of its own");
+    }
+
+    #[test]
     fn a_chunked_sample_still_reads_as_one_arrival() {
         // A rate that makes `MAX_BURST` hold only a handful of characters, so
         // `not-a-real-password` is provably split.
         let steps = vec![Step::Text {
             text: "x".repeat(200),
-            rate: Duration::from_millis(40),
+            rate: Duration::from_millis(100),
         }];
         let sent = sequence::replan(substitute(&steps)).expect("plans");
         assert!(

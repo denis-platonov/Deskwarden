@@ -506,7 +506,7 @@ impl SendInputFiller for RealSendInput {
     /// foreground before every step and chops any burst longer than
     /// [`sequence::MAX_BURST`] so that it can. Every item in every existing
     /// vault stores no sequence and therefore takes *this* path, so the
-    /// 250ms guarantee -- corrected once for UTF-16 and once for `{DELAY=0}` --
+    /// burst guarantee -- corrected once for UTF-16 and once for `{DELAY=0}` --
     /// existed only on the minority one.
     ///
     /// The fix is to stop having two implementations. [`default_plan`] turns
@@ -1114,15 +1114,15 @@ mod orchestration_tests {
     /// **A long credential is chopped, so no single burst outruns
     /// [`sequence::MAX_BURST`].**
     ///
-    /// The 250ms guarantee the sequence path is built around, on the path every
+    /// The burst guarantee the sequence path is built around, on the path every
     /// item in every existing vault actually takes. A passphrase used to be one
     /// unbroken burst of `SendInput` calls with no check anywhere inside it;
     /// the projection of the whole plan below is many times the burst bound,
     /// and not one step is.
     #[test]
     fn a_long_credential_is_chopped_so_no_burst_outruns_the_bound() {
-        // 500 units at the 3ms default rate is ~1.5s of typing: six bursts, not
-        // one. A real passphrase or a generated 128-character password lands in
+        // 500 units at the 15ms default rate is ~7.5s of typing: thirty bursts,
+        // not one. A real passphrase or a generated 128-character password lands in
         // the same territory.
         let long_password = "q".repeat(500);
         let plan = default_plan(FILL_USER, &long_password).expect("plans");
