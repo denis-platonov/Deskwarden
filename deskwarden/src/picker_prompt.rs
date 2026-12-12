@@ -839,6 +839,30 @@ pub fn search_key_hints() -> [&'static str; 4] {
     ]
 }
 
+/// The empty card's. Its two offers answer a bare `N` and a bare `S` -- there
+/// is no typing on this card for a letter to collide with -- and each button
+/// wears its letter; the tooltip says the same two and the Esc that closes.
+pub fn empty_key_hints() -> [&'static str; 3] {
+    [
+        crate::i18n::t("picker.hint_empty_0"),
+        crate::i18n::t("picker.hint_empty_1"),
+        crate::i18n::t("picker.hint_empty_2"),
+    ]
+}
+
+/// How many key-hint lines the empty card's tooltip holds: the card is short,
+/// so its tooltip is sized to its own three rather than to [`TIP_LINES_MAX`].
+pub const EMPTY_TIP_LINES: usize = 3;
+
+/// The letter each empty-card offer carries as its key chip. Bare letters, as
+/// `shortcut` reads them.
+pub fn empty_key(action: EmptyAction) -> &'static str {
+    match action {
+        EmptyAction::NewLogin => "N",
+        EmptyAction::SearchVault => "S",
+    }
+}
+
 /// One rectangle of the card, in logical pixels from the window's top left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Box2 {
@@ -979,10 +1003,11 @@ fn shaped(rows: usize, shape: Shape) -> Layout {
     };
     // Sized for the longest list of keys any mode prints; a mode with fewer
     // draws fewer lines in the same box.
+    let tip_lines = if shape == Shape::Empty { EMPTY_TIP_LINES } else { TIP_LINES_MAX };
     let (tx, ty, tw, th) = crate::panel_draw::tip_box(
         (help.x, help.y, help.right(), help.bottom()),
         width,
-        TIP_LINES_MAX,
+        tip_lines,
     );
     let tip = Box2 { x: tx, y: ty, w: tw, h: th };
 
@@ -1903,6 +1928,11 @@ mod win32 {
     /// Which control the pointer is over, as a control id, or 0.
     static HOVERED: AtomicIsize = AtomicIsize::new(0);
 
+    /// Whether the pointer is on the header's close mark, which is painted by
+    /// the card's own window and so has its hover wash decided here, as the
+    /// save-login and generator cards decide theirs.
+    static CLOSE_HOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
     /// The subclassed controls' original procedure.
     ///
     /// **One slot for every control**, unlike `unlock_prompt`'s slot per
@@ -1920,6 +1950,7 @@ mod win32 {
         register_fonts();
         GONE.store(false, Ordering::SeqCst);
         HOVERED.store(0, Ordering::SeqCst);
+        CLOSE_HOT.store(false, Ordering::SeqCst);
         // **The mode is decided here and nowhere else.** An empty candidate
         // slice is design 3a's card -- see `super::empty_rows` -- and every
         // `MODE_EMPTY` branch below reads this one decision rather than
@@ -2820,14 +2851,9 @@ mod win32 {
         match MODE.load(Ordering::SeqCst) {
             MODE_PALETTE => super::palette_key_hints().to_vec(),
             MODE_SEARCH => super::search_key_hints().to_vec(),
+            MODE_EMPTY => super::empty_key_hints().to_vec(),
             _ => super::list_key_hints().to_vec(),
         }
-    }
-
-    /// Whether the card shows a `?`: every mode but the empty one, whose two
-    /// offers are buttons that say their own keys.
-    fn has_help() -> bool {
-        MODE.load(Ordering::SeqCst) != MODE_EMPTY
     }
 
     /// The `?` badge's rect in DEVICE pixels.
@@ -3098,20 +3124,30 @@ mod win32 {
             WM_MOUSEMOVE => {
                 // A pointer that left a control without entering another one is
                 // seen here rather than by the control it left.
-                if HOVERED.swap(0, Ordering::SeqCst) != 0 {
-                    repaint(window);
-                }
-                // The `?` badge is painted by this window, so its hover is
-                // decided here.
+                let left_control = HOVERED.swap(0, Ordering::SeqCst) != 0;
+                // The `?` badge and the close mark are painted by this window,
+                // so their hover is decided here.
                 let x = (lparam.0 & 0xffff) as i16 as i32;
                 let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
-                let on_badge =
-                    has_help() && crate::win32_draw::on_close_glyph(x, y, help_rect());
+                let on_badge = crate::win32_draw::on_close_glyph(x, y, help_rect());
                 panel_draw::help_pointer(window, on_badge);
+                // The close mark's hover wash, which `WM_MOUSELEAVE` takes
+                // down again when the pointer leaves the card.
+                let on_close = crate::win32_draw::on_close_glyph(x, y, dev(card().close_glyph));
+                let changed = CLOSE_HOT.swap(on_close, Ordering::SeqCst) != on_close;
+                if on_close {
+                    track_leave(window);
+                }
+                if left_control || changed {
+                    repaint(window);
+                }
                 LRESULT(0)
             }
             panel_draw::WM_MOUSELEAVE => {
                 panel_draw::set_help(window, false);
+                if CLOSE_HOT.swap(false, Ordering::SeqCst) {
+                    repaint(window);
+                }
                 LRESULT(0)
             }
             WM_COMMAND => {
@@ -3159,6 +3195,23 @@ mod win32 {
                 LRESULT(0)
             }
             _ => DefWindowProcW(window, msg, wparam, lparam),
+        }
+    }
+
+    /// Asks Windows for a `WM_MOUSELEAVE` when the pointer leaves `window`, so
+    /// the close mark's hover wash cannot outlive the pointer.
+    fn track_leave(window: HWND) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        };
+        let mut request = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: window,
+            dwHoverTime: 0,
+        };
+        unsafe {
+            let _ = TrackMouseEvent(&mut request);
         }
     }
 
@@ -3251,8 +3304,15 @@ mod win32 {
                     }
                     repaint(control);
                 }
-                // A row or a button under the pointer is not the `?` badge.
+                // A row or a button under the pointer is not the `?` badge,
+                // and not the close mark either.
                 panel_draw::help_pointer_left_badge(control);
+                if CLOSE_HOT.swap(false, Ordering::SeqCst) {
+                    if let Ok(parent) = windows::Win32::UI::WindowsAndMessaging::GetParent(control)
+                    {
+                        repaint(parent);
+                    }
+                }
                 LRESULT(0)
             }
             _ => {
@@ -3345,14 +3405,15 @@ mod win32 {
             if let Some(fonts) = fonts {
                 let (title_run, subtitle_run) = headings();
                 paint_lockup(mem, &l, fonts.brand);
-                if has_help() {
-                    panel_draw::draw_help_badge(mem, dev(l.help), fonts.help, panel_draw::help_hot());
-                }
-                panel_draw::draw_close_x(
+                panel_draw::draw_help_badge(mem, dev(l.help), fonts.help, panel_draw::help_hot());
+                // The header's close mark, exactly the one the save-login and
+                // generator cards draw: `panel_draw`'s two strokes in the
+                // shared ink, with the hover wash while the pointer is on it.
+                panel_draw::draw_close_button(
                     mem,
                     dev(l.close_glyph),
-                    scale(1).max(1),
-                    crate::gdi_palette::text_faint(),
+                    CLOSE_HOT.load(Ordering::SeqCst),
+                    DPI_PERCENT.load(Ordering::SeqCst),
                 );
                 if l.heading {
                     text(mem, fonts.title, l.title, &title_run, crate::gdi_palette::ink());
@@ -3546,7 +3607,7 @@ mod win32 {
                 fonts.button,
                 panel_draw::skin(kind, hovered),
                 scale(panel_draw::BUTTON_RADIUS),
-                None,
+                Some((super::empty_key(action), fonts.hint)),
                 dpi,
             );
             return;
@@ -5571,9 +5632,58 @@ mod tests {
         assert!(body.contains("ID_ROW + index"), "Enter no longer reaches the rows");
     }
 
-    /// **The card is the header and the rows**: no footer buttons, no close
-    /// glyph, no key badges -- the owner's ruling, reversing slice 11's.
-    /// Escape, the digits, typing and Ctrl+N still work; they are just not drawn.
+    /// **The empty card's keys are on the card**: each button wears the letter
+    /// that clicks it, and the `?` tooltip lists the same two plus Esc.
+    #[test]
+    fn the_empty_card_shows_its_keys() {
+        assert_eq!(empty_key(EmptyAction::NewLogin), "N");
+        assert_eq!(empty_key(EmptyAction::SearchVault), "S");
+        let hints = empty_key_hints();
+        assert_eq!(hints.len(), EMPTY_TIP_LINES);
+        assert!(hints[0].starts_with("N "), "{:?}", hints[0]);
+        assert!(hints[1].starts_with("S "), "{:?}", hints[1]);
+        assert!(hints[0].ends_with(new_login_label()));
+        assert!(hints[1].ends_with(search_vault_label()));
+        assert!(hints[2].contains("Esc"), "{:?}", hints[2]);
+        // The tooltip fits inside the short empty card, under its own height.
+        let l = layout_empty(2);
+        assert_eq!(l.tip.h, crate::panel_draw::tip_height(EMPTY_TIP_LINES));
+        assert!(l.tip.right() <= l.help.x && l.tip.bottom() <= l.window.bottom());
+    }
+
+    /// **The close mark is the shared one**, in every mode: `panel_draw`'s
+    /// two-stroke `draw_close_button` with a hover wash, as the save-login and
+    /// generator cards draw it, and the `?` is on every mode (the empty card's
+    /// tooltip is no longer withheld).
+    #[test]
+    fn the_close_mark_is_the_shared_one_with_a_hover() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let raw =
+            std::fs::read_to_string(src.join("picker_prompt.rs")).unwrap().replace("\r\n", "\n");
+        let production = raw.split(concat!("\n#[cfg(", "test)]\n")).next().unwrap();
+        assert!(production.len() < raw.len(), "control: the cut marker was not found");
+        let code: String = production
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let flat = code.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains("panel_draw::draw_close_button( mem, dev(l.close_glyph), CLOSE_HOT.load(Ordering::SeqCst), DPI_PERCENT.load(Ordering::SeqCst), );"),
+            "the close mark is not the shared `draw_close_button` with a hover state"
+        );
+        assert!(!flat.contains(concat!("draw_close", "_x(")), "a private close painter is back");
+        assert!(!flat.contains(concat!("fn has_", "help")), "the `?` is withheld in some mode again");
+        assert!(flat.contains("MODE_EMPTY => super::empty_key_hints().to_vec()"));
+    }
+
+    /// **The card is the header and the rows**: no footer buttons, no private
+    /// close painter, and no key badge on a list row -- the owner's ruling,
+    /// reversing slice 11's. Escape, the digits, typing and Ctrl+N still work;
+    /// they are just not drawn. The one exception is the empty card, whose two
+    /// buttons wear their letters (`N`, `S`): `chip: None` stays on the list
+    /// rows, and the buttons pass their chip through
+    /// `draw_button_with_shortcut`.
     #[test]
     fn the_card_draws_no_footer_no_close_glyph_and_no_key_badges() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -5594,11 +5704,14 @@ mod tests {
             concat!("paint_close", "_glyph"),
             concat!("close_glyph", "_rect"),
             concat!("footer", "_label"),
-            concat!("fonts.", "hint)"),
         ] {
             assert!(!flat.contains(gone), "`{gone}` is back on a card that has no footer or badges");
         }
         assert!(flat.contains("chip: None"), "a row is drawing a key badge again");
+        assert!(
+            flat.contains("Some((super::empty_key(action), fonts.hint))"),
+            "the empty card's buttons no longer wear their letters"
+        );
         // The keys that replace the badges.
         assert!(
             flat.contains("if vk == LETTER_N && (mode == MODE_LIST || mode == MODE_EMPTY) { set_pending(Event::NewLogin);"),
