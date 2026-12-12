@@ -15,6 +15,13 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Changed
+
+- The small cards (the picker, save-login, unlock, generator, notice and
+  tray pop-up) draw every shape smooth: rounded corners, rings, the close
+  mark, check marks, arrows and icons no longer have jagged, stair-stepped
+  edges. Text is drawn as before.
+
 ## 1.0.3 - 2026-11-27
 
 > Detail values can be selected and copied in part, the picker's search

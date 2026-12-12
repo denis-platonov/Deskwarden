@@ -14,17 +14,11 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    AddFontMemResourceEx, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontIndirectW,
-    CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS, SRCCOPY,
-    DrawTextW, Ellipse, GetCurrentObject, GetObjectW, GetStockObject,
-    GetTextExtentPoint32W, HBRUSH, HGDIOBJ, NULL_BRUSH, Polygon, Polyline, RoundRect,
-    ScreenToClient, SelectObject, SetBkMode, SetTextCharacterExtra, SetTextColor, DRAW_TEXT_FORMAT,
-    DT_CENTER,
-    DT_END_ELLIPSIS,
-    DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, HDC, HFONT, LOGFONTW,
-    OBJ_FONT, PS_SOLID,
-    TRANSPARENT,
+    AddFontMemResourceEx, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawTextW, FillRect,
+    GetCurrentObject, GetObjectW, GetTextExtentPoint32W, HBRUSH, HGDIOBJ, ScreenToClient,
+    SelectObject, SetBkMode, SetTextCharacterExtra, SetTextColor, DRAW_TEXT_FORMAT, DT_CENTER,
+    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, HDC, HFONT,
+    LOGFONTW, OBJ_FONT, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{HTCAPTION, HTCLIENT};
 
@@ -643,238 +637,31 @@ impl ButtonSkin {
 // ---------------------------------------------------------------------------
 // Antialiased shapes.
 //
-// **GDI's `RoundRect` and `Ellipse` do not antialias**, and every rounded thing
-// on these cards -- a row's wash, an avatar tile, the `Enter` badge, a pill, a
-// button, the done check's disc -- was one, so every edge was a visible stair.
-// Direct2D and GDI+ would smooth them and were measured at 53.85 MB against
-// this window's 1.79 MB, so the cards draw their own: the shape is composed
-// per pixel, in a 32 bpp DIB section, from its signed distance, and blitted
-// back. Plain GDI, no new crate, and it works on a memory DC and a window DC
-// alike.
+// **GDI's `RoundRect`, `Ellipse` and pen strokes do not antialias**, so every
+// rounded or diagonal thing on these cards was a visible stair. They are drawn
+// by tiny-skia now, through [`crate::skia_paint`]: the destination under the
+// shape is copied into a DIB, the shape is rasterised over it, and the result
+// is blitted back, so the soft edge is mixed with what is really there. GDI
+// keeps the text. These three keep their old names because every card calls
+// them.
 // ---------------------------------------------------------------------------
 
-/// The signed distance from the point `(px, py)` to the edge of the rounded
-/// rectangle `[0, w] x [0, h]` whose corners have radius `r`: negative inside,
-/// zero on the edge, positive outside. `r` is clamped to what fits. Pure.
-pub fn rounded_rect_sdf(px: f32, py: f32, w: f32, h: f32, r: f32) -> f32 {
-    let r = r.clamp(0.0, (w.min(h) / 2.0).max(0.0));
-    let qx = (px - w / 2.0).abs() - (w / 2.0 - r);
-    let qy = (py - h / 2.0).abs() - (h / 2.0 - r);
-    let outside = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
-    let inside = qx.max(qy).min(0.0);
-    outside + inside - r
-}
-
-/// How much of a pixel whose centre is `d` from the edge the shape covers: all
-/// of it a half pixel inside, none a half pixel outside, linear between. Pure.
-pub fn coverage(d: f32) -> f32 {
-    (0.5 - d).clamp(0.0, 1.0)
-}
-
-fn channels(c: COLORREF) -> [u8; 3] {
-    [(c.0 & 0xff) as u8, ((c.0 >> 8) & 0xff) as u8, ((c.0 >> 16) & 0xff) as u8]
-}
-
-fn mix(under: [f32; 3], over: [u8; 3], a: f32) -> [f32; 3] {
-    [
-        under[0] + (over[0] as f32 - under[0]) * a,
-        under[1] + (over[1] as f32 - under[1]) * a,
-        under[2] + (over[2] as f32 - under[2]) * a,
-    ]
-}
-
-/// Paints a rounded rectangle into `pixels` -- `w` x `h`, one `0x00RRGGBB` per
-/// pixel -- over whatever is already there: `fill` inside, and `edge`
-/// (`(colour, width)` in pixels, drawn INSIDE the outline) around it. Each
-/// pixel is blended by [`coverage`] of its centre's [`rounded_rect_sdf`], so the
-/// outline is antialiased; a pixel the shape does not touch is left alone.
-/// Pure.
-pub fn blend_round_rect(
-    pixels: &mut [u32],
-    w: i32,
-    h: i32,
-    radius: f32,
-    fill: [u8; 3],
-    edge: Option<([u8; 3], f32)>,
-) {
-    if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
-        return;
-    }
-    let solid = ((fill[0] as u32) << 16) | ((fill[1] as u32) << 8) | fill[2] as u32;
-    for y in 0..h {
-        for x in 0..w {
-            let d = rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, radius);
-            let outer = coverage(d);
-            if outer <= 0.0 {
-                continue;
-            }
-            let at = (y * w + x) as usize;
-            let inner = match edge {
-                Some((_, width)) => coverage(d + width),
-                None => outer,
-            };
-            if outer >= 1.0 && inner >= 1.0 {
-                pixels[at] = solid;
-                continue;
-            }
-            let p = pixels[at];
-            let mut c = [((p >> 16) & 0xff) as f32, ((p >> 8) & 0xff) as f32, (p & 0xff) as f32];
-            match edge {
-                Some((colour, _)) => {
-                    c = mix(c, colour, outer);
-                    c = mix(c, fill, inner);
-                }
-                None => c = mix(c, fill, outer),
-            }
-            pixels[at] =
-                ((c[0].round() as u32) << 16) | ((c[1].round() as u32) << 8) | c[2].round() as u32;
-        }
-    }
-}
-
-/// Paints only the OUTLINE of a rounded rectangle into `pixels`: `colour`, `width`
-/// pixels thick, drawn inside the outline, with the interior left exactly as it
-/// was. [`blend_round_rect`]'s hollow sibling, for a focus ring that must not
-/// wipe out what it is marking. Pure.
-pub fn blend_round_ring(pixels: &mut [u32], w: i32, h: i32, radius: f32, colour: [u8; 3], width: f32) {
-    if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
-        return;
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let d = rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, radius);
-            // The ring is what the outer shape covers and the inner one does not.
-            let a = (coverage(d) - coverage(d + width)).max(0.0);
-            if a <= 0.0 {
-                continue;
-            }
-            let at = (y * w + x) as usize;
-            let p = pixels[at];
-            let c = mix(
-                [((p >> 16) & 0xff) as f32, ((p >> 8) & 0xff) as f32, (p & 0xff) as f32],
-                colour,
-                a,
-            );
-            pixels[at] =
-                ((c[0].round() as u32) << 16) | ((c[1].round() as u32) << 8) | c[2].round() as u32;
-        }
-    }
-}
-
-/// Runs `paint` over the `rc` region of `hdc` as a `w` x `h` array of
-/// `0x00RRGGBB` pixels: the destination is copied into a DIB section, `paint`
-/// edits it, and it is copied back. `false` if any step was refused, in which
-/// case the caller falls back. The memory DC and the bitmap are deleted on every
-/// path out.
-fn with_pixels(hdc: HDC, rc: RECT, paint: impl FnOnce(&mut [u32], i32, i32)) -> bool {
-    let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
-    if w <= 0 || h <= 0 {
-        return true;
-    }
-    unsafe {
-        let mem = CreateCompatibleDC(hdc);
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let dib = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0);
-        let mut done = false;
-        if let Ok(dib) = dib {
-            if !bits.is_null() && !mem.is_invalid() {
-                let old = SelectObject(mem, dib);
-                if BitBlt(mem, 0, 0, w, h, hdc, rc.left, rc.top, SRCCOPY).is_ok() {
-                    let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
-                    paint(pixels, w, h);
-                    done = BitBlt(hdc, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY).is_ok();
-                }
-                SelectObject(mem, old);
-            }
-            let _ = DeleteObject(dib);
-        }
-        if !mem.is_invalid() {
-            let _ = DeleteDC(mem);
-        }
-        done
-    }
-}
-
 /// **An antialiased rounded outline** in DEVICE pixels, with the inside left
-/// alone: the focus ring. See [`blend_round_ring`].
+/// alone: the focus ring.
 pub fn aa_round_ring(hdc: HDC, rc: RECT, radius: i32, colour: COLORREF, width: i32) {
-    let done = with_pixels(hdc, rc, |pixels, w, h| {
-        blend_round_ring(pixels, w, h, radius.max(0) as f32, channels(colour), width.max(1) as f32);
-    });
-    if !done {
-        // The hard-edged fallback: a hollow stock brush, so nothing is wiped.
-        unsafe {
-            let pen = CreatePen(PS_SOLID, width.max(1), colour);
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            let d = radius.max(0) * 2;
-            let _ = RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, d, d);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(pen);
-        }
-    }
+    crate::skia_paint::round_ring(hdc, rc, radius, colour, width);
 }
 
 /// **An antialiased rounded rectangle** in DEVICE pixels: `fill` inside,
 /// `edge` -- `(colour, width in pixels)` -- drawn just inside the outline. A
-/// circle is `radius = size / 2`. Same contract as the `RoundRect` it replaces,
-/// except that `radius` is the corner radius and not the ellipse's diameter.
-///
-/// The destination under the shape is copied into a DIB section, blended, and
-/// copied back, so the soft edge is mixed with what is really there. Every GDI
-/// object made here -- the memory DC and the bitmap -- is deleted before
-/// returning: this runs in the daemon's repaint path, and a leaked handle there
-/// exhausts the table. If the DIB cannot be made, the shape falls back to the
-/// hard-edged `RoundRect`, so a repaint never loses it.
+/// circle is `radius = size / 2`.
 pub fn aa_round_rect(hdc: HDC, rc: RECT, radius: i32, fill: COLORREF, edge: Option<(COLORREF, i32)>) {
-    let done = with_pixels(hdc, rc, |pixels, w, h| {
-        blend_round_rect(
-            pixels,
-            w,
-            h,
-            radius.max(0) as f32,
-            channels(fill),
-            edge.map(|(colour, width)| (channels(colour), width.max(1) as f32)),
-        );
-    });
-    if !done {
-        hard_round_rect(hdc, rc, radius, fill, edge.map(|(colour, _)| colour));
-    }
-}
-
-/// The hard-edged `RoundRect` [`aa_round_rect`] falls back to.
-fn hard_round_rect(hdc: HDC, rc: RECT, radius: i32, fill: COLORREF, edge: Option<COLORREF>) {
-    unsafe {
-        let brush = CreateSolidBrush(fill);
-        let pen = CreatePen(PS_SOLID, 1, edge.unwrap_or(fill));
-        let old_brush = SelectObject(hdc, brush);
-        let old_pen = SelectObject(hdc, pen);
-        let d = radius.max(0) * 2;
-        let _ = RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, d, d);
-        SelectObject(hdc, old_brush);
-        SelectObject(hdc, old_pen);
-        let _ = DeleteObject(brush);
-        let _ = DeleteObject(pen);
-    }
+    crate::skia_paint::round_rect(hdc, rc, radius, fill, edge);
 }
 
 /// **An antialiased disc** centred on `(cx, cy)`, radius `r` DEVICE pixels.
 pub fn aa_circle(hdc: HDC, cx: i32, cy: i32, r: i32, fill: COLORREF, edge: Option<(COLORREF, i32)>) {
-    let r = r.max(0);
-    aa_round_rect(hdc, RECT { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r }, r, fill, edge);
+    crate::skia_paint::circle(hdc, cx, cy, r, fill, edge);
 }
 
 /// Paint one button into `hdc`. `radius` is the corner radius in device
@@ -1189,27 +976,27 @@ pub fn draw_segment_cell(
     };
     let first = index == 0;
     let last = index + 1 >= count;
-    unsafe {
-        let brush = CreateSolidBrush(rgb(fill));
-        let pen = CreatePen(PS_SOLID, 1, rgb(edge));
-        let old_brush = SelectObject(hdc, brush);
-        let old_pen = SelectObject(hdc, pen);
-        // Twice the radius, so no part of a rounded end can fall back inside
-        // the cell however the caller scaled it.
-        let over = radius * 2;
-        let left = if first { rect.left } else { rect.left - over };
-        let right = if last { rect.right } else { rect.right + over };
-        let _ = RoundRect(hdc, left, rect.top, right, rect.bottom, radius * 2, radius * 2);
+    // Twice the radius, so no part of a rounded end can fall back inside the
+    // cell however the caller scaled it. The canvas is the cell's own rect, so
+    // the overhang is clipped by it and only the rounded end that belongs to
+    // the first or last cell shows.
+    let over = (radius * 2) as f32;
+    let left = if first { rect.left as f32 } else { rect.left as f32 - over };
+    let right = if last { rect.right as f32 } else { rect.right as f32 + over };
+    crate::skia_paint::paint(hdc, rect, |c| {
+        c.round_rect(
+            (left, rect.top as f32, right, rect.bottom as f32),
+            radius as f32,
+            rgb(fill),
+            Some((rgb(edge), 1.0)),
+        );
         if !first {
             // The seam this cell owns: one device column, in this cell's own
             // edge colour, at the left edge the overhang just took away.
-            let _ = RoundRect(hdc, rect.left, rect.top, rect.left + 1, rect.bottom, 0, 0);
+            c.fill_rect(rect.left as f32, rect.top as f32, rect.left as f32 + 1.0, rect.bottom as f32, rgb(edge));
         }
-        SelectObject(hdc, old_brush);
-        SelectObject(hdc, old_pen);
-        let _ = DeleteObject(brush);
-        let _ = DeleteObject(pen);
-
+    });
+    unsafe {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, rgb(ink));
         let old_font = SelectObject(hdc, font);
@@ -1227,23 +1014,22 @@ pub fn draw_segment_cell(
 /// It is a vector on both sides because no face this app ships carries
 /// U+21B5 -- see that function.
 pub fn draw_return_arrow(hdc: HDC, center: POINT, size: i32, colour: COLORREF, stroke: i32) {
-    let segments = crate::theme::return_arrow_segments(
+    let [down, along, barb_up, barb_down] = crate::theme::return_arrow_segments(
         eframe::egui::Pos2::new(center.x as f32, center.y as f32),
         size as f32,
     );
-    unsafe {
-        let pen = CreatePen(PS_SOLID, stroke.max(1), colour);
-        let old = SelectObject(hdc, pen);
-        for [from, to] in segments {
-            let points = [
-                POINT { x: from.x.round() as i32, y: from.y.round() as i32 },
-                POINT { x: to.x.round() as i32, y: to.y.round() as i32 },
-            ];
-            let _ = Polyline(hdc, &points);
-        }
-        SelectObject(hdc, old);
-        let _ = DeleteObject(pen);
-    }
+    let p = |q: eframe::egui::Pos2| (q.x, q.y);
+    // Two runs, so the corner and the arrowhead's point are joined and not two
+    // butted caps: the shaft down and along, and the head's two barbs.
+    let shaft = [p(down[0]), p(down[1]), p(along[1])];
+    let head = [p(barb_up[1]), p(barb_up[0]), p(barb_down[1])];
+    let width = stroke.max(1) as f32;
+    let mut all = shaft.to_vec();
+    all.extend_from_slice(&head);
+    crate::skia_paint::paint(hdc, crate::skia_paint::bounds_of(&all, width + 2.0), |c| {
+        c.polyline(&shaft, false, width, colour);
+        c.polyline(&head, false, width, colour);
+    });
 }
 
 /// `over` at `alpha` over `under`, in GDI's packed BGR.
@@ -1426,108 +1212,15 @@ pub fn draw_mark(hdc: HDC, rect: RECT) {
     let ox = rect.left as f32 + (box_w - aw * s) / 2.0;
     let oy = rect.top as f32 + (box_h - ah * s) / 2.0;
 
-    // **Antialiased first**: each quadrant is filled at 4 x 4 samples a
-    // pixel into the destination's own pixels, so the shield's diagonal and
-    // its curved tip come out smooth instead of stair-stepped. The four
-    // quadrants partition the samples, so they still meet with no seam. The
-    // hard `Polygon` below is only the fallback when no DIB can be made.
-    let polys: Vec<FilledPolygon> = crate::theme::quadrant_outlines()
-        .iter()
-        .zip(crate::theme::QUADRANT_FILLS)
-        .map(|(outline, fill)| {
-            let pts = outline
-                .iter()
-                .map(|p| (ox + p.x * s - rect.left as f32, oy + p.y * s - rect.top as f32))
-                .collect();
-            (pts, [fill.r(), fill.g(), fill.b()])
-        })
-        .collect();
-    if with_pixels(hdc, rect, |pixels, w, h| blend_polygons(pixels, w, h, &polys)) {
-        return;
-    }
-
-    unsafe {
-        for (outline, fill_colour) in
-            crate::theme::quadrant_outlines().iter().zip(crate::theme::QUADRANT_FILLS)
-        {
-            let points: Vec<POINT> = outline
-                .iter()
-                .map(|p| POINT {
-                    x: (ox + p.x * s).round() as i32,
-                    y: (oy + p.y * s).round() as i32,
-                })
-                .collect();
-            let brush = CreateSolidBrush(rgb(fill_colour));
-            // A `NULL_PEN` would leave a hairline gap between quadrants; a pen
-            // of the quadrant's own colour makes the four shapes meet exactly
-            // as they do in the vector original.
-            let pen = CreatePen(PS_SOLID, 1, rgb(fill_colour));
-            let old_brush = SelectObject(hdc, brush);
-            let old_pen = SelectObject(hdc, pen);
-            let _ = Polygon(hdc, &points);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(brush);
-            let _ = DeleteObject(pen);
+    // Each quadrant is a filled polygon, so the shield's diagonal and its curved
+    // tip come out smooth. Quadrants that share an edge are grown by half a
+    // pixel so they overlap and leave no seam of background between them.
+    crate::skia_paint::paint(hdc, rect, |c| {
+        for (outline, fill) in crate::theme::quadrant_outlines().iter().zip(crate::theme::QUADRANT_FILLS) {
+            let pts: Vec<(f32, f32)> = outline.iter().map(|p| (ox + p.x * s, oy + p.y * s)).collect();
+            c.polygon(&pts, rgb(fill), 0.5);
         }
-    }
-}
-
-/// A closed outline in pixel coordinates, and the colour it is filled with.
-pub type FilledPolygon = (Vec<(f32, f32)>, [u8; 3]);
-
-/// Whether `(x, y)` is inside `poly` (even-odd).
-fn inside(poly: &[(f32, f32)], x: f32, y: f32) -> bool {
-    let mut hit = false;
-    let mut j = poly.len().wrapping_sub(1);
-    for i in 0..poly.len() {
-        let (xi, yi) = poly[i];
-        let (xj, yj) = poly[j];
-        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
-            hit = !hit;
-        }
-        j = i;
-    }
-    hit
-}
-
-/// Fills `polys` -- each a closed outline in pixel coordinates of this
-/// `w` x `h` buffer, with its colour -- into `pixels` (`0x00RRGGBB`) at 4 x 4
-/// samples a pixel. A sample belongs to the first polygon that holds it, so
-/// shapes that share an edge partition it and leave no seam. Pure.
-pub fn blend_polygons(pixels: &mut [u32], w: i32, h: i32, polys: &[FilledPolygon]) {
-    const N: i32 = 4;
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0.0f32; 3];
-            let mut hits = 0;
-            for sy in 0..N {
-                for sx in 0..N {
-                    let px = x as f32 + (sx as f32 + 0.5) / N as f32;
-                    let py = y as f32 + (sy as f32 + 0.5) / N as f32;
-                    if let Some((_, c)) = polys.iter().find(|(poly, _)| inside(poly, px, py)) {
-                        sum[0] += c[0] as f32;
-                        sum[1] += c[1] as f32;
-                        sum[2] += c[2] as f32;
-                        hits += 1;
-                    }
-                }
-            }
-            if hits == 0 {
-                continue;
-            }
-            let i = (y * w + x) as usize;
-            let under = pixels[i];
-            let a = hits as f32 / (N * N) as f32;
-            let under = [((under >> 16) & 0xff) as f32, ((under >> 8) & 0xff) as f32, (under & 0xff) as f32];
-            let mut out = [0u32; 3];
-            for k in 0..3 {
-                let over = sum[k] / hits as f32;
-                out[k] = (under[k] + (over - under[k]) * a).round().clamp(0.0, 255.0) as u32;
-            }
-            pixels[i] = (out[0] << 16) | (out[1] << 8) | out[2];
-        }
-    }
+    });
 }
 
 /// **The card header's lockup**: the shield, and [`crate::theme::WORDMARK_CAPS`]
@@ -1577,74 +1270,41 @@ pub fn draw_card_lockup(hdc: HDC, mark: RECT, word: RECT, font: HFONT, tracking:
 /// hover of every row.
 pub fn draw_field_mark(hdc: HDC, gutter: RECT, mark: crate::theme::FieldMark, scale: i32) {
     use crate::theme::{MarkPathKind, FIELD_MARK_ARTBOARD, FIELD_MARK_SIDE, FIELD_MARK_STROKE};
-    unsafe {
-        let px = |v: f32| ((v * scale as f32) / 100.0).round() as i32;
-        let side = px(FIELD_MARK_SIDE);
-        let unit = side as f32 / FIELD_MARK_ARTBOARD;
-        let left = gutter.left + ((gutter.right - gutter.left) - side) / 2;
-        let top = gutter.top + ((gutter.bottom - gutter.top) - side) / 2;
-        let at = |q: eframe::egui::Pos2| POINT {
-            x: left + (q.x * unit).round() as i32,
-            y: top + (q.y * unit).round() as i32,
-        };
-
-        let ink = rgb(crate::gdi_palette::text_nav());
-        // At least one pixel: a stroke that rounded to zero is a mark that
-        // simply is not there, which is worse than a heavy one.
-        let pen = CreatePen(PS_SOLID, (FIELD_MARK_STROKE * unit).round().max(1.0) as i32, ink);
-        let brush = CreateSolidBrush(ink);
-        let old_pen = SelectObject(hdc, pen);
-        let old_brush = SelectObject(hdc, brush);
-
+    let px = |v: f32| ((v * scale as f32) / 100.0).round() as i32;
+    let side = px(FIELD_MARK_SIDE);
+    let unit = side as f32 / FIELD_MARK_ARTBOARD;
+    let left = (gutter.left + ((gutter.right - gutter.left) - side) / 2) as f32;
+    let top = (gutter.top + ((gutter.bottom - gutter.top) - side) / 2) as f32;
+    let at = |q: eframe::egui::Pos2| (left + q.x * unit, top + q.y * unit);
+    let ink = rgb(crate::gdi_palette::text_nav());
+    // At least one pixel: a stroke that rounded to zero is a mark that simply
+    // is not there, which is worse than a heavy one.
+    let width = (FIELD_MARK_STROKE * unit).max(1.0);
+    crate::skia_paint::paint(hdc, gutter, |c| {
         for shape in crate::theme::field_mark_shapes(mark) {
             match shape {
-                // A real ellipse, not a sampled ring: a circle flattened to
-                // points and rounded to whole pixels at a 3-unit radius comes
-                // out an octagon, which is what the first render of these
-                // marks showed. `Ellipse` fills with the selected brush, so a
-                // stroked ring selects the stock hollow one for the call and
-                // puts the ink brush straight back -- there is nothing to
-                // delete, because a stock object is not ours.
                 crate::theme::MarkShape::Circle { centre, radius, filled } => {
-                    let c = at(*centre);
-                    let r = (radius * unit).round().max(1.0) as i32;
+                    let (cx, cy) = at(*centre);
                     if *filled {
-                        let _ = Ellipse(hdc, c.x - r, c.y - r, c.x + r, c.y + r);
+                        c.fill_circle(cx, cy, radius * unit, ink);
                     } else {
-                        let hollow = HBRUSH(GetStockObject(NULL_BRUSH).0);
-                        let previous = SelectObject(hdc, hollow);
-                        let _ = Ellipse(hdc, c.x - r, c.y - r, c.x + r, c.y + r);
-                        SelectObject(hdc, previous);
+                        c.stroke_circle(cx, cy, radius * unit, width, ink);
                     }
                 }
                 crate::theme::MarkShape::Path { points, kind } => {
-                    let mut device: Vec<POINT> = points.iter().map(|q| at(*q)).collect();
+                    let device: Vec<(f32, f32)> = points.iter().map(|q| at(*q)).collect();
                     if device.len() < 2 {
                         continue;
                     }
                     match kind {
-                        MarkPathKind::Filled => {
-                            let _ = Polygon(hdc, &device);
-                        }
-                        MarkPathKind::Closed => {
-                            // Stroked and closed, rather than `Polygon`,
-                            // which would FILL it.
-                            device.push(device[0]);
-                            let _ = Polyline(hdc, &device);
-                        }
-                        MarkPathKind::Open => {
-                            let _ = Polyline(hdc, &device);
-                        }
+                        MarkPathKind::Filled => c.polygon(&device, ink, 0.0),
+                        MarkPathKind::Closed => c.polyline(&device, true, width, ink),
+                        MarkPathKind::Open => c.polyline(&device, false, width, ink),
                     }
                 }
             }
         }
-
-        SelectObject(hdc, old_brush);
-        SelectObject(hdc, old_pen);
-        let _ = DeleteObject(brush);
-        let _ = DeleteObject(pen);
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1762,15 +1422,10 @@ pub fn draw_row(
         } else {
             rgb(crate::gdi_palette::card())
         };
+        // A square-cornered fill on whole pixels: nothing to antialias.
         let brush = CreateSolidBrush(fill);
-        let old_brush = SelectObject(hdc, brush);
-        let pen = CreatePen(PS_SOLID, 1, fill);
-        let old_pen = SelectObject(hdc, pen);
-        let _ = RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, 0, 0);
-        SelectObject(hdc, old_brush);
-        SelectObject(hdc, old_pen);
+        FillRect(hdc, &rect, brush);
         let _ = DeleteObject(brush);
-        let _ = DeleteObject(pen);
 
         // The chip first, so the text lane below can stop short of it: a name
         // drawn to the row's own edge would run underneath the hint, and
@@ -1827,193 +1482,6 @@ pub fn draw_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ---- the antialiased shapes (pure half) ---------------------------------
-
-    #[test]
-    fn the_distance_is_negative_inside_zero_on_the_edge_and_positive_outside() {
-        // 40 x 20, radius 6.
-        assert!(rounded_rect_sdf(20.0, 10.0, 40.0, 20.0, 6.0) < -9.0, "the centre is 10 from the top");
-        assert!((rounded_rect_sdf(0.0, 10.0, 40.0, 20.0, 6.0)).abs() < 1e-4, "the left edge");
-        assert!((rounded_rect_sdf(20.0, 0.0, 40.0, 20.0, 6.0)).abs() < 1e-4, "the top edge");
-        assert!(rounded_rect_sdf(-3.0, 10.0, 40.0, 20.0, 6.0) > 2.9, "3 outside the left edge");
-        // The corner is rounded: the bounding box's own corner is OUTSIDE by
-        // radius * (sqrt 2 - 1).
-        let d = rounded_rect_sdf(0.0, 0.0, 40.0, 20.0, 6.0);
-        assert!((d - 6.0 * (2f32.sqrt() - 1.0)).abs() < 1e-3, "{d}");
-        // A radius too big for the rectangle is clamped to a pill.
-        let pill = rounded_rect_sdf(10.0, 10.0, 40.0, 20.0, 999.0);
-        assert!((pill - (-10.0)).abs() < 1e-3, "{pill}");
-    }
-
-    #[test]
-    fn the_shield_is_filled_with_soft_edges_and_no_seam_between_quadrants() {
-        // Two triangles sharing the diagonal of a 4 x 4 square, red and blue,
-        // over white: every pixel is fully covered (no seam), and a pixel on
-        // the diagonal is a mix of both rather than one or the other.
-        let polys = vec![
-            (vec![(0.0, 0.0), (4.0, 0.0), (0.0, 4.0)], [255, 0, 0]),
-            (vec![(4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], [0, 0, 255]),
-        ];
-        let mut px = vec![0x00ff_ffffu32; 16];
-        blend_polygons(&mut px, 4, 4, &polys);
-        for p in &px {
-            assert_eq!(p & 0x00ff00, 0, "white showed through between the two halves: {p:#08x}");
-        }
-        // Pixel (1, 2) straddles the diagonal x + y = 4.
-        let diag = px[9];
-        assert!(diag >> 16 > 0x20 && diag & 0xff > 0x20, "the diagonal pixel is not a blend: {diag:#08x}");
-        // And a lone triangle's edge is partly the background.
-        let mut px = vec![0x00ff_ffffu32; 16];
-        blend_polygons(&mut px, 4, 4, &polys[..1]);
-        let edge = px[9];
-        assert!(edge & 0xff > 0x20 && edge & 0xff < 0xe0, "the edge pixel is not antialiased: {edge:#08x}");
-    }
-
-    #[test]
-    fn coverage_is_a_one_pixel_ramp_centred_on_the_edge() {
-        assert_eq!(coverage(-0.5), 1.0);
-        assert_eq!(coverage(0.0), 0.5);
-        assert_eq!(coverage(0.5), 0.0);
-        assert_eq!(coverage(-9.0), 1.0);
-        assert_eq!(coverage(9.0), 0.0);
-        assert!((coverage(0.25) - 0.25).abs() < 1e-6);
-    }
-
-    fn grid(w: i32, h: i32, colour: u32) -> Vec<u32> {
-        vec![colour; (w * h) as usize]
-    }
-
-    #[test]
-    fn a_rounded_rect_is_antialiased_at_its_corner_and_solid_inside() {
-        let (w, h) = (40, 30);
-        let mut px = grid(w, h, 0x00ff_ffff);
-        blend_round_rect(&mut px, w, h, 10.0, [0x10, 0x20, 0x30], None);
-        assert_eq!(px[(15 * w + 20) as usize], 0x0010_2030, "the middle is the fill");
-        // The very corner pixel is outside the arc and so untouched.
-        assert_eq!(px[0], 0x00ff_ffff);
-        // The arc has many in-between levels, which RoundRect never had.
-        let mut levels = std::collections::BTreeSet::new();
-        for y in 0..10 {
-            for x in 0..10 {
-                levels.insert(px[(y * w + x) as usize]);
-            }
-        }
-        assert!(levels.len() >= 6, "{} distinct levels along the arc", levels.len());
-        // A straight edge is crisp: a pixel row of the rect is one colour.
-        assert_eq!(px[(15 * w) as usize], 0x0010_2030, "the left edge column is full fill");
-    }
-
-    #[test]
-    fn an_edge_is_drawn_inside_the_outline_and_blends_into_the_fill() {
-        let (w, h) = (40, 30);
-        let mut px = grid(w, h, 0x00ff_ffff);
-        blend_round_rect(&mut px, w, h, 8.0, [0, 0, 0xff], Some(([0xff, 0, 0], 1.0)));
-        // Straight edges: the outer pixel is the edge colour, the next is fill.
-        assert_eq!(px[(15 * w) as usize], 0x00ff_0000, "the outline pixel");
-        assert_eq!(px[(15 * w + 1) as usize], 0x0000_00ff, "the fill beside it");
-        assert_eq!(px[(15 * w + 20) as usize], 0x0000_00ff);
-    }
-
-    #[test]
-    fn a_ring_paints_only_the_outline_and_leaves_the_inside_alone() {
-        let (w, h) = (40, 30);
-        let mut px = grid(w, h, 0x00ab_cdef);
-        blend_round_ring(&mut px, w, h, 8.0, [0xff, 0, 0], 2.0);
-        assert_eq!(px[(15 * w) as usize], 0x00ff_0000, "the outline pixel");
-        assert_eq!(px[(15 * w + 1) as usize], 0x00ff_0000, "the second pixel of a 2 px ring");
-        assert_eq!(px[(15 * w + 2) as usize], 0x00ab_cdef, "inside the ring is what was there");
-        assert_eq!(px[(15 * w + 20) as usize], 0x00ab_cdef);
-        assert_eq!(px[0], 0x00ab_cdef, "outside the arc is untouched");
-    }
-
-    #[test]
-    fn a_circle_is_a_rounded_rect_of_half_its_side() {
-        let (w, h) = (20, 20);
-        let mut px = grid(w, h, 0);
-        blend_round_rect(&mut px, w, h, 10.0, [255, 255, 255], None);
-        assert_eq!(px[(10 * w + 10) as usize], 0x00ff_ffff);
-        assert_eq!(px[0], 0, "the bounding box's corner is outside the disc");
-        // Symmetric in both axes.
-        for y in 0..h {
-            for x in 0..w {
-                assert_eq!(px[(y * w + x) as usize], px[((h - 1 - y) * w + (w - 1 - x)) as usize]);
-            }
-        }
-    }
-
-    #[test]
-    fn a_degenerate_rect_or_buffer_paints_nothing() {
-        let mut px = grid(4, 4, 7);
-        blend_round_rect(&mut px, 0, 4, 2.0, [1, 2, 3], None);
-        blend_round_rect(&mut px, 4, 4, 2.0, [1, 2, 3], None);
-        let mut short = vec![7u32; 3];
-        blend_round_rect(&mut short, 4, 4, 2.0, [1, 2, 3], None);
-        assert!(short.iter().all(|p| *p == 7));
-    }
-
-    /// **No painter in the cards' fill-time path draws a stair-stepped shape.**
-    /// The only `RoundRect` / `Ellipse` calls left in this crate's Win32 cards
-    /// are the fallback inside [`aa_round_rect`], the segmented control's
-    /// hanging cell and the field marks' tiny line-icon circles.
-    #[test]
-    fn the_cards_round_shapes_all_go_through_the_antialiased_painter() {
-        fn code(source: &str) -> String {
-            let production = source.replace("\r\n", "\n");
-            let production = production.split("#[cfg(test)]").next().unwrap().to_string();
-            production
-                .lines()
-                .map(|l| match l.find("//") {
-                    Some(at) => l[..at].to_string(),
-                    None => l.to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
-        for (name, source) in [
-            ("panel_draw", include_str!("panel_draw.rs")),
-            ("picker_prompt", include_str!("picker_prompt.rs")),
-            ("prompt_card", include_str!("prompt_card.rs")),
-            ("notice_card", include_str!("notice_card.rs")),
-            ("save_login_card", include_str!("save_login_card.rs")),
-            ("unlock_prompt", include_str!("unlock_prompt.rs")),
-            ("generate_prompt", include_str!("generate_prompt.rs")),
-        ] {
-            let code = code(source);
-            assert!(!code.contains("RoundRect("), "`{name}` draws a hard-edged RoundRect again");
-            assert!(!code.contains("Ellipse("), "`{name}` draws a hard-edged Ellipse again");
-        }
-        let draw = code(include_str!("win32_draw.rs"));
-        // The two fallbacks (filled, and the hollow ring), the segmented cell's
-        // two (hanging end, one-pixel seam) and the listing row's
-        // square-cornered (radius 0) fill.
-        assert_eq!(draw.matches("RoundRect(").count(), 5, "win32_draw's RoundRect calls: {}", draw.matches("RoundRect(").count());
-        assert!(draw.contains("fn hard_round_rect"));
-        // The shared painters route through the antialiased one.
-        for (name, source) in [("panel_draw", include_str!("panel_draw.rs")), ("win32_draw", include_str!("win32_draw.rs"))] {
-            assert!(code(source).contains("aa_round_rect(") || code(source).contains("aa_circle("), "{name}");
-        }
-        let button = code(include_str!("win32_draw.rs"));
-        assert!(button.matches("aa_round_rect(hdc, rect, radius, skin.fill").count() == 2, "both button painters");
-    }
-
-    /// Every GDI object the painter makes is freed: one DIB, one memory DC.
-    #[test]
-    fn the_antialiased_painter_frees_what_it_makes() {
-        let source = include_str!("win32_draw.rs").replace("\r\n", "\n");
-        let body = source
-            .split("fn with_pixels(")
-            .nth(1)
-            .unwrap()
-            .split("/// **An antialiased rounded outline**")
-            .next()
-            .unwrap();
-        assert_eq!(body.matches("CreateDIBSection(").count(), 1);
-        assert_eq!(body.matches("CreateCompatibleDC(").count(), 1);
-        assert!(body.contains("DeleteObject(dib)"));
-        assert!(body.contains("DeleteDC(mem)"));
-        assert!(body.contains("SelectObject(mem, old)"));
-    }
 
     /// **Down and Up step one row and stop at the ends.**
     ///

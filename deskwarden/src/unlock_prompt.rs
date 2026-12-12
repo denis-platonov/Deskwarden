@@ -707,11 +707,11 @@ mod win32 {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-        CreateFontIndirectW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject,
+        CreateFontIndirectW, CreateSolidBrush, DeleteDC, DeleteObject,
         EndPaint, FillRect, GetDC, GetDeviceCaps, InvalidateRect, ReleaseDC,
         SelectObject, SetBkColor, SetBkMode, SetTextCharacterExtra, SetTextColor,
         CLEARTYPE_QUALITY, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-        FW_BOLD, FW_NORMAL, HBRUSH, HDC, HFONT, LOGFONTW, LOGPIXELSX, PAINTSTRUCT, PS_SOLID,
+        FW_BOLD, FW_NORMAL, HBRUSH, HDC, HFONT, LOGFONTW, LOGPIXELSX, PAINTSTRUCT,
         SRCCOPY, TRANSPARENT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
@@ -1764,19 +1764,18 @@ mod win32 {
     /// The card header's ✕, drawn as two strokes because no bundled face has
     /// the glyph at this weight.
     fn paint_close_glyph(hdc: HDC, at: Box2) {
-        unsafe {
-            let pen = CreatePen(PS_SOLID, scale(1).max(1), rgb(crate::gdi_palette::text_faint()));
-            let old = SelectObject(hdc, pen);
-            let (x, y, w, h) = (scale(at.x), scale(at.y), scale(at.w), scale(at.h));
-            let pad = w / 3;
-            use windows::Win32::Graphics::Gdi::{LineTo, MoveToEx};
-            let _ = MoveToEx(hdc, x + pad, y + pad, None);
-            let _ = LineTo(hdc, x + w - pad, y + h - pad);
-            let _ = MoveToEx(hdc, x + w - pad, y + pad, None);
-            let _ = LineTo(hdc, x + pad, y + h - pad);
-            SelectObject(hdc, old);
-            let _ = DeleteObject(pen);
-        }
+        let (x, y, w, h) = (scale(at.x), scale(at.y), scale(at.w), scale(at.h));
+        let pad = w / 3;
+        // Whole-pixel corners, a half pixel in so a one pixel stroke is centred
+        // on the pixel it names.
+        let (l, t) = ((x + pad) as f32 + 0.5, (y + pad) as f32 + 0.5);
+        let (r, b) = ((x + w - pad) as f32 + 0.5, (y + h - pad) as f32 + 0.5);
+        crate::skia_paint::lines(
+            hdc,
+            &[&[(l, t), (r, b)], &[(r, t), (l, b)]],
+            scale(1).max(1) as f32,
+            rgb(crate::gdi_palette::text_faint()),
+        );
     }
 
     fn fill(hdc: HDC, rc: RECT, colour: eframe::egui::Color32) {

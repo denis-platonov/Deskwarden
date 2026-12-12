@@ -916,13 +916,13 @@ mod win32 {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        Arc, BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW,
-        CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, Ellipse, EndPaint, FillRect, GetDC,
-        GetDeviceCaps, GetStockObject, InvalidateRect, Polyline, ReleaseDC,
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW,
+        CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect, GetDC,
+        GetDeviceCaps, InvalidateRect, ReleaseDC,
         SelectObject, SetBkColor, SetBkMode, SetTextCharacterExtra, SetTextColor,
         CLEARTYPE_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
-        DT_VCENTER, FW_BOLD, FW_NORMAL, HBRUSH, HDC, HFONT, LOGFONTW, LOGPIXELSX, NULL_BRUSH,
-        PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+        DT_VCENTER, FW_BOLD, FW_NORMAL, HBRUSH, HDC, HFONT, LOGFONTW, LOGPIXELSX,
+        PAINTSTRUCT, SRCCOPY, TRANSPARENT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_DOWN,
@@ -1570,70 +1570,26 @@ mod win32 {
         Regenerate,
     }
 
+    /// The design's lucide `external-link`, which `kit::icon::glyph` does not
+    /// list (nothing in the egui kit draws it).
+    const EXTERNAL: &str = "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3";
+
     fn glyph(hdc: HDC, at: Box2, which: Glyph, ink: Color32) {
+        use crate::kit::icon::glyph as g;
         let rc = dev(at);
-        let (l, t, r, b) = (rc.left, rc.top, rc.right, rc.bottom);
-        let (w, h) = (r - l, b - t);
-        let s = scale(100);
-        unsafe {
-            if let Glyph::Regenerate = which {
-                crate::panel_draw::draw_regenerate_icon(hdc, rc, ink, s);
+        let d = match which {
+            Glyph::Padlock => g::LOCK,
+            Glyph::External => EXTERNAL,
+            Glyph::Magnifier => g::SEARCH,
+            Glyph::Person => g::PERSON,
+            Glyph::Plus => g::PLUS,
+            Glyph::Plane => g::SHARED,
+            Glyph::Regenerate => {
+                crate::panel_draw::draw_regenerate_icon(hdc, rc, ink, scale(100));
                 return;
             }
-            let pen = CreatePen(PS_SOLID, (2 * s / 100).max(1), rgb(ink));
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            let line = |points: &[(i32, i32)]| {
-                let pts: Vec<windows::Win32::Foundation::POINT> = points
-                    .iter()
-                    .map(|&(x, y)| windows::Win32::Foundation::POINT { x: l + x * w / 24, y: t + y * h / 24 })
-                    .collect();
-                let _ = Polyline(hdc, &pts);
-            };
-            match which {
-                Glyph::Padlock => {
-                    // M5 11h14v10H5z  M8 11V7a4 4 0 0 1 8 0v4
-                    line(&[(5, 11), (19, 11), (19, 21), (5, 21), (5, 11)]);
-                    line(&[(8, 11), (8, 7), (9, 4), (12, 3), (15, 4), (16, 7), (16, 11)]);
-                }
-                Glyph::External => {
-                    line(&[(15, 3), (21, 3), (21, 9)]);
-                    line(&[(10, 14), (21, 3)]);
-                    line(&[(18, 13), (18, 19), (16, 21), (5, 21), (3, 19), (3, 8), (5, 6), (11, 6)]);
-                }
-                Glyph::Magnifier => {
-                    let _ = Ellipse(hdc, l + 2 * w / 24, t + 2 * h / 24, l + 18 * w / 24, t + 18 * h / 24);
-                    line(&[(16, 16), (22, 22)]);
-                }
-                Glyph::Person => {
-                    let _ = Ellipse(hdc, l + 7 * w / 24, t + 3 * h / 24, l + 17 * w / 24, t + 13 * h / 24);
-                    let _ = Arc(
-                        hdc,
-                        l + 4 * w / 24,
-                        t + 13 * h / 24,
-                        l + 20 * w / 24,
-                        t + 29 * h / 24,
-                        l + 20 * w / 24,
-                        t + 21 * h / 24,
-                        l + 4 * w / 24,
-                        t + 21 * h / 24,
-                    );
-                }
-                Glyph::Plus => {
-                    line(&[(12, 5), (12, 19)]);
-                    line(&[(5, 12), (19, 12)]);
-                }
-                Glyph::Plane => {
-                    // M22 2 11 13 M22 2l-7 20-4-9-9-4z
-                    line(&[(22, 2), (11, 13)]);
-                    line(&[(22, 2), (15, 22), (11, 13), (2, 9), (22, 2)]);
-                }
-                Glyph::Regenerate => {}
-            }
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(pen);
-        }
+        };
+        crate::skia_paint::icon(hdc, rc, d, (2 * scale(100) / 100).max(1) as f32, rgb(ink));
     }
 
     fn paint(window: HWND) {

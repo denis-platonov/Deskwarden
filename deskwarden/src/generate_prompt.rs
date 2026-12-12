@@ -1731,12 +1731,12 @@ mod win32 {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-        CreateFontIndirectW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint,
+        CreateFontIndirectW, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint,
         FillRect, GetDC, GetDeviceCaps, InvalidateRect, ReleaseDC,
         SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY,
         DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
         DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, HBRUSH, HDC, HFONT, LOGFONTW,
-        LOGPIXELSX, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+        LOGPIXELSX, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetCapture, GetFocus, ReleaseCapture, SetCapture, SetFocus, VK_DOWN, VK_END, VK_HOME,
@@ -2655,18 +2655,16 @@ mod win32 {
     /// [`paint_close_glyph`]'s reason: no bundled face carries a check mark at
     /// this weight, and a face that had one would be a fifth family on the card.
     fn paint_tick(hdc: HDC, at: RECT, colour: eframe::egui::Color32) {
-        unsafe {
-            use windows::Win32::Graphics::Gdi::{LineTo, MoveToEx};
-            let pen = CreatePen(PS_SOLID, scale(2).max(1), rgb(colour));
-            let old = SelectObject(hdc, pen);
-            let w = at.right - at.left;
-            let h = at.bottom - at.top;
-            let _ = MoveToEx(hdc, at.left + w * 27 / 100, at.top + h * 52 / 100, None);
-            let _ = LineTo(hdc, at.left + w * 43 / 100, at.top + h * 70 / 100);
-            let _ = LineTo(hdc, at.left + w * 75 / 100, at.top + h * 30 / 100);
-            SelectObject(hdc, old);
-            let _ = DeleteObject(pen);
-        }
+        let w = (at.right - at.left) as f32;
+        let h = (at.bottom - at.top) as f32;
+        let pt = |x: f32, y: f32| (at.left as f32 + w * x, at.top as f32 + h * y);
+        crate::skia_paint::line(
+            hdc,
+            &[pt(0.27, 0.52), pt(0.43, 0.70), pt(0.75, 0.30)],
+            false,
+            scale(2).max(1) as f32,
+            rgb(colour),
+        );
     }
 
     /// **The app's 40×22 switch, in GDI.**

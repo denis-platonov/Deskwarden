@@ -3609,7 +3609,6 @@ mod win32 {
     /// **The search field's magnifier**, 18 px, `text_faint` stroke (design
     /// 2.3), on the field's own fill. `at` is device pixels.
     fn paint_field_glyph(hdc: HDC, at: RECT) {
-        use windows::Win32::Graphics::Gdi::{CreatePen, LineTo, MoveToEx, PS_SOLID};
         let side = at.right - at.left;
         let ink = rgb(crate::gdi_palette::text_faint());
         let stroke = (side * 2 / 18).max(1);
@@ -3624,15 +3623,9 @@ mod win32 {
             rgb(crate::gdi_palette::field_bg()),
             Some((ink, stroke)),
         );
-        unsafe {
-            let pen = CreatePen(PS_SOLID, stroke, ink);
-            let old_pen = SelectObject(hdc, pen);
-            let from = (cx + r * 7 / 10 + stroke / 2, cy + r * 7 / 10 + stroke / 2);
-            let _ = MoveToEx(hdc, from.0, from.1, None);
-            let _ = LineTo(hdc, at.left + side * 16 / 18, at.top + side * 16 / 18);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(pen);
-        }
+        let from = ((cx + r * 7 / 10 + stroke / 2) as f32, (cy + r * 7 / 10 + stroke / 2) as f32);
+        let to = ((at.left + side * 16 / 18) as f32, (at.top + side * 16 / 18) as f32);
+        crate::skia_paint::line(hdc, &[from, to], false, stroke as f32, ink);
     }
 
     /// The search box's procedure: the system's, plus the placeholder. An EDIT
@@ -3696,7 +3689,6 @@ mod win32 {
     /// **The *Search the vault* row's icon**, drawn in its tile: a magnifier in
     /// the muted ink on the neutral tile, 2 px stroke (design icon weight).
     fn draw_search_glyph(hdc: HDC, tile: RECT, dpi: i32) {
-        use windows::Win32::Graphics::Gdi::{CreatePen, LineTo, MoveToEx, SelectObject, PS_SOLID};
         let side = tile.right - tile.left;
         let u = |v: i32| v * dpi / 100;
         let (cx, cy) = (tile.left + side * 9 / 20, tile.top + side * 9 / 20);
@@ -3713,15 +3705,14 @@ mod win32 {
             rgb(panel_draw::help_fill()),
             Some((rgb(crate::gdi_palette::text_muted()), stroke)),
         );
-        unsafe {
-            let pen = CreatePen(PS_SOLID, stroke, rgb(crate::gdi_palette::text_muted()));
-            let old_pen = SelectObject(hdc, pen);
-            let from = (cx + r * 7 / 10, cy + r * 7 / 10);
-            let _ = MoveToEx(hdc, from.0, from.1, None);
-            let _ = LineTo(hdc, from.0 + u(6), from.1 + u(6));
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(pen);
-        }
+        let from = ((cx + r * 7 / 10) as f32, (cy + r * 7 / 10) as f32);
+        crate::skia_paint::line(
+            hdc,
+            &[from, (from.0 + u(6) as f32, from.1 + u(6) as f32)],
+            false,
+            stroke as f32,
+            rgb(crate::gdi_palette::text_muted()),
+        );
     }
 
     /// The brand lockup, through [`panel_draw::draw_lockup`] -- which every
