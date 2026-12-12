@@ -952,7 +952,6 @@ detail.archive_body = Arkistoidut kohteet pidetään poissa holvin luettelosta, 
 detail.copy_2fa = 2FA-koodi
 detail.copy_website = Verkkosivusto
 detail.copied = {label} kopioitu
-detail.click_to_copy_chord = Kopioi napsauttamalla · {chord}
 detail.click_to_copy = Kopioi napsauttamalla
 detail.fill_toast = Napsauta kirjautumiskenttää: {target}
 detail.payment_card = Maksukortti

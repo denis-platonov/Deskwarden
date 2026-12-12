@@ -948,7 +948,6 @@ detail.archive_body = Архивираните елементи се пазят 
 detail.copy_2fa = 2FA код
 detail.copy_website = Уебсайт
 detail.copied = Копирано: {label}
-detail.click_to_copy_chord = Щракнете за копиране · {chord}
 detail.click_to_copy = Щракнете за копиране
 detail.fill_toast = Щракнете върху полето за вход в {target}
 detail.payment_card = Платежна карта

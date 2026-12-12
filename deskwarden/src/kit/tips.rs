@@ -20,6 +20,9 @@ const FLIP_BELOW: f32 = 56.0;
 const SIDE_CLAMP: f32 = 90.0;
 /// The gap between a control and its hint.
 const HINT_GAP: f32 = 8.0;
+/// How long the pointer rests on a whole copy row before its "Click to copy"
+/// hint shows: egui's own tooltip delay, so crossing rows does not flash one.
+pub const ROW_HINT_DELAY: f32 = 0.5;
 
 /// What a key is called on this platform: the design's `Mod` is Ctrl on
 /// Windows.
@@ -146,10 +149,16 @@ fn paint_help_bubble_at(
 /// Shows the design's hover hint for `response` while it is hovered and no
 /// button is down: `label`, then each of `keys` as a chip.
 pub fn hint(ui: &Ui, response: &Response, label: &str, keys: &[&str]) {
+    hint_after(ui, response, label, keys, 0.0);
+}
+
+/// [`hint`] once the pointer has rested `delay` seconds: for a target as big
+/// as a whole row, which the pointer crosses on its way elsewhere.
+pub fn hint_after(ui: &Ui, response: &Response, label: &str, keys: &[&str], delay: f32) {
     let clock = response.id.with("hover-hint");
     let pressing = ui.ctx().input(|i| i.pointer.any_down());
     if response.hovered() && !pressing {
-        let shown = motion::progress(ui.ctx(), clock, 0.0, 0.14, EASE_OUT);
+        let shown = motion::progress(ui.ctx(), clock, delay, 0.14, EASE_OUT);
         paint_hint_at(ui, response.rect, label, keys, shown);
     } else {
         motion::restart(ui.ctx(), clock);

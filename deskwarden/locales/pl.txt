@@ -1014,7 +1014,6 @@ detail.archive_body = Zarchiwizowane elementy są poza listą sejfu, poza dopaso
 detail.copy_2fa = Kod 2FA
 detail.copy_website = Strona
 detail.copied = Skopiowano: {label}
-detail.click_to_copy_chord = Kliknij, aby skopiować · {chord}
 detail.click_to_copy = Kliknij, aby skopiować
 detail.fill_toast = Kliknij pole logowania w {target}
 detail.payment_card = Karta płatnicza

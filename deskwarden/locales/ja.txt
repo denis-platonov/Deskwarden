@@ -919,7 +919,6 @@ detail.archive_body = アーカイブしたアイテムは、保管庫の一覧�
 detail.copy_2fa = 2FA コード
 detail.copy_website = ウェブサイト
 detail.copied = {label}をコピーしました
-detail.click_to_copy_chord = クリックでコピー · {chord}
 detail.click_to_copy = クリックでコピー
 detail.fill_toast = {target} のログイン欄をクリックしてください
 detail.payment_card = 支払いカード

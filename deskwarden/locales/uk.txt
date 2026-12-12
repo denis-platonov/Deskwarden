@@ -1014,7 +1014,6 @@ detail.archive_body = Архівні записи не потрапляють н
 detail.copy_2fa = Код 2FA
 detail.copy_website = Сайт
 detail.copied = Скопійовано: {label}
-detail.click_to_copy_chord = Натисніть, щоб скопіювати · {chord}
 detail.click_to_copy = Натисніть, щоб скопіювати
 detail.fill_toast = Натисніть поле входу в {target}
 detail.payment_card = Платіжна картка

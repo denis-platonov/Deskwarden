@@ -914,7 +914,6 @@ detail.archive_body = Item yang diarkibkan dikecualikan daripada senarai peti be
 detail.copy_2fa = Kod 2FA
 detail.copy_website = Laman web
 detail.copied = {label} disalin
-detail.click_to_copy_chord = Klik untuk menyalin · {chord}
 detail.click_to_copy = Klik untuk menyalin
 detail.fill_toast = Klik medan log masuk dalam {target}
 detail.payment_card = Kad pembayaran

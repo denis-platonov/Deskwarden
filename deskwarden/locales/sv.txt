@@ -952,7 +952,6 @@ detail.archive_body = Arkiverade objekt hålls utanför valvlistan, appmatchning
 detail.copy_2fa = 2FA-kod
 detail.copy_website = Webbplats
 detail.copied = {label} kopierat
-detail.click_to_copy_chord = Klicka för att kopiera · {chord}
 detail.click_to_copy = Klicka för att kopiera
 detail.fill_toast = Klicka på inloggningsfältet i {target}
 detail.payment_card = Betalkort

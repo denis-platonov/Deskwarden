@@ -978,7 +978,6 @@ detail.archive_body = Arkiverte elementer holdes utenfor hvelvlisten, utenfor ap
 detail.copy_2fa = 2FA-kode
 detail.copy_website = Nettsted
 detail.copied = {label} kopiert
-detail.click_to_copy_chord = Klikk for å kopiere · {chord}
 detail.click_to_copy = Klikk for å kopiere
 detail.fill_toast = Klikk på innloggingsfeltet i {target}
 detail.payment_card = Betalingskort

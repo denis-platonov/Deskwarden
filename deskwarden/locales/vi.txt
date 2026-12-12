@@ -914,7 +914,6 @@ detail.archive_body = Các mục đã lưu trữ bị loại khỏi danh sách k
 detail.copy_2fa = Mã 2FA
 detail.copy_website = Trang web
 detail.copied = Đã sao chép {label}
-detail.click_to_copy_chord = Bấm để sao chép · {chord}
 detail.click_to_copy = Bấm để sao chép
 detail.fill_toast = Bấm vào ô đăng nhập trong {target}
 detail.payment_card = Thẻ thanh toán

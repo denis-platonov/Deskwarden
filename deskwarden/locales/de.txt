@@ -973,7 +973,6 @@ detail.archive_body = Archivierte Einträge bleiben aus der Tresorliste, aus der
 detail.copy_2fa = 2FA-Code
 detail.copy_website = Website
 detail.copied = {label} kopiert
-detail.click_to_copy_chord = Zum Kopieren klicken · {chord}
 detail.click_to_copy = Zum Kopieren klicken
 detail.fill_toast = Klicke auf das Anmeldefeld in {target}
 detail.payment_card = Zahlungskarte

@@ -980,7 +980,6 @@ detail.archive_body = Elementele arhivate sunt ținute departe de lista seifului
 detail.copy_2fa = Cod 2FA
 detail.copy_website = Site web
 detail.copied = {label} copiat
-detail.click_to_copy_chord = Fă clic pentru a copia · {chord}
 detail.click_to_copy = Fă clic pentru a copia
 detail.fill_toast = Fă clic pe câmpul de autentificare din {target}
 detail.payment_card = Card de plată

@@ -973,7 +973,6 @@ detail.archive_body = Gearchiveerde items blijven buiten de kluislijst, buiten a
 detail.copy_2fa = 2FA-code
 detail.copy_website = Website
 detail.copied = {label} gekopieerd
-detail.click_to_copy_chord = Klik om te kopiëren · {chord}
 detail.click_to_copy = Klik om te kopiëren
 detail.fill_toast = Klik op het inlogveld in {target}
 detail.payment_card = Betaalkaart

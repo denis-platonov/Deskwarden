@@ -919,7 +919,6 @@ detail.archive_body = 已封存的項目不會出現在密碼庫清單、應用�
 detail.copy_2fa = 2FA 驗證碼
 detail.copy_website = 網站
 detail.copied = 已複製{label}
-detail.click_to_copy_chord = 按一下複製 · {chord}
 detail.click_to_copy = 按一下複製
 detail.fill_toast = 請按一下 {target} 中的登入輸入框
 detail.payment_card = 付款卡

@@ -952,7 +952,6 @@ detail.archive_body = Arkiverede emner holdes uden for boksens liste, uden for a
 detail.copy_2fa = 2FA-kode
 detail.copy_website = Websted
 detail.copied = {label} kopieret
-detail.click_to_copy_chord = Klik for at kopiere · {chord}
 detail.click_to_copy = Klik for at kopiere
 detail.fill_toast = Klik på loginfeltet i {target}
 detail.payment_card = Betalingskort

@@ -1004,7 +1004,6 @@ detail.archive_body = Archived items are kept out of the vault list, out of app 
 detail.copy_2fa = 2FA code
 detail.copy_website = Website
 detail.copied = {label} copied
-detail.click_to_copy_chord = Click to copy · {chord}
 detail.click_to_copy = Click to copy
 detail.fill_toast = Click the sign-in field in {target}
 detail.payment_card = Payment card

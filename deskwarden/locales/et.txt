@@ -952,7 +952,6 @@ detail.archive_body = Arhiveeritud kirjed hoitakse hoidla loendist, rakenduste s
 detail.copy_2fa = 2FA kood
 detail.copy_website = Veebisait
 detail.copied = {label} kopeeritud
-detail.click_to_copy_chord = Klõpsa kopeerimiseks · {chord}
 detail.click_to_copy = Klõpsa kopeerimiseks
 detail.fill_toast = Klõpsa sisselogimisväljal aknas {target}
 detail.payment_card = Maksekaart

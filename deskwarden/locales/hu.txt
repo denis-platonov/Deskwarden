@@ -948,7 +948,6 @@ detail.archive_body = Az archivált elemek nem szerepelnek a széflistában, az 
 detail.copy_2fa = 2FA-kód
 detail.copy_website = Webhely
 detail.copied = {label} másolva
-detail.click_to_copy_chord = Kattintson a másoláshoz · {chord}
 detail.click_to_copy = Kattintson a másoláshoz
 detail.fill_toast = Kattintson a bejelentkezési mezőre itt: {target}
 detail.payment_card = Fizetési kártya

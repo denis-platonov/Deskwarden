@@ -980,7 +980,6 @@ detail.archive_body = Els elements arxivats no apareixen a la llista de la caixa
 detail.copy_2fa = Codi 2FA
 detail.copy_website = Lloc web
 detail.copied = {label} copiat
-detail.click_to_copy_chord = Fes clic per copiar · {chord}
 detail.click_to_copy = Fes clic per copiar
 detail.fill_toast = Fes clic al camp d'inici de sessió de {target}
 detail.payment_card = Targeta de pagament

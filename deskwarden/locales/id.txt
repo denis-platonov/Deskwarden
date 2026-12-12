@@ -914,7 +914,6 @@ detail.archive_body = Item yang diarsipkan tidak muncul di daftar brankas, penco
 detail.copy_2fa = Kode 2FA
 detail.copy_website = Situs web
 detail.copied = {label} disalin
-detail.click_to_copy_chord = Klik untuk menyalin · {chord}
 detail.click_to_copy = Klik untuk menyalin
 detail.fill_toast = Klik kolom masuk di {target}
 detail.payment_card = Kartu pembayaran

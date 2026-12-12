@@ -1006,7 +1006,6 @@ detail.archive_body = Los elementos archivados quedan fuera de la lista de la ca
 detail.copy_2fa = Código 2FA
 detail.copy_website = Sitio web
 detail.copied = {label} copiado
-detail.click_to_copy_chord = Clic para copiar · {chord}
 detail.click_to_copy = Clic para copiar
 detail.fill_toast = Haz clic en el campo de inicio de sesión de {target}
 detail.payment_card = Tarjeta de pago

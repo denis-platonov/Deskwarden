@@ -170,7 +170,7 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     icon::stroke(ui.painter(), Rect::from_center_size(copy_rect.center(), Vec2::splat(19.0)), glyph::COPY, 2.0, ink);
     for target in [&row, &copy] {
         if target.hovered() {
-            let _ = target.clone().on_hover_text(crate::i18n::t("detail.click_to_copy"));
+            crate::kit::tips::hint_after(ui, target, crate::i18n::t("detail.click_to_copy"), &[], crate::kit::tips::ROW_HINT_DELAY);
         }
     }
     let copy = copy.clicked() || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);

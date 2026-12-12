@@ -985,7 +985,6 @@ detail.archive_body = Suarchyvuoti elementai nerodomi saugyklos sąraše, progra
 detail.copy_2fa = 2FA kodas
 detail.copy_website = Svetainė
 detail.copied = {label} nukopijuota
-detail.click_to_copy_chord = Spustelėkite, kad nukopijuotumėte · {chord}
 detail.click_to_copy = Spustelėkite, kad nukopijuotumėte
 detail.fill_toast = Spustelėkite prisijungimo lauką: {target}
 detail.payment_card = Mokėjimo kortelė

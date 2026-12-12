@@ -981,7 +981,6 @@ detail.archive_body = Archivované položky jsou mimo seznam trezoru, mimo páro
 detail.copy_2fa = Kód 2FA
 detail.copy_website = Web
 detail.copied = Zkopírováno: {label}
-detail.click_to_copy_chord = Kliknutím zkopírujete · {chord}
 detail.click_to_copy = Kliknutím zkopírujete
 detail.fill_toast = Klikněte na přihlašovací pole v {target}
 detail.payment_card = Platební karta

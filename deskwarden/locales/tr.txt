@@ -948,7 +948,6 @@ detail.archive_body = Arşivlenen öğeler kasa listesinin, uygulama eşleştirm
 detail.copy_2fa = 2FA kodu
 detail.copy_website = Web sitesi
 detail.copied = {label} kopyalandı
-detail.click_to_copy_chord = Kopyalamak için tıklayın · {chord}
 detail.click_to_copy = Kopyalamak için tıklayın
 detail.fill_toast = {target} içindeki giriş alanına tıklayın
 detail.payment_card = Ödeme kartı

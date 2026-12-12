@@ -981,7 +981,6 @@ detail.archive_body = Arhivirane stavke ne prikazuju se na popisu trezora, ne su
 detail.copy_2fa = 2FA kôd
 detail.copy_website = Web-mjesto
 detail.copied = {label} kopirano
-detail.click_to_copy_chord = Kliknite za kopiranje · {chord}
 detail.click_to_copy = Kliknite za kopiranje
 detail.fill_toast = Kliknite polje za prijavu u: {target}
 detail.payment_card = Platna kartica

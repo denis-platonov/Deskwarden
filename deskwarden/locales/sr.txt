@@ -981,7 +981,6 @@ detail.archive_body = Архивиране ставке су изван спис
 detail.copy_2fa = 2FA кôд
 detail.copy_website = Веб-сајт
 detail.copied = Копирано: {label}
-detail.click_to_copy_chord = Кликните за копирање · {chord}
 detail.click_to_copy = Кликните за копирање
 detail.fill_toast = Кликните на поље за пријаву у {target}
 detail.payment_card = Платна картица

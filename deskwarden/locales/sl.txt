@@ -1014,7 +1014,6 @@ detail.archive_body = Arhivirani elementi so izven seznama trezorja, izven povez
 detail.copy_2fa = Koda 2FA
 detail.copy_website = Spletno mesto
 detail.copied = {label} kopirano
-detail.click_to_copy_chord = Kliknite za kopiranje · {chord}
 detail.click_to_copy = Kliknite za kopiranje
 detail.fill_toast = Kliknite polje za prijavo v {target}
 detail.payment_card = Plačilna kartica

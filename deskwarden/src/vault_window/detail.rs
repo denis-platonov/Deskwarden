@@ -1976,7 +1976,7 @@ pub enum CopyShortcut {
 /// worse than no hint at all, and the only way to make that impossible is
 /// for the spelled chord and the key to be the same tuple. The chord used to
 /// be *painted* beside each row and is now carried by the row's hover
-/// tooltip instead ([`copy_row_tooltip`]) -- a change of surface, not of
+/// tooltip instead ([`copy_hint`]) -- a change of surface, not of
 /// source: it is still this table's third field and nothing else.
 ///
 /// The chords are KeePass's, which password-manager users already have in
@@ -2303,11 +2303,24 @@ fn note_body_overflow(ctx: &egui::Context, overflowed: bool) {
 /// The wording is `theme::gear_button`'s idiom -- a plain `on_hover_text` on
 /// the response -- and the chord comes from [`COPY_SHORTCUTS`], so a row
 /// cannot name a key it is not bound to.
-fn copy_row_tooltip(hint: Option<CopyShortcut>) -> String {
-    match hint {
-        Some(which) => crate::i18n::tf("detail.click_to_copy_chord", &[("chord", copy_shortcut_chord(which))]),
-        None => crate::i18n::t("detail.click_to_copy").to_string(),
-    }
+/// "Click to copy" over a copy row, in the app's own hint bubble (egui's
+/// tooltip wore the menus' deep shadow, which hung far below it), with the
+/// row's chord as key caps when it has one.
+fn copy_hint(ui: &egui::Ui, response: &egui::Response, hint: Option<CopyShortcut>) {
+    let keys: Vec<&str> = hint
+        .map(|which| {
+            copy_shortcut_chord(which)
+                .split('+')
+                .map(|key| match key {
+                    "CTRL" => "Ctrl",
+                    "SHIFT" => "Shift",
+                    "ALT" => "Alt",
+                    other => other,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::kit::tips::hint_after(ui, response, crate::i18n::t("detail.click_to_copy"), &keys, crate::kit::tips::ROW_HINT_DELAY);
 }
 
 /// Whether a row that would copy `value` has anything to copy.
@@ -6140,16 +6153,13 @@ fn copy_row(
     // and egui shows one tooltip per layer, so the eye's own "Reveal" was
     // then refused. Hovering the eye offered to copy, which is not what a
     // click there does.
-    let response = if response.hovered() {
-        response.on_hover_text(copy_row_tooltip(hint))
-    } else {
+    if response.hovered() {
+        copy_hint(ui, &response, hint);
+    } else if let Some(value) = row_value.as_ref().filter(|value| value.hovered()) {
         // The pointer is on the value's own text, which sits on top of the
         // tile: the tile is not hovered, the row still is.
-        if let Some(value) = row_value.as_ref().filter(|value| value.hovered()) {
-            let _ = value.clone().on_hover_text(copy_row_tooltip(hint));
-        }
-        response
-    };
+        copy_hint(ui, value, hint);
+    }
     if response.clicked() || row_value.as_ref().is_some_and(|value| value.clicked()) {
         *action = on_copy;
         // The row names its own confirmation, off the very label it just
@@ -7090,7 +7100,7 @@ fn fit_mask(ui: &egui::Ui, mask: &str, room: f32) -> String {
 
 /// A plain value row. The whole tile copies; `hint`, when there is one, is
 /// the keyboard chord that copies the same value without the mouse, named in
-/// the tile's tooltip (see [`copy_row_tooltip`]).
+/// the tile's tooltip (see [`copy_hint`]).
 fn credential_row(
     ui: &mut egui::Ui,
     label: &str,
@@ -7884,7 +7894,7 @@ fn hero_copy_affordance(ui: &egui::Ui, response: &egui::Response, around: egui::
     }
     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     ui.painter().rect_filled(around.expand(pad), CornerRadius::same(8), egui::Color32::from_white_alpha(30));
-    response.clone().on_hover_text(copy_row_tooltip(Some(hint)));
+    copy_hint(ui, response, Some(hint));
     response.clicked()
 }
 
@@ -8783,7 +8793,7 @@ fn totp_code_row(
         paint_row_tint(ui, tint, rect, p.list_bg);
     }
     if row.hovered() {
-        let _ = row.clone().on_hover_text(copy_row_tooltip(Some(CopyShortcut::Totp)));
+        copy_hint(ui, &row, Some(CopyShortcut::Totp));
     }
     let clicked = copy.clicked() || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);
     if clicked && row_offers_copy(code) {

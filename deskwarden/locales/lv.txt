@@ -985,7 +985,6 @@ detail.archive_body = Arhivētie vienumi netiek rādīti glabātuves sarakstā, 
 detail.copy_2fa = 2FA kods
 detail.copy_website = Tīmekļa vietne
 detail.copied = {label} nokopēts
-detail.click_to_copy_chord = Noklikšķiniet, lai kopētu · {chord}
 detail.click_to_copy = Noklikšķiniet, lai kopētu
 detail.fill_toast = Noklikšķiniet uz pieteikšanās lauka šeit: {target}
 detail.payment_card = Maksājumu karte

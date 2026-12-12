@@ -1006,7 +1006,6 @@ detail.archive_body = Les éléments archivés sont exclus de la liste du coffre
 detail.copy_2fa = code 2FA
 detail.copy_website = site web
 detail.copied = {label} copié
-detail.click_to_copy_chord = Cliquez pour copier · {chord}
 detail.click_to_copy = Cliquez pour copier
 detail.fill_toast = Cliquez sur le champ de connexion de {target}
 detail.payment_card = Carte de paiement

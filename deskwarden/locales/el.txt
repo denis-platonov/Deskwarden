@@ -948,7 +948,6 @@ detail.archive_body = Τα αρχειοθετημένα στοιχεία μέν�
 detail.copy_2fa = Κωδικός 2FA
 detail.copy_website = Ιστότοπος
 detail.copied = Αντιγράφηκε: {label}
-detail.click_to_copy_chord = Κάντε κλικ για αντιγραφή · {chord}
 detail.click_to_copy = Κάντε κλικ για αντιγραφή
 detail.fill_toast = Κάντε κλικ στο πεδίο σύνδεσης στο {target}
 detail.payment_card = Κάρτα πληρωμής

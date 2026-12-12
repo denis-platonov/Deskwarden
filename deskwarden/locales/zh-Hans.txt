@@ -919,7 +919,6 @@ detail.archive_body = 已归档的项目不会出现在密码库列表、应用�
 detail.copy_2fa = 2FA 验证码
 detail.copy_website = 网站
 detail.copied = 已复制{label}
-detail.click_to_copy_chord = 点击复制 · {chord}
 detail.click_to_copy = 点击复制
 detail.fill_toast = 请点击 {target} 中的登录输入框
 detail.payment_card = 支付卡

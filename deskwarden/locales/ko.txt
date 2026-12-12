@@ -919,7 +919,6 @@ detail.archive_body = 아카이브된 항목은 보관함 목록, 앱 일치, �
 detail.copy_2fa = 2FA 코드
 detail.copy_website = 웹사이트
 detail.copied = {label}을(를) 복사했습니다
-detail.click_to_copy_chord = 클릭하여 복사 · {chord}
 detail.click_to_copy = 클릭하여 복사
 detail.fill_toast = {target}에서 로그인 입력란을 클릭하세요
 detail.payment_card = 결제 카드
