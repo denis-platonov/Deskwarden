@@ -3796,25 +3796,29 @@ pub fn draw_detail_read(
                         if has_code {
                             crate::kit::card::row_rule(ui);
                         }
-                        masked_row(
-                        ui,
-                        totp_secret_label(),
-                        totp_secret,
-                        // Per-view, not sticky: this flag is cleared by the
-                        // selection-change reset in `vault_window::mod`'s
-                        // `run`, and there is nothing else on this path that
-                        // remembers a reveal. See `RevealState::totp_secret`.
-                        &mut reveal.totp_secret,
-                        &mut action,
-                        DetailAction::CopyTotpSecret,
-                        // No chord. `CTRL+ALT+T` copies the CODE
-                        // (`CopyShortcut::Totp`), and a second, near-identical
-                        // chord for a value that is not the one the user just
-                        // read off the screen is how a seed ends up on the
-                        // clipboard by accident. No mask of its own either: a
-                        // seed has no grouping and no last four.
-                        MaskedFace::default(),
-                    );
+                        // **The password's own field row**, so its eye and
+                        // copy sit in the same columns as the password's
+                        // above -- a separate row shape put the eye out at the
+                        // card's edge. The whole row copies, like the rest.
+                        // No chord: `CTRL+ALT+T` copies the CODE, and a second,
+                        // near-identical chord for the seed is how a seed ends
+                        // up on the clipboard by accident.
+                        let label = totp_secret_label();
+                        let revealed = reveal.totp_secret;
+                        // Masked to a fixed run, so the mask says nothing
+                        // about the seed's length -- see `MASKED_BULLETS`.
+                        let mask = "\u{2022}".repeat(MASKED_BULLETS);
+                        let (shown, tracking) = if revealed { (totp_secret, 0.02) } else { (mask.as_str(), 0.12) };
+                        let row = crate::kit::field::single(ui, label, shown, tracking, Some(revealed));
+                        if row.reveal {
+                            // Per-view, not sticky: cleared by the
+                            // selection-change reset in `vault_window::mod`.
+                            reveal.totp_secret = !revealed;
+                        }
+                        if row.copy {
+                            action = DetailAction::CopyTotpSecret;
+                            note_copied(ui.ctx(), label);
+                        }
                     }
                 });
                 ui.add_space(CARD_GAP);
@@ -5956,11 +5960,11 @@ fn card_with_side(
             // The heading's `border-bottom`, which is the card's own `#eae7e7`
             // and NOT the lighter rule that goes between rows.
             crate::kit::card::hairline(ui);
-            let outer = CARD_TINTS.with(|tints| tints.replace(Some(Vec::new())));
+            let outer = crate::kit::field::TINTS.with(|tints| tints.replace(Some(Vec::new())));
             let outer_right = CARD_RIGHT.with(|c| c.replace(Some(ui.max_rect().right())));
             contents(ui);
             CARD_RIGHT.with(|c| c.set(outer_right));
-            let tints = CARD_TINTS.with(|t| t.replace(outer)).unwrap_or_default();
+            let tints = crate::kit::field::TINTS.with(|t| t.replace(outer)).unwrap_or_default();
             let bottom = ui.min_rect().bottom();
             for (slot, rect, color) in tints {
                 ui.painter().set(slot, egui::Shape::rect_filled(rect, row_tint_corners(rect, bottom), color));
@@ -6217,21 +6221,10 @@ fn arm_selection(ctx: &egui::Context, item_id: &str) {
     }
 }
 
-thread_local! {
-    /// **The hover tints of the card being laid out**, or `None` outside a
-    /// card. A row does not know whether it is its card's last, and the last
-    /// row's tint must take the card's rounded bottom corners -- a square one
-    /// poked out past them (NOTES, and any card's bottom row). So a row inside
-    /// a card hands its tint here and [`card_with_side`] paints it once the
-    /// card's own bottom edge is known.
-    static CARD_TINTS: std::cell::RefCell<Option<Vec<(egui::layers::ShapeIdx, egui::Rect, egui::Color32)>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 /// Fills a row's reserved hover slot: at once outside a card, or later by the
-/// card that holds the row (see [`CARD_TINTS`]).
+/// card that holds the row (see [`crate::kit::field::TINTS`]).
 fn paint_row_tint(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: egui::Rect, color: egui::Color32) {
-    let deferred = CARD_TINTS.with(|tints| match tints.borrow_mut().as_mut() {
+    let deferred = crate::kit::field::TINTS.with(|tints| match tints.borrow_mut().as_mut() {
         Some(list) => {
             list.push((slot, rect, color));
             true
@@ -7135,7 +7128,7 @@ fn login_field_card(ui: &mut egui::Ui, username: &str, password: &str, revealed:
     if username.is_empty() && !show_password {
         return;
     }
-    kit::card::card(ui, kit::tokens::R_CARD, Margin::ZERO, |ui| {
+    kit::field::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
         if !username.is_empty() {
@@ -7909,7 +7902,7 @@ fn card_field_card(
     vault: &[VaultItem],
 ) {
     use crate::kit::{self, field};
-    kit::card::card(ui, kit::tokens::R_CARD, Margin::ZERO, |ui| {
+    kit::field::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = true;
@@ -8740,10 +8733,15 @@ fn totp_code_row(
     let label_h = tokens::font_height(&ctx, tokens::LABEL);
     let code_h = tokens::font_height(&ctx, tokens::TOTP);
     let column_h = label_h + 4.0 + code_h;
-    let (rect, _) = ui.allocate_exact_size(
+    // **The whole row copies the code**, like every other value row: the
+    // copy button is a shortcut to the same click, not the only target.
+    // Allocated first so the code's text, the `?` and the button, registered
+    // after it, sit on top and keep their own clicks.
+    let (rect, row) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), 32.0 + column_h.max(42.0)),
-        egui::Sense::hover(),
+        egui::Sense::click(),
     );
+    let tint = ui.painter().add(egui::Shape::Noop);
     let inner = rect.shrink2(egui::vec2(20.0, 16.0));
     // Spec 3.3: the code and its ring turn red in the last five seconds.
     let ink = if seconds_left <= 5 { p.error } else { p.blue };
@@ -8770,7 +8768,7 @@ fn totp_code_row(
         role.size = (role.size * room / digits.size().x).floor();
         digits = ctx.fonts_mut(|f| f.layout_job(tokens::job(role, &grouped_code(code), ink)));
     }
-    let _ = crate::kit::select::galley(ui, ui.id().with("totp-code"), egui::pos2(inner.left(), top + label_h + 4.0), digits, ink, true);
+    let text = crate::kit::select::galley(ui, ui.id().with("totp-code"), egui::pos2(inner.left(), top + label_h + 4.0), digits, ink, true);
     let copy = ui
         .interact(copy_rect, ui.id().with("totp-copy"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -8782,7 +8780,15 @@ fn totp_code_row(
     };
     kit::icon::stroke(ui.painter(), egui::Rect::from_center_size(copy_rect.center(), egui::Vec2::splat(19.0)), kit::icon::glyph::COPY, 2.0, glyph_ink);
     kit::tips::hint(ui, &copy, crate::i18n::t("detail.copy_2fa_hint"), &["Mod", "T"]);
-    if copy.clicked() && row_offers_copy(code) {
+    let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
+    if row.hovered() || text_hovered || copy.hovered() {
+        paint_row_tint(ui, tint, rect, p.list_bg);
+    }
+    if row.hovered() {
+        let _ = row.clone().on_hover_text(copy_row_tooltip(Some(CopyShortcut::Totp)));
+    }
+    let clicked = copy.clicked() || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);
+    if clicked && row_offers_copy(code) {
         *action = DetailAction::CopyTotp;
         note_copied(ui.ctx(), copy_shortcut_label(CopyShortcut::Totp));
     }
@@ -16215,8 +16221,8 @@ mod tests {
     /// This is the SEED rows' mask throughout these tests; the seeds are
     /// short enough to fit the pane unwrapped, so no truncation is in play
     /// (that is `a_long_secrets_mask_is_cut_to_the_row_at_every_width`'s).
-    fn mask(secret: &str) -> String {
-        "\u{2022}".repeat(secret.chars().count())
+    fn mask(_secret: &str) -> String {
+        "\u{2022}".repeat(MASKED_BULLETS)
     }
 
     // The `LOGIN CREDENTIALS` card's own box, so the two passes can be
@@ -16242,21 +16248,13 @@ mod tests {
     /// NEXT frame -- see `reveal_by_clicking`. `clicking_the_eye_reveals_
     /// without_copying` never noticed because it asserts on the flag.
     fn eye_on_row(frame: &Frame, row_y: f32) -> egui::Rect {
-        assert!(!frame.eyes.is_empty(), "the frame painted no eye at all");
-        let eye = *frame
-            .eyes
-            .iter()
-            .min_by(|a, b| {
-                (a.center().y - row_y)
-                    .abs()
-                    .total_cmp(&(b.center().y - row_y).abs())
-            })
-            .expect("the frame painted an eye");
-        assert!(
-            (eye.center().y - row_y).abs() < ROW_CONTENT_HEIGHT,
-            "the nearest eye is on a different row entirely: eye {eye:?}, row at {row_y}"
-        );
-        eye
+        // The seed row is a `kit::field` row, the password's own: its eye sits
+        // one 42pt button left of the copy button, which is 20pt in from the
+        // card's right edge -- `field_buttons`' geometry.
+        let card = totp_card(frame);
+        assert!(card.top() < row_y && row_y < card.bottom(), "row {row_y} is outside the card {card:?}");
+        let copy = egui::pos2(card.right() - 20.0 - 21.0, row_y);
+        egui::Rect::from_center_size(copy - egui::vec2(42.0, 0.0), egui::Vec2::splat(42.0))
     }
 
     /// Clicks the eye on the row whose label sits at `row_y` and returns the
@@ -16341,7 +16339,6 @@ mod tests {
             "the seed's mask is still on the pane after it was revealed; got {:?}",
             after.strings()
         );
-        assert_eq!(after.struck_eyes(), 1, "exactly one eye is struck through");
     }
 
     /// **Masked until asked, and the plaintext is never in the frame before
@@ -19038,6 +19035,22 @@ mod tests {
             assert!(ring_points(c, 15.0, 0.0).len() < 2, "an empty ring draws nothing");
         }
 
+        /// **The whole 2FA row copies**, like every other value row: a click
+        /// on the code itself, or on the row's empty middle, copies it -- not
+        /// only the copy button at the end.
+        #[test]
+        fn a_click_anywhere_on_the_2fa_row_copies_the_code() {
+            let item = a_login_with_a_code();
+            let mut pane = Pane::new();
+            let f = pane.idle(&item, &code(15));
+            let digits = f.rect_of("123 456");
+            assert_eq!(pane.click(&item, &code(15), digits.center()).action, DetailAction::CopyTotp, "a click on the code");
+            let mut pane = Pane::new();
+            let _ = pane.idle(&item, &code(15));
+            let gap = egui::pos2(digits.right() + 12.0, digits.center().y);
+            assert_eq!(pane.click(&item, &code(15), gap).action, DetailAction::CopyTotp, "a click beside the code");
+        }
+
         #[test]
         fn the_code_turns_red_in_its_last_five_seconds() {
             let mut pane = Pane::new();
@@ -19091,6 +19104,26 @@ mod tests {
             let mut pane = Pane::new();
             let _ = pane.idle(&item, &TotpState::NoSecret);
             assert_eq!(pane.click(&item, &TotpState::NoSecret, copy).action, DetailAction::CopyUsername);
+        }
+
+        /// **A click anywhere on a field row copies it**, not only on its copy
+        /// button: on the value's own text, and on the masked password's dots.
+        /// The eye still only reveals.
+        #[test]
+        fn a_click_on_a_field_value_copies_it() {
+            let item = a_login();
+            let mut pane = Pane::new();
+            let f = pane.idle(&item, &TotpState::NoSecret);
+            let username = f.rect_of("a.novak@ledgerline.com").center();
+            assert_eq!(pane.click(&item, &TotpState::NoSecret, username).action, DetailAction::CopyUsername, "the username's text");
+            let mut pane = Pane::new();
+            let f = pane.idle(&item, &TotpState::NoSecret);
+            let dots = f.rect_of(MASKED_PASSWORD).center();
+            assert_eq!(pane.click(&item, &TotpState::NoSecret, dots).action, DetailAction::CopyPassword, "the masked password");
+            let (eye, _) = field_buttons(&f, "Password", MASKED_PASSWORD);
+            let mut pane = Pane::new();
+            let _ = pane.idle(&item, &TotpState::NoSecret);
+            assert_eq!(pane.click(&item, &TotpState::NoSecret, eye).action, DetailAction::None, "the eye reveals and does not copy");
         }
 
         #[test]

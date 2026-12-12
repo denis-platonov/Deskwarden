@@ -18,6 +18,39 @@ pub struct FieldResponse {
     pub copy_rect: Rect,
 }
 
+thread_local! {
+    /// The hover tints of the [`card`] being laid out, or `None` outside one:
+    /// a row does not know whether it touches its card's rounded corners, so
+    /// the card paints the tints once its own rect is known.
+    pub(crate) static TINTS: std::cell::RefCell<Option<Vec<(egui::layers::ShapeIdx, Rect, Color32)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A card of field rows: [`crate::kit::card::card`] with no margin, whose rows'
+/// hover tints take the card's rounded corners where they touch them.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    crate::kit::card::card(ui, tokens::R_CARD, egui::Margin::ZERO, |ui| {
+        let outer = TINTS.with(|t| t.replace(Some(Vec::new())));
+        let inner = add(ui);
+        let tints = TINTS.with(|t| t.replace(outer)).unwrap_or_default();
+        let card = ui.min_rect();
+        for (slot, rect, color) in tints {
+            ui.painter().set(slot, egui::Shape::rect_filled(rect, tint_corners(rect, card), color));
+        }
+        inner
+    })
+}
+
+/// The corners of a row's tint: rounded, one inside the card's ring, exactly
+/// where the row meets the card's own corner.
+fn tint_corners(row: Rect, card: Rect) -> CornerRadius {
+    let r = tokens::R_CARD.saturating_sub(1);
+    let (top, bottom) = (row.top() <= card.top() + 0.5, row.bottom() >= card.bottom() - 0.5);
+    let (left, right) = (row.left() <= card.left() + 0.5, row.right() >= card.right() - 0.5);
+    let pick = |on: bool| if on { r } else { 0 };
+    CornerRadius { nw: pick(top && left), ne: pick(top && right), sw: pick(bottom && left), se: pick(bottom && right) }
+}
+
 /// One half of a [`pair`].
 #[derive(Clone, Copy, Debug)]
 pub struct Cell<'a> {
@@ -81,6 +114,12 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     let inner = Rect::from_min_max(pos2(rect.left() + left, rect.top() + top), pos2(rect.right() - right, rect.bottom() - bottom));
     let size = Vec2::splat(shape.button);
 
+    // **The whole row copies**, as every other value row does: the copy
+    // button is a shortcut to the same click. Registered before the buttons
+    // and the value's text, so those sit on top and keep their own clicks.
+    let row = ui.interact(rect, id.with("row"), Sense::click());
+    let tint = ui.painter().add(egui::Shape::Noop);
+
     let copy_rect = Rect::from_min_size(pos2(inner.right() - shape.button, inner.center().y - shape.button / 2.0), size);
     let copy = button(ui, copy_rect, id.with("copy"), glyph::COPY, 19.0, shape.radius, &p, true);
     let (eye_rect, reveal) = match cell.secret {
@@ -110,7 +149,24 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     // secret.** `Some(false)` is the eye shut: the dots are painted as they
     // always were, with no widget under them for a drag to start on.
     let selectable = cell.secret != Some(false);
-    let _ = crate::kit::select::galley(ui, id.with("value"), pos2(inner.left(), y + label_h + LABEL_GAP), value, p.ink, selectable);
+    let text = crate::kit::select::galley(ui, id.with("value"), pos2(inner.left(), y + label_h + LABEL_GAP), value, p.ink, selectable);
+    let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
+    if row.hovered() || text_hovered {
+        let deferred = TINTS.with(|t| match t.borrow_mut().as_mut() {
+            Some(list) => {
+                list.push((tint, rect, p.list_bg));
+                true
+            }
+            None => false,
+        });
+        if !deferred {
+            ui.painter().set(tint, egui::Shape::rect_filled(rect, CornerRadius::ZERO, p.list_bg));
+        }
+    }
+    if row.hovered() {
+        let _ = row.clone().on_hover_text(crate::i18n::t("detail.click_to_copy"));
+    }
+    let copy = copy || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);
 
     FieldResponse { copy, reveal, eye_rect, copy_rect }
 }
