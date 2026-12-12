@@ -890,7 +890,9 @@ mod tests {
         assert_eq!(style.spacing.scroll, crate::theme::scroll_style());
         assert_eq!(style.visuals.menu_corner_radius, CornerRadius::same(16));
         assert_eq!(style.spacing.menu_margin, Margin::same(6));
-        assert_eq!(style.visuals.popup_shadow, MENU.shadow(&Palette::LIGHT));
+        // The global popup shadow is the TOOLTIPS': every menu sets its own.
+        assert_eq!(style.visuals.popup_shadow, crate::theme::TOOLTIP_SHADOW);
+        assert!(crate::theme::TOOLTIP_SHADOW.offset[1] < MENU.shadow(&Palette::LIGHT).offset[1]);
     }
 
     #[test]

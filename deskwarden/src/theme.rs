@@ -40,6 +40,9 @@ pub const CANVAS: Color32 = Color32::from_rgb(0xf3, 0xf2, 0xf2);
 pub const WINDOW_BG: Color32 = Color32::from_rgb(0xf7, 0xf6, 0xf5);
 /// Card background.
 pub const CARD: Color32 = Color32::WHITE;
+/// egui's tooltips' shadow: close and soft, sized to a one-line bubble.
+pub const TOOLTIP_SHADOW: egui::epaint::Shadow =
+    egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: Color32::from_rgba_premultiplied(5, 6, 12, 36) };
 /// Tinted card background (footers, table headers).
 pub const CARD_TINT: Color32 = Color32::from_rgb(0xfb, 0xfa, 0xf9);
 /// Card border.
@@ -957,7 +960,12 @@ pub fn apply(ctx: &egui::Context) {
     // wears the design's popover: the same corner, padding, shadow and scroll
     // bar `kit::menu::MENU` applies to its own.
     v.menu_corner_radius = CornerRadius::same(crate::kit::menu::MENU.radius);
-    v.popup_shadow = crate::kit::menu::MENU.shadow(&crate::kit::tokens::Palette::LIGHT);
+    // **The shadow egui's own tooltips wear**, and nothing else's: every menu
+    // goes through `kit::menu`, which sets the popover's deep shadow on its
+    // own popups. The menu's `0 18px 40px` here hung a grey smear far below
+    // a white tooltip on a white card -- the tooltip itself all but invisible,
+    // its shadow's corners reading as two stray diagonals.
+    v.popup_shadow = TOOLTIP_SHADOW;
     style.spacing.menu_margin = egui::Margin::same(crate::kit::menu::MENU.pad);
     style.spacing.scroll = scroll_style();
 
