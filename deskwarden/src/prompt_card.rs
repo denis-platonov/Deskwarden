@@ -633,6 +633,8 @@ mod win32 {
 
     /// Which control the pointer is over, as a control id, or 0.
     static HOVERED: AtomicIsize = AtomicIsize::new(0);
+    /// The close button's hover wash is up.
+    static CLOSE_HOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// The subclassed controls' original procedure. One slot for all of them:
     /// every control here is the same `BUTTON` class registered by the same
@@ -734,6 +736,7 @@ mod win32 {
         register_fonts();
         GONE.store(false, Ordering::SeqCst);
         HOVERED.store(0, Ordering::SeqCst);
+        CLOSE_HOT.store(false, Ordering::SeqCst);
         if let Ok(mut slot) = PENDING.lock() {
             *slot = None;
         }
@@ -1191,10 +1194,16 @@ mod win32 {
                 let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
                 let on_badge = crate::win32_draw::on_close_glyph(x, y, help_rect());
                 panel_draw::help_pointer(window, on_badge);
+                if panel_draw::close_pointer(window, &CLOSE_HOT, x, y, close_glyph_rect()) {
+                    repaint(window);
+                }
                 LRESULT(0)
             }
             panel_draw::WM_MOUSELEAVE => {
                 panel_draw::set_help(window, false);
+                if panel_draw::close_left(&CLOSE_HOT) {
+                    repaint(window);
+                }
                 LRESULT(0)
             }
             WM_COMMAND => {
@@ -1367,7 +1376,12 @@ mod win32 {
                 );
             }
 
-            paint_close_glyph(mem, l.close_glyph);
+            crate::panel_draw::draw_close_button(
+                mem,
+                dev(l.close_glyph),
+                CLOSE_HOT.load(Ordering::SeqCst),
+                DPI_PERCENT.load(Ordering::SeqCst),
+            );
 
             drop(guard);
             let _ = BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
@@ -1461,12 +1475,6 @@ mod win32 {
             &faces,
             dpi,
         );
-    }
-
-    /// The header's close glyph, drawn as two strokes because no bundled face
-    /// has it at this weight.
-    fn paint_close_glyph(hdc: HDC, at: Box2) {
-        panel_draw::draw_close_x(hdc, dev(at), scale(1).max(1), crate::gdi_palette::text_faint());
     }
 
     fn fill_rect(hdc: HDC, rc: RECT, colour: eframe::egui::Color32) {

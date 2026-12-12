@@ -583,23 +583,46 @@ pub fn create_tip(parent: HWND, at: RECT) -> bool {
     }
 }
 
+/// The pointer moved over a card's own window: updates its close button's
+/// hover flag from whether `(x, y)` (client device pixels) is on `close`, asks
+/// Windows for a `WM_MOUSELEAVE` while it is, and says whether the flag changed
+/// so the caller repaints. `WM_MOUSELEAVE` then clears it with [`close_left`].
+pub fn close_pointer(window: HWND, hot: &std::sync::atomic::AtomicBool, x: i32, y: i32, close: RECT) -> bool {
+    let on = crate::win32_draw::on_close_glyph(x, y, close);
+    if on {
+        track_leave(window);
+    }
+    hot.swap(on, std::sync::atomic::Ordering::SeqCst) != on
+}
+
+/// The pointer left the card: the close button's hover comes down. True when
+/// it was up, so the caller repaints.
+pub fn close_left(hot: &std::sync::atomic::AtomicBool) -> bool {
+    hot.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Asks Windows for one `WM_MOUSELEAVE` on `window`.
+pub fn track_leave(window: HWND) {
+    unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        };
+        let mut request = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: window,
+            dwHoverTime: 0,
+        };
+        let _ = TrackMouseEvent(&mut request);
+    }
+}
+
 /// The pointer moved over the card's own window: `on_badge` says whether it is
 /// on the `?`. Puts the tooltip up or takes it down, and asks Windows for a
 /// `WM_MOUSELEAVE` so it cannot outlive the pointer.
 pub fn help_pointer(window: HWND, on_badge: bool) {
     if on_badge {
-        unsafe {
-            use windows::Win32::UI::Input::KeyboardAndMouse::{
-                TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
-            };
-            let mut request = TRACKMOUSEEVENT {
-                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: window,
-                dwHoverTime: 0,
-            };
-            let _ = TrackMouseEvent(&mut request);
-        }
+        track_leave(window);
     }
     set_help(window, on_badge);
 }
@@ -1131,6 +1154,28 @@ mod tests {
         const {
             assert!(DONE_TOTAL_MS > DONE_DRAW_DELAY_MS + DONE_DRAW_MS);
             assert!(DONE_TOTAL_MS < 3000, "a confirmation that lingers is an interruption");
+        }
+    }
+
+    /// **Every card's ✕ is the one close button**: the save-login, generator,
+    /// picker, unlock, notice and prompt cards all paint `draw_close_button`
+    /// with a hover flag, and none keeps a private thin cross.
+    #[test]
+    fn every_card_draws_the_shared_close_button() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for file in [
+            "save_login_card.rs",
+            "generate_prompt.rs",
+            "picker_prompt.rs",
+            "unlock_prompt.rs",
+            "notice_card.rs",
+            "prompt_card.rs",
+        ] {
+            let raw = std::fs::read_to_string(src.join(file)).unwrap();
+            let production = raw.split(concat!("#[cfg(", "test)]")).next().unwrap();
+            assert!(production.contains("draw_close_button("), "{file} does not paint the shared close button");
+            assert!(production.contains("CLOSE_HOT"), "{file}'s close button has no hover");
+            assert!(!production.contains(concat!("draw_close", "_x(")), "{file} paints a private cross");
         }
     }
 }
