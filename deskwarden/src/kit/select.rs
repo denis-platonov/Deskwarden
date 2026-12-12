@@ -24,6 +24,14 @@
 //! installs a plugin that takes those commands out of the frame's output
 //! before eframe sees them and hands the text to the app's own clipboard
 //! writer instead (`clipboard::copy_secret` in production).
+//!
+//! **A plain click copies the whole value; Alt + drag selects part of it**,
+//! the way a browser treats the text of a link. Selection used to be on all
+//! the time, and a click that moved a pixel became a one-letter selection
+//! instead of the copy it was meant to be. So a value is selectable only while
+//! [`selecting`] says so: Alt is held, or a selection made with Alt is still
+//! there (so Ctrl+C works after Alt is let go). A press without Alt drops that
+//! selection, and the press is an ordinary click again.
 
 use eframe::egui::{
     self, text_selection::LabelSelectionState, Color32, Context, FullOutput, Galley, Id,
@@ -44,7 +52,7 @@ pub fn sense() -> Sense {
 /// `response` must have been made with [`sense`] when `selectable` is true.
 /// The colour is the fallback colour of [`egui::Painter::galley`], unchanged.
 pub fn paint(ui: &Ui, response: &Response, pos: Pos2, galley: Arc<Galley>, color: Color32, selectable: bool) {
-    if selectable {
+    if selectable && selecting(ui.ctx()) {
         LabelSelectionState::label_text_selection(ui, response, pos, galley, color, Stroke::NONE);
     } else {
         ui.painter().galley(pos, galley, color);
@@ -55,7 +63,7 @@ pub fn paint(ui: &Ui, response: &Response, pos: Pos2, galley: Arc<Galley>, color
 /// widget (`id`), and the galley is drawn through egui's selection state.
 /// Not selectable: the plain painter call, **no widget at all**, and `None`.
 pub fn galley(ui: &Ui, id: Id, pos: Pos2, galley: Arc<Galley>, color: Color32, selectable: bool) -> Option<Response> {
-    if !selectable {
+    if !selectable || !selecting(ui.ctx()) {
         ui.painter().galley(pos, galley, color);
         return None;
     }
@@ -67,6 +75,31 @@ pub fn galley(ui: &Ui, id: Id, pos: Pos2, galley: Arc<Galley>, color: Color32, s
 /// What a frame's selection copies are handed to.
 struct ProtectedCopy {
     write: fn(&str),
+}
+
+fn selecting_id(ctx: &Context) -> Id {
+    Id::new(("selection-mode", ctx.viewport_id()))
+}
+
+/// Whether values are selectable this frame: decided once per frame by
+/// [`protect_copies`], `false` on a frame that did not call it.
+pub fn selecting(ctx: &Context) -> bool {
+    let id = selecting_id(ctx);
+    ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false)
+}
+
+/// The rule behind [`selecting`]. Pure: Alt held selects; otherwise a press
+/// is a click (and drops any selection), and with neither, an existing
+/// selection stays live so it can still be copied.
+fn selection_mode(alt: bool, pressed: bool, has_selection: bool) -> (bool, bool) {
+    // (selecting, clear the existing selection)
+    if alt {
+        (true, false)
+    } else if pressed {
+        (false, has_selection)
+    } else {
+        (has_selection, false)
+    }
 }
 
 fn armed_id(ctx: &Context) -> Id {
@@ -110,6 +143,15 @@ pub fn protect_copies(ctx: &Context, write: fn(&str)) {
     ctx.add_plugin(ProtectedCopy { write });
     let id = armed_id(ctx);
     ctx.data_mut(|d| d.insert_temp(id, true));
+    // Read apart from one another: egui's locks are not re-entrant.
+    let (alt, pressed) = ctx.input(|i| (i.modifiers.alt, i.pointer.any_pressed()));
+    let has_selection = ctx.plugin::<LabelSelectionState>().lock().has_selection();
+    let (on, clear) = selection_mode(alt, pressed, has_selection);
+    if clear {
+        clear_selection(ctx);
+    }
+    let id = selecting_id(ctx);
+    ctx.data_mut(|d| d.insert_temp(id, on));
 }
 
 /// Drop whatever is selected on this context: another item's pane is about
@@ -140,12 +182,12 @@ mod tests {
 
     /// One frame: the value drawn at [`AT`], selectable or not.
     fn run(ctx: &Context, events: Vec<egui::Event>, selectable: bool) -> FullOutput {
+        run_with(ctx, events, selectable, true)
+    }
+
+    fn run_with(ctx: &Context, events: Vec<egui::Event>, selectable: bool, alt: bool) -> FullOutput {
         ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 100.0))),
-                events,
-                ..Default::default()
-            },
+            input(events, alt),
             |ui| {
                 protect_copies(ui.ctx(), recorder);
                 let g = ui.painter().layout_no_wrap("hunter2".into(), egui::FontId::proportional(16.0), Color32::BLACK);
@@ -158,9 +200,24 @@ mod tests {
         egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
     }
 
+    /// One frame's input with Alt held or not.
+    fn input(events: Vec<egui::Event>, alt: bool) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 100.0))),
+            events,
+            modifiers: egui::Modifiers { alt, ..Default::default() },
+            ..Default::default()
+        }
+    }
+
     /// Drag across the whole value, then press Ctrl+C. Returns every frame's
     /// plain `CopyText` strings -- what eframe would have written itself.
     fn drag_over_it_and_copy(selectable: bool) -> Vec<String> {
+        drag_over_it_and_copy_with(selectable, true)
+    }
+
+    /// The drag with Alt held through it, or not; Ctrl+C after Alt is let go.
+    fn drag_over_it_and_copy_with(selectable: bool, alt: bool) -> Vec<String> {
         let ctx = crate::kit::testing::ctx();
         let from = pos2(AT.x + 1.0, AT.y + 8.0);
         let to = pos2(AT.x + 200.0, AT.y + 8.0);
@@ -173,7 +230,8 @@ mod tests {
             vec![egui::Event::Copy],
             vec![],
         ] {
-            let output = run(&ctx, events, selectable);
+            let held = alt && !matches!(events.first(), Some(egui::Event::Copy));
+            let output = run_with(&ctx, events, selectable, held);
             plain.extend(output.platform_output.commands.into_iter().filter_map(|c| match c {
                 OutputCommand::CopyText(t) => Some(t),
                 _ => None,
@@ -187,6 +245,23 @@ mod tests {
         let plain = drag_over_it_and_copy(true);
         assert!(plain.is_empty(), "eframe was left a plain CopyText to write unprotected: {plain:?}");
         assert_eq!(written(), vec!["hunter2".to_string()], "the selection did not reach the protected writer");
+    }
+
+    #[test]
+    fn without_alt_a_drag_selects_nothing_so_a_click_stays_a_click() {
+        let plain = drag_over_it_and_copy_with(true, false);
+        assert!(plain.is_empty(), "{plain:?}");
+        assert!(written().is_empty(), "a drag without Alt selected text: {:?}", written());
+    }
+
+    #[test]
+    fn alt_selects_a_live_selection_survives_letting_go_and_a_plain_press_drops_it() {
+        assert_eq!(selection_mode(true, false, false), (true, false));
+        assert_eq!(selection_mode(true, true, true), (true, false));
+        assert_eq!(selection_mode(false, false, true), (true, false));
+        assert_eq!(selection_mode(false, true, true), (false, true));
+        assert_eq!(selection_mode(false, false, false), (false, false));
+        assert_eq!(selection_mode(false, true, false), (false, false));
     }
 
     #[test]

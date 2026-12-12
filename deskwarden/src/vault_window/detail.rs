@@ -5956,7 +5956,15 @@ fn card_with_side(
             // The heading's `border-bottom`, which is the card's own `#eae7e7`
             // and NOT the lighter rule that goes between rows.
             crate::kit::card::hairline(ui);
+            let outer = CARD_TINTS.with(|tints| tints.replace(Some(Vec::new())));
+            let outer_right = CARD_RIGHT.with(|c| c.replace(Some(ui.max_rect().right())));
             contents(ui);
+            CARD_RIGHT.with(|c| c.set(outer_right));
+            let tints = CARD_TINTS.with(|t| t.replace(outer)).unwrap_or_default();
+            let bottom = ui.min_rect().bottom();
+            for (slot, rect, color) in tints {
+                ui.painter().set(slot, egui::Shape::rect_filled(rect, row_tint_corners(rect, bottom), color));
+            }
         });
 }
 
@@ -6000,14 +6008,29 @@ enum RowShape {
 /// is the card's own left edge; [`row_line_width`] is the same quantity
 /// asked from inside the row's frame.
 fn row_content_width(ui: &egui::Ui) -> f32 {
-    (ui.clip_rect().right() - ui.max_rect().left() - f32::from(CARD_PAD_X) * 2.0).max(0.0)
+    (row_right(ui) - ui.max_rect().left() - f32::from(CARD_PAD_X) * 2.0).max(0.0)
+}
+
+thread_local! {
+    /// The right edge of the card being laid out, taken before any row could
+    /// stretch it, or `None` outside a card.
+    static CARD_RIGHT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Where a row's content may reach: the visible edge, and **never past the
+/// card's own right edge**. The clip rect alone is the scroll area's, which
+/// runs past a card that stops short of it -- so a stacked row (a long TOTP
+/// seed's) put its eye further right than every other row's controls.
+fn row_right(ui: &egui::Ui) -> f32 {
+    let clip = ui.clip_rect().right();
+    CARD_RIGHT.with(|c| c.get()).map_or(clip, |card| clip.min(card))
 }
 
 /// [`row_content_width`], asked from inside a row's own `Frame` -- where the
 /// left padding has already been applied to `max_rect` and only the right
 /// one is still owed.
 fn row_line_width(ui: &egui::Ui) -> f32 {
-    (ui.clip_rect().right() - ui.max_rect().left() - f32::from(CARD_PAD_X)).max(0.0)
+    (row_right(ui) - ui.max_rect().left() - f32::from(CARD_PAD_X)).max(0.0)
 }
 
 /// One row of a card (design 2b: `display: flex; align-items: center; gap:
@@ -6166,6 +6189,9 @@ fn take_row_value() -> Option<egui::Response> {
 /// [`crate::kit::select`]). Inside a copy row the text's click and hover are
 /// handed to the row, so a click still copies the whole value.
 fn value_label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, selectable: bool) -> egui::Response {
+    // Alt + drag selects; a plain click copies the whole value -- see
+    // `kit::select`.
+    let selectable = selectable && crate::kit::select::selecting(ui.ctx());
     let response = ui.add(egui::Label::new(text).selectable(selectable));
     if selectable {
         note_row_value(&response);
@@ -6188,6 +6214,46 @@ fn arm_selection(ctx: &egui::Context, item_id: &str) {
     });
     if changed {
         crate::kit::select::clear_selection(ctx);
+    }
+}
+
+thread_local! {
+    /// **The hover tints of the card being laid out**, or `None` outside a
+    /// card. A row does not know whether it is its card's last, and the last
+    /// row's tint must take the card's rounded bottom corners -- a square one
+    /// poked out past them (NOTES, and any card's bottom row). So a row inside
+    /// a card hands its tint here and [`card_with_side`] paints it once the
+    /// card's own bottom edge is known.
+    static CARD_TINTS: std::cell::RefCell<Option<Vec<(egui::layers::ShapeIdx, egui::Rect, egui::Color32)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Fills a row's reserved hover slot: at once outside a card, or later by the
+/// card that holds the row (see [`CARD_TINTS`]).
+fn paint_row_tint(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: egui::Rect, color: egui::Color32) {
+    let deferred = CARD_TINTS.with(|tints| match tints.borrow_mut().as_mut() {
+        Some(list) => {
+            list.push((slot, rect, color));
+            true
+        }
+        None => false,
+    });
+    if !deferred {
+        ui.painter().set(slot, egui::Shape::rect_filled(rect, CornerRadius::ZERO, color));
+    }
+}
+
+/// The corners a row's tint takes inside a card whose content ends at
+/// `card_bottom`: the card's own inner radius on the bottom two when the row
+/// reaches that edge, square everywhere else -- the heading band always sits
+/// above the first row, so no row touches the top corners. Pure.
+fn row_tint_corners(row: egui::Rect, card_bottom: f32) -> CornerRadius {
+    if row.bottom() >= card_bottom - 0.5 {
+        // Inside the card's 1px ring, so one less than the ring's radius.
+        let r = crate::kit::tokens::R_CARD.saturating_sub(1);
+        CornerRadius { nw: 0, ne: 0, sw: r, se: r }
+    } else {
+        CornerRadius::ZERO
     }
 }
 
@@ -6224,10 +6290,7 @@ fn row_impl(
         // one, and a tile that copies on click must not look like the text
         // beside it.
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        ui.painter().set(
-            scope.inner,
-            egui::Shape::rect_filled(response.rect, CornerRadius::ZERO, p.list_bg),
-        );
+        paint_row_tint(ui, scope.inner, response.rect, p.list_bg);
     }
     (response, row_value)
 }
@@ -6452,8 +6515,19 @@ fn notes_body(ui: &mut egui::Ui, item_id: &str, notes: &str, action: &mut Detail
                     // `&str`, so the buffer is immutable: the caret and the
                     // selection work, typing does nothing.
                     let mut source = notes;
+                    // Selectable only in Alt's select mode, like every other
+                    // value, or while a selection made that way still holds
+                    // the focus (so Ctrl+C works once Alt is let go). A plain
+                    // press takes the focus away, and is the tile's click.
+                    let id = notes_text_id(item_id);
+                    let (alt, pressed) = ui.input(|i| (i.modifiers.alt, i.pointer.any_pressed()));
+                    if pressed && !alt {
+                        ui.memory_mut(|m| m.surrender_focus(id));
+                    }
+                    let interactive = crate::kit::select::selecting(ui.ctx()) || ui.memory(|m| m.has_focus(id));
                     egui::TextEdit::multiline(&mut source)
-                        .id(notes_text_id(item_id))
+                        .id(id)
+                        .interactive(interactive)
                         // No box, no fill, no margin of its own: this must
                         // look exactly like the paragraph it replaced, whose
                         // left edge is the card's `CARD_PAD_X`.
@@ -6485,10 +6559,7 @@ fn notes_body(ui: &mut egui::Ui, item_id: &str, notes: &str, action: &mut Detail
     // over the padding it is the tile, and a tint that appeared over only the
     // padding would advertise half a click target.
     if tile.hovered() || text.hovered() {
-        ui.painter().set(
-            tint,
-            egui::Shape::rect_filled(tile.rect, CornerRadius::ZERO, p.list_bg),
-        );
+        paint_row_tint(ui, tint, tile.rect, p.list_bg);
     }
     // **`clicked()` on both, and `dragged()` on neither.** See the doc above:
     // a drag is a selection and reports no click, so this is the click half
@@ -9797,6 +9868,9 @@ mod tests {
         /// one (mock 6d) -- `None` unless a test sets it (see
         /// [`Pane::view_only`]), which is every record the user owns.
         view_only_from: Option<String>,
+        /// Alt held in every frame this pane runs -- select mode (see
+        /// `kit::select`). `false` unless a test drags to select.
+        alt: bool,
         /// That sharer is unverified ([`Pane::unverified`]).
         view_only_unverified: bool,
         /// The vault's items, as the window hands them -- what names a card's
@@ -10193,6 +10267,7 @@ mod tests {
                 people: Vec::new(),
                 sharing_notice: None,
                 view_only_from: None,
+                alt: false,
                 view_only_unverified: false,
                 vault: Vec::new(),
             }
@@ -10301,6 +10376,7 @@ mod tests {
                         egui::vec2(self.width, self.height),
                     )),
                     events,
+                    modifiers: egui::Modifiers { alt: self.alt, ..Default::default() },
                     ..Default::default()
                 },
                 |ui| {
@@ -12281,6 +12357,8 @@ mod tests {
         let mut pane = Pane::new();
         let laid_out = pane.idle(&item, &TotpState::NoSecret);
         let text = laid_out.rect_of(&notes);
+        pane.alt = true;
+        let _ = pane.idle(&item, &TotpState::NoSecret);
         // A press near the start of the run and a release well along it --
         // far enough that egui calls it a drag rather than a click.
         let from = egui::pos2(text.left() + 2.0, text.center().y);
@@ -12417,6 +12495,8 @@ mod tests {
         let mut pane = Pane::new();
         let laid_out = pane.idle(&first, &TotpState::NoSecret);
         let text = laid_out.rect_of(A_NOTE);
+        pane.alt = true;
+        let _ = pane.idle(&first, &TotpState::NoSecret);
         let from = egui::pos2(text.left() + 2.0, text.center().y);
         let to = egui::pos2(text.left() + text.width() * 0.6, text.center().y);
         let _ = pane.frame(
@@ -15928,9 +16008,17 @@ mod tests {
     /// is read back by [`protected_copies`].
     fn drag_over_and_copy(pane: &mut Pane, item: &VaultItem, from: egui::Pos2, to: egui::Pos2) {
         let totp = TotpState::NoSecret;
+        // Alt + drag selects (see `kit::select`); Alt is let go before Ctrl+C,
+        // which must still copy the selection.
+        pane.alt = true;
+        // Pressing Alt repaints before the press, and egui hit-tests a press
+        // against the previous frame's widgets: the value must already be a
+        // selectable widget when the button goes down.
+        let _ = pane.frame(item, &totp, vec![egui::Event::PointerMoved(from)]);
         let _ = pane.frame(item, &totp, vec![egui::Event::PointerMoved(from), pointer_button(from, true)]);
         let _ = pane.frame(item, &totp, vec![egui::Event::PointerMoved(to)]);
         let _ = pane.frame(item, &totp, vec![egui::Event::PointerMoved(to), pointer_button(to, false)]);
+        pane.alt = false;
         let _ = pane.frame(item, &totp, vec![egui::Event::Copy]);
         let _ = pane.idle(item, &totp);
     }
@@ -16030,6 +16118,21 @@ mod tests {
     /// row's tile; the text's click still reaches the row, and a drag over it
     /// neither copies the row nor is swallowed by it.
     #[test]
+    fn without_alt_a_drag_over_a_value_selects_nothing() {
+        let item = an_ssh_key_item();
+        let totp = TotpState::NoSecret;
+        let mut pane = Pane::new();
+        let _ = pane.idle(&item, &totp);
+        let laid_out = pane.idle(&item, &totp);
+        let (from, to) = first_half(laid_out.rect_of(FINGERPRINT));
+        let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(from), pointer_button(from, true)]);
+        let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(to)]);
+        let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(to), pointer_button(to, false)]);
+        let _ = pane.frame(&item, &totp, vec![egui::Event::Copy]);
+        assert!(protected_copies().is_empty(), "a drag without Alt selected {:?}", protected_copies());
+    }
+
+    #[test]
     fn a_value_in_a_copy_row_still_copies_on_click_and_selects_on_drag() {
         let item = an_ssh_key_item();
         let totp = TotpState::NoSecret;
@@ -16047,9 +16150,12 @@ mod tests {
         let _ = pane.idle(&item, &totp);
         let laid_out = pane.idle(&item, &totp);
         let (from, to) = first_half(laid_out.rect_of(FINGERPRINT));
+        pane.alt = true;
+        let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(from)]);
         let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(from), pointer_button(from, true)]);
         let _ = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(to)]);
         let released = pane.frame(&item, &totp, vec![egui::Event::PointerMoved(to), pointer_button(to, false)]);
+        pane.alt = false;
         assert_eq!(released.action, DetailAction::None, "a drag over the value copied the whole row");
         let _ = pane.frame(&item, &totp, vec![egui::Event::Copy]);
         let copies = protected_copies();
