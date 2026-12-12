@@ -121,12 +121,14 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     let tint = ui.painter().add(egui::Shape::Noop);
 
     let copy_rect = Rect::from_min_size(pos2(inner.right() - shape.button, inner.center().y - shape.button / 2.0), size);
-    let copy = button(ui, copy_rect, id.with("copy"), glyph::COPY, 19.0, shape.radius, &p, true);
+    // The copy button does what the row does, so it has no hover of its own:
+    // the row's tint and a blue glyph, wherever on the row the pointer is.
+    let copy = ui.interact(copy_rect, id.with("copy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let (eye_rect, reveal) = match cell.secret {
         Some(revealed) => {
             let eye_rect = copy_rect.translate(vec2(-shape.button, 0.0));
             let d = if revealed { glyph::EYE_OFF } else { glyph::EYE };
-            (Some(eye_rect), button(ui, eye_rect, id.with("eye"), d, 20.0, shape.radius, &p, false))
+            (Some(eye_rect), button(ui, eye_rect, id.with("eye"), d, 20.0, shape.radius, &p))
         }
         None => (None, false),
     };
@@ -151,7 +153,8 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     let selectable = cell.secret != Some(false);
     let text = crate::kit::select::galley(ui, id.with("value"), pos2(inner.left(), y + label_h + LABEL_GAP), value, p.ink, selectable);
     let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
-    if row.hovered() || text_hovered {
+    let hot = row.hovered() || text_hovered || copy.hovered();
+    if hot {
         let deferred = TINTS.with(|t| match t.borrow_mut().as_mut() {
             Some(list) => {
                 list.push((tint, rect, p.list_bg));
@@ -163,27 +166,25 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
             ui.painter().set(tint, egui::Shape::rect_filled(rect, CornerRadius::ZERO, p.list_bg));
         }
     }
-    if row.hovered() {
-        let _ = row.clone().on_hover_text(crate::i18n::t("detail.click_to_copy"));
+    let ink = if hot { p.blue } else { p.text_icon };
+    icon::stroke(ui.painter(), Rect::from_center_size(copy_rect.center(), Vec2::splat(19.0)), glyph::COPY, 2.0, ink);
+    for target in [&row, &copy] {
+        if target.hovered() {
+            let _ = target.clone().on_hover_text(crate::i18n::t("detail.click_to_copy"));
+        }
     }
-    let copy = copy || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);
+    let copy = copy.clicked() || row.clicked() || text.as_ref().is_some_and(egui::Response::clicked);
 
     FieldResponse { copy, reveal, eye_rect, copy_rect }
 }
 
-/// A square icon button: `hover` behind it under the pointer, or for copy
-/// the blue wash with the glyph in blue.
-#[allow(clippy::too_many_arguments)]
-fn button(ui: &mut Ui, rect: Rect, id: egui::Id, d: &str, glyph_size: f32, radius: u8, p: &Palette, copy: bool) -> bool {
+/// The eye: `hover` behind it under the pointer.
+fn button(ui: &mut Ui, rect: Rect, id: egui::Id, d: &str, glyph_size: f32, radius: u8, p: &Palette) -> bool {
     let response = ui.interact(rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let mut ink: Color32 = p.text_icon;
     if response.hovered() {
-        let bg = if copy { p.blue_wash } else { p.hover };
-        if copy {
-            ink = p.blue;
-        }
-        ui.painter().rect_filled(rect, CornerRadius::same(radius), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(radius), p.hover);
     }
+    let ink: Color32 = p.text_icon;
     icon::stroke(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(glyph_size)), d, 2.0, ink);
     response.clicked()
 }

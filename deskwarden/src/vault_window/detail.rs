@@ -8772,16 +8772,14 @@ fn totp_code_row(
     let copy = ui
         .interact(copy_rect, ui.id().with("totp-copy"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let glyph_ink = if copy.hovered() {
-        ui.painter().rect_filled(copy_rect, CornerRadius::same(12), p.blue_wash);
-        p.blue
-    } else {
-        p.text_icon
-    };
+    // One hover for the row: the copy button does what the row does, so it
+    // takes the row's tint and a blue glyph rather than a wash of its own.
+    let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
+    let hot = row.hovered() || text_hovered || copy.hovered();
+    let glyph_ink = if hot { p.blue } else { p.text_icon };
     kit::icon::stroke(ui.painter(), egui::Rect::from_center_size(copy_rect.center(), egui::Vec2::splat(19.0)), kit::icon::glyph::COPY, 2.0, glyph_ink);
     kit::tips::hint(ui, &copy, crate::i18n::t("detail.copy_2fa_hint"), &["Mod", "T"]);
-    let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
-    if row.hovered() || text_hovered || copy.hovered() {
+    if hot {
         paint_row_tint(ui, tint, rect, p.list_bg);
     }
     if row.hovered() {
