@@ -49,7 +49,7 @@ use deskwarden::injector::{
 use deskwarden::match_engine::MatchEngine;
 use deskwarden::updater::{self, ReleaseInfo};
 use deskwarden::vault_backend::{self, VaultBackend};
-use deskwarden::vault_bridge::VaultBridge;
+use deskwarden::vault_bridge::{can_bind_login, VaultBridge};
 use deskwarden::picker_ui::SavedAppMatch;
 use deskwarden::vault_cache::{
     AppMatchWrite, PopulateOutcome, VaultCache, VaultEpoch, VaultEra, VaultSnapshot,
@@ -4203,6 +4203,7 @@ fn search_asked_for(follow_up: NoMatchFollowUp) -> Option<String> {
         // window for it would put a window in front of the app the user just
         // watched a password typed into.
         NoMatchFollowUp::Fill { .. }
+        | NoMatchFollowUp::OfferAppMatch(_)
         | NoMatchFollowUp::Unlock
         | NoMatchFollowUp::Nothing => None,
     }
@@ -4223,6 +4224,7 @@ fn unlock_asked_for(follow_up: &NoMatchFollowUp) -> bool {
     match follow_up {
         NoMatchFollowUp::Unlock => true,
         NoMatchFollowUp::SearchVault(_)
+        | NoMatchFollowUp::OfferAppMatch(_)
         | NoMatchFollowUp::Fill { .. }
         | NoMatchFollowUp::Nothing => false,
     }
@@ -5520,40 +5522,21 @@ fn process_foreground_event<A: UiAutomationFiller, B: SendInputFiller>(
                         "the account picker asked to fill {} from vault item {item_id}",
                         deskwarden::app::window_label(&event.exe_name, &event.title)
                     );
-                    deskwarden::app::fill_from_vault(
+                    let completed = deskwarden::app::fill_from_vault(
                         cache, injector, fill_stats, &item_id, event.hwnd, choice,
                         deskwarden::app::FillOrigin::Picked, notifier, reprompt,
                     );
-                    // **This is the search the feature exists to remove, and
-                    // it is the one that has to be remembered.** The user has
-                    // just found a record by hand for a window nothing was
-                    // bound to; the next page of the same sign-in asks for the
-                    // same record, and without this line it would ask them to
-                    // find it again.
-                    //
-                    // Recorded AFTER the fill and unconditionally, which are
-                    // two decisions. After, because a memory written before a
-                    // refused fill (the re-prompt gate, the preflight, a
-                    // foreground that moved) would offer a record this app
-                    // never typed. Unconditionally, because `fill_from_vault`
-                    // answers nothing -- it is `()` -- and inventing a return
-                    // value for it would change the one function every fill in
-                    // this app goes through, for a five-minute convenience.
-                    // What that costs when a fill really was refused is one
-                    // card offering the right record at the right window,
-                    // which is what the user asked for anyway and which they
-                    // can leave with one key.
-                    //
-                    // `WindowKey::of` reads the handle, the process and the
-                    // executable off this event and deliberately not its
-                    // title -- see `fill_recall`, where that omission is the
-                    // whole feature.
+                    // Short-lived recall stays independent of a permanent app match.
                     deskwarden::fill_recall::remember_fill(
                         deskwarden::fill_recall::WindowKey::of(event),
                         &item_id,
                         std::time::Instant::now(),
                     );
-                    NoMatchFollowUp::Nothing
+                    if completed && can_offer_app_match(event, cache, &item_id) {
+                        NoMatchFollowUp::OfferAppMatch(item_id)
+                    } else {
+                        NoMatchFollowUp::Nothing
+                    }
                 }
                 other => other,
             }
@@ -5639,7 +5622,7 @@ fn dispatch_with_the_unlock_door<A: UiAutomationFiller, B: SendInputFiller>(
         &mut fill_proof.scoped_to(estate.active_account.as_ref().map(|a| &a.id)),
     );
     if !unlock_asked_for(&follow_up) {
-        return search_asked_for(follow_up);
+        return finish_picker_action(estate, event, follow_up);
     }
 
     log::info!(
@@ -5664,7 +5647,7 @@ fn dispatch_with_the_unlock_door<A: UiAutomationFiller, B: SendInputFiller>(
         // change shows it again if the window still wants a password.
         return None;
     }
-    search_asked_for(resume_fill_after_unlock(
+    let resumed = resume_fill_after_unlock(
         event,
         &estate.cache,
         injector,
@@ -5678,7 +5661,68 @@ fn dispatch_with_the_unlock_door<A: UiAutomationFiller, B: SendInputFiller>(
         field_probe,
         &deskwarden::injector::sequence::REAL_NOTIFIER,
         &mut fill_proof.scoped_to(estate.active_account.as_ref().map(|a| &a.id)),
-    ))
+    );
+    finish_picker_action(estate, event, resumed)
+}
+
+fn can_offer_app_match(event: &window_watch::ForegroundEvent, cache: &VaultCache, id: &str) -> bool {
+    use deskwarden::app::{browser_window, BrowserWindow};
+    !event.exe_name.is_empty()
+        && browser_window(&event.exe_name) == BrowserWindow::No
+        && !window_watch::is_host_process(&event.exe_name)
+        && cache.get_by_id(id).is_some_and(|item| can_bind_login(&item))
+}
+
+fn finish_picker_action(
+    estate: &mut SessionEstate,
+    event: &window_watch::ForegroundEvent,
+    action: NoMatchFollowUp,
+) -> Option<String> {
+    let NoMatchFollowUp::OfferAppMatch(id) = action else {
+        return search_asked_for(action);
+    };
+    let window = deskwarden::window_list::list_windows(std::process::id())
+        .into_iter()
+        .find(|w| w.hwnd == event.hwnd && w.pid == event.pid && w.exe_name == event.exe_name)?;
+    let title = deskwarden::i18n::t("main.link_app_title");
+    let question = deskwarden::i18n::tf("main.link_app_body", &[("app", &window.exe_name)]);
+    let result = offer_app_match(&estate.cache, &mut estate.engine, &id, &window, || {
+        message_box(title, &question, MB_YESNO | MB_DEFBUTTON2) == IDYES
+    });
+    if result.is_err() {
+        message_box(title, deskwarden::i18n::t("main.link_app_failed"), MB_ICONERROR | MB_OK);
+    }
+    None
+}
+
+fn offer_app_match(
+    cache: &VaultCache,
+    engine: &mut MatchEngine,
+    id: &str,
+    window: &deskwarden::window_list::WindowInfo,
+    confirm: impl FnOnce() -> bool,
+) -> Result<(), ()> {
+    let epoch = cache.epoch();
+    if !confirm() {
+        return Ok(());
+    }
+    // The card can stay open while another window edits the login. Never
+    // write back the copy that was used to fill, or replace a saved rule.
+    let item = cache.get_by_id(id).ok_or(())?;
+    if !can_bind_login(&item) || cache.epoch() != epoch {
+        return Err(());
+    }
+    let app_match = picker_ui::app_match_for(window);
+    let write = cache.bind_if_unbound(id, &app_match).map_err(|_| ())?;
+    let saved = SavedAppMatch { app_match, write };
+    if let Some(items) = add_app_rebuild_source(
+        cache.snapshot_unless_superseded(epoch.era()),
+        &saved,
+        &item,
+    ) {
+        engine.rebuild(&match_entries(&items));
+    }
+    Ok(())
 }
 
 /// **Resuming the fill the user asked for, after the vault came back.**
@@ -33274,6 +33318,116 @@ mod tests {
                  every browser, where no saved login can ever make it stop -- or excludes \
                  everything, which silences the card for every native app there is"
             );
+        }
+
+        const UNBOUND: &str = r#"{"id":"1","name":"Example","type":1,"fields":[],
+            "revisionDate":"2026-08-03T02:33:03.427Z",
+            "login":{"username":"user","password":"test"}}"#;
+
+        fn example_cache(url: String) -> VaultCache {
+            let cache = VaultCache::new(VaultBridge::new(url));
+            let snapshot = deskwarden::vault_cache::VaultSnapshot {
+                items: vec![serde_json::from_str(UNBOUND).unwrap()],
+                folders: vec![],
+            };
+            assert!(matches!(
+                cache.populate_with_vault(snapshot, cache.epoch()),
+                deskwarden::vault_cache::PopulateOutcome::Populated
+            ));
+            cache
+        }
+
+        fn example_window() -> deskwarden::window_list::WindowInfo {
+            deskwarden::window_list::WindowInfo {
+                hwnd: 0x5150,
+                pid: other_pid(),
+                exe_name: "Example.exe".into(),
+                exe_path: r"C:\Example\Example.exe".into(),
+                title: "Sign in".into(),
+                hosted: false,
+            }
+        }
+
+        #[test]
+        fn remember_app_after_fill_only_writes_with_consent_and_arms_the_match() {
+            let mut server = deskwarden::test_http::server();
+            let get = server.mock("GET", "/object/item/1")
+                .with_header("content-type", "application/json")
+                .with_body(format!(r#"{{"success":true,"data":{UNBOUND}}}"#))
+                .expect(1).create();
+            let put = echoing_item_put(&mut server, "/object/item/1").expect(1).create();
+            let cache = example_cache(server.url());
+            let mut engine = engine_with(&[]);
+            let target = window("Example.exe", "Sign in", 0x5150);
+            offer_app_match(&cache, &mut engine, "1", &example_window(), || false).unwrap();
+            assert!(!get.matched() && !put.matched());
+            assert!(engine.lookup(&target).is_none());
+            offer_app_match(&cache, &mut engine, "1", &example_window(), || true).unwrap();
+            get.assert();
+            put.assert();
+            let (id, rule) = engine.lookup(&target).unwrap();
+            assert_eq!(id, "1");
+            assert_eq!(rule.trigger, TriggerMode::Prompt);
+            assert!(!can_offer_app_match(&target, &cache, "1"));
+        }
+
+        #[test]
+        fn remember_app_after_fill_does_not_save_across_a_lock() {
+            let mut server = deskwarden::test_http::server();
+            let get = server.mock("GET", "/object/item/1").expect(0).create();
+            let put = echoing_item_put(&mut server, "/object/item/1").expect(0).create();
+            let cache = example_cache(server.url());
+            let mut engine = engine_with(&[]);
+            let result = offer_app_match(&cache, &mut engine, "1", &example_window(), || {
+                cache.clear();
+                true
+            });
+            assert!(result.is_err());
+            get.assert();
+            put.assert();
+        }
+
+        #[test]
+        fn remember_app_after_fill_skips_browsers_hosts_and_read_only_logins() {
+            let cache = example_cache("http://127.0.0.1:1".into());
+            for exe in [deskwarden::app::BROWSER_IMAGE_NAMES[0], HOST, ""] {
+                assert!(!can_offer_app_match(&window(exe, "Sign in", 1), &cache, "1"));
+            }
+            let mut item = cache.get_by_id("1").unwrap();
+            item.other.insert("edit".into(), serde_json::json!(false));
+            assert!(!can_bind_login(&item));
+        }
+
+        #[test]
+        fn remember_app_after_fill_offers_a_choice_for_a_new_native_login() {
+            let cache = example_cache("http://127.0.0.1:1".into());
+            let filled = Filled::default();
+            let (stats, _path) = scratch_fill_stats();
+            let result = process_foreground_event(
+                &window("Example.exe", "Sign in", 0x5150),
+                &cache,
+                &recording_injector(&filled),
+                &stats,
+                &engine_with(&[]),
+                true,
+                deskwarden::app::VaultAvailability::Readable,
+                deskwarden::app::Trigger::Hotkey,
+                &mut None,
+                &mut None,
+                &mut NoMatchEnv {
+                    memo: &mut deskwarden::app::PasswordFieldProbe::new(),
+                    ask: has_password_field,
+                    show: |_, _| NoMatchFollowUp::Fill {
+                        item_id: "1".to_string(),
+                        choice: deskwarden::app::FillChoice::UserTabPass,
+                    },
+                    show_locked: record_locked,
+                },
+                &recorder(),
+                &mut no_reprompt(),
+            );
+            assert_eq!(filled.seen().len(), 1);
+            assert_eq!(result, NoMatchFollowUp::OfferAppMatch("1".to_string()));
         }
 
         /// **What 3a's *Search vault* button makes `run` do, end to end

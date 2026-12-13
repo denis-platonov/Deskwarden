@@ -1298,7 +1298,7 @@ fn selected_window(windows: &[WindowInfo], selected: Option<isize>) -> Option<&W
 /// The flag is stored beside the title rather than being re-derived later,
 /// because it cannot be re-derived: `process` alone cannot say whether the
 /// window it came off was inside a frame.
-fn app_match_for(w: &WindowInfo) -> AppMatch {
+pub fn app_match_for(w: &WindowInfo) -> AppMatch {
     AppMatch {
         process: w.exe_name.clone(),
         title: if w.hosted { w.title.clone() } else { String::new() },

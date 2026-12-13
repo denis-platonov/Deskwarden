@@ -236,6 +236,9 @@ pub fn credentials_for(item: &VaultItem) -> (String, String) {
 /// fill-recall card pass [`FillOrigin::Picked`]. It changes exactly one thing
 /// -- whether the record's app-match rule is checked against the window in
 /// front -- and [`preflight_guard_for`] is where that is decided.
+///
+/// Returns true only for a completed synchronous login fill. Starting an
+/// asynchronous sequence does not mean that it finished typing.
 #[allow(clippy::too_many_arguments)]
 pub fn fill_from_vault<A: UiAutomationFiller, B: SendInputFiller>(
     cache: &VaultCache,
@@ -247,7 +250,7 @@ pub fn fill_from_vault<A: UiAutomationFiller, B: SendInputFiller>(
     origin: FillOrigin,
     notifier: &dyn sequence::Notifier,
     reprompt: &mut Reprompt<'_>,
-) {
+) -> bool {
     fill_from_vault_with(
         cache,
         injector,
@@ -451,7 +454,7 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
     notifier: &dyn sequence::Notifier,
     gate: &crate::vault_window::preflight::SendGate,
     reprompt: &mut Reprompt<'_>,
-) {
+) -> bool {
     // `get_by_id`, not `items()`: the answer is one item, and cloning the
     // whole vault to find it put 5.66 MB and 46,494 allocations -- 5.6-9.4 ms
     // over a realistic vault -- between the keypress and the password. The
@@ -472,7 +475,7 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
             // either arm below, and why it is deliberately ABOVE the
             // preflight rather than beside it.
             if !permitted_by_reprompt(reprompt, &item, item_id, notifier) {
-                return;
+                return false;
             }
             // The one-time code is fetched **only** when the sequence asks
             // for one. `get_totp` is an HTTP round trip to `bw serve`, and
@@ -517,7 +520,7 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
                         log::warn!(
                             "vault item {item_id} has no login credentials; nothing to fill"
                         );
-                        return;
+                        return false;
                     }
                     // `Injector::fill` is synchronous and already knows its
                     // own outcome, so this path's semantics are exactly what
@@ -558,6 +561,7 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
                         }
                     };
                     fill_outcome_sink(fill_stats, item_id)(outcome);
+                    return outcome == crate::fill_stats::FillOutcome::Typed;
                 }
                 Ok(FillAction::Sequence(plan)) => {
                     // **The preflight gate, in the position that gates.** See
@@ -610,13 +614,13 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
                                 crate::vault_window::preflight::refusal_notice(Some(why));
                             log::warn!("preflight refused a fill of item {item_id}: {message}");
                             notifier.refused(&message);
-                            return;
+                            return false;
                         }
                         crate::vault_window::preflight::Gated::NoTarget => {
                             let message = crate::vault_window::preflight::refusal_notice(None);
                             log::warn!("preflight could not describe the foreground; not filling");
                             notifier.refused(&message);
-                            return;
+                            return false;
                         }
                     };
                     if let Err(e) = sent {
@@ -675,6 +679,7 @@ pub fn fill_from_vault_with<A: UiAutomationFiller, B: SendInputFiller>(
         }
         Err(e) => log::error!("could not read vault item {item_id} to fill it: {e:?}"),
     }
+    false
 }
 
 /// **The wire between a fill's outcome and the count**, built once per fill.
@@ -3874,6 +3879,8 @@ pub enum NoMatchFollowUp {
     /// the user is handed the query they were just looking at rather than an
     /// unfiltered list of everything.
     SearchVault(String),
+    /// A completed picker fill. The caller still needs explicit consent to save.
+    OfferAppMatch(String),
     /// 3b's *Unlock* was clicked. Put [`crate::unlock_prompt`] on screen, and
     /// if it answers with a session token, resettle the session and dispatch
     /// this window again -- which is how the fill the user asked for resumes.
