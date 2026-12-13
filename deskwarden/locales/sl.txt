@@ -1099,7 +1099,6 @@ edit.bank_label = Banka
 edit.bank_hint = Izbrano med spletnimi mesti, ki so že v vašem trezorju, da je ikono vedno mogoče najti. Izbira enega vpraša to mesto po ikoni; podatki o vaši kartici se nikoli ne pošljejo.
 edit.bank_choose = Izberite banko…
 edit.bank_clear = Počisti
-edit.bank_close_list = Zapri seznam
 edit.bank_no_choices = Nobeno spletno mesto v vašem trezorju še nima spletnega naslova, iz katerega bi vzeli ikono.
 edit.billing_zip_label = Poštna številka plačnika
 edit.card_field_create_notice = Mogoče dodati, ko bo ta element shranjen.

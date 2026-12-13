@@ -1001,7 +1001,6 @@ edit.bank_label = 银行
 edit.bank_hint = 从您密码库中已有的网站里选择，这样总能找到图标。选择后会向该网站请求其图标；绝不会发送您的卡片详情。
 edit.bank_choose = 选择银行…
 edit.bank_clear = 清除
-edit.bank_close_list = 关闭列表
 edit.bank_no_choices = 您密码库中的网站还没有可用于获取图标的网址。
 edit.billing_zip_label = 账单邮政编码
 edit.card_field_create_notice = 保存此项目后即可添加。

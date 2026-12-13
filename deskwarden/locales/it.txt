@@ -1090,7 +1090,6 @@ edit.bank_label = Banca
 edit.bank_hint = Scelta tra i siti già presenti nella cassaforte, così l'icona si trova sempre. Sceglierne uno chiede a quel sito la sua icona; i dati della tua carta non vengono mai inviati.
 edit.bank_choose = Scegli una banca…
 edit.bank_clear = Cancella
-edit.bank_close_list = Chiudi elenco
 edit.bank_no_choices = Nessun sito della tua cassaforte ha ancora un indirizzo web da cui prendere un'icona.
 edit.billing_zip_label = CAP di fatturazione
 edit.card_field_create_notice = Si può aggiungere dopo aver salvato questo elemento.

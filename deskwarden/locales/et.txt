@@ -1035,7 +1035,6 @@ edit.bank_label = Pank
 edit.bank_hint = Valitud su hoidlas juba olevate saitide hulgast, et ikooni leiaks alati. Ühe valimine küsib selle saidilt ikooni; su kaardi andmeid ei saadeta kunagi.
 edit.bank_choose = Vali pank…
 edit.bank_clear = Tühjenda
-edit.bank_close_list = Sulge loend
 edit.bank_no_choices = Ühelgi su hoidla saidil pole veel veebiaadressi, kust ikooni võtta.
 edit.billing_zip_label = Arveldusaadressi postiindeks
 edit.card_field_create_notice = Saab lisada pärast selle kirje salvestamist.

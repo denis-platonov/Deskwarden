@@ -1090,7 +1090,6 @@ edit.bank_label = Banco
 edit.bank_hint = Se elige entre los sitios que ya tienes en tu caja fuerte, para que el icono siempre se encuentre. Al elegir uno se le pide su icono a ese sitio; los datos de tu tarjeta nunca se envían.
 edit.bank_choose = Elegir un banco…
 edit.bank_clear = Quitar
-edit.bank_close_list = Cerrar lista
 edit.bank_no_choices = Ningún sitio de tu caja fuerte tiene aún una dirección web de la que tomar un icono.
 edit.billing_zip_label = Código postal de facturación
 edit.card_field_create_notice = Se podrá añadir una vez guardado este elemento.

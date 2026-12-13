@@ -1099,7 +1099,6 @@ edit.bank_label = Bank
 edit.bank_hint = Wybierany spośród stron już obecnych w Twoim sejfie, aby ikonę zawsze dało się znaleźć. Wybranie jednej prosi stronę o jej ikonę; dane Twojej karty nigdy nie są wysyłane.
 edit.bank_choose = Wybierz bank…
 edit.bank_clear = Wyczyść
-edit.bank_close_list = Zamknij listę
 edit.bank_no_choices = Żadna strona w Twoim sejfie nie ma jeszcze adresu internetowego, z którego można pobrać ikonę.
 edit.billing_zip_label = Kod pocztowy do faktury
 edit.card_field_create_notice = Można dodać po zapisaniu tego elementu.

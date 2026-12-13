@@ -1087,7 +1087,6 @@ edit.bank_label = Bank
 edit.bank_hint = Chosen from the sites already in your vault, so the icon can always be found. Picking one asks that site for its icon; your card details are never sent.
 edit.bank_choose = Choose a bank…
 edit.bank_clear = Clear
-edit.bank_close_list = Close list
 edit.bank_no_choices = No sites in your vault have a web address to take an icon from yet.
 edit.billing_zip_label = Billing ZIP / postcode
 edit.card_field_create_notice = Can be added once this item has been saved.

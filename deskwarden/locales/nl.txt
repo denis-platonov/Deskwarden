@@ -1056,7 +1056,6 @@ edit.bank_label = Bank
 edit.bank_hint = Gekozen uit de sites die al in je kluis staan, zodat het pictogram altijd te vinden is. Als je er een kiest, wordt die site om zijn pictogram gevraagd; je kaartgegevens worden nooit verstuurd.
 edit.bank_choose = Kies een bank…
 edit.bank_clear = Wissen
-edit.bank_close_list = Lijst sluiten
 edit.bank_no_choices = Geen enkele site in je kluis heeft al een webadres om een pictogram van te nemen.
 edit.billing_zip_label = Postcode facturering
 edit.card_field_create_notice = Kan worden toegevoegd zodra dit item is opgeslagen.

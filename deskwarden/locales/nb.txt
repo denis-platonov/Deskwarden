@@ -1061,7 +1061,6 @@ edit.bank_label = Bank
 edit.bank_hint = Velges fra nettstedene som allerede er i hvelvet ditt, så ikonet alltid kan finnes. Når du velger ett, spørres nettstedet om ikonet; kortdetaljene dine sendes aldri.
 edit.bank_choose = Velg en bank…
 edit.bank_clear = Tøm
-edit.bank_close_list = Lukk listen
 edit.bank_no_choices = Ingen nettsteder i hvelvet ditt har en nettadresse å hente et ikon fra ennå.
 edit.billing_zip_label = Postnummer for fakturering
 edit.card_field_create_notice = Kan legges til når dette elementet er lagret.

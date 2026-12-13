@@ -1035,7 +1035,6 @@ edit.bank_label = Pankki
 edit.bank_hint = Valitaan holvissasi jo olevista sivustoista, jotta kuvake löytyy aina. Yhden valitseminen pyytää sivustolta sen kuvaketta; kortin tietoja ei koskaan lähetetä.
 edit.bank_choose = Valitse pankki…
 edit.bank_clear = Tyhjennä
-edit.bank_close_list = Sulje luettelo
 edit.bank_no_choices = Yhdelläkään holvisi sivustolla ei ole vielä verkko-osoitetta, josta kuvake voitaisiin ottaa.
 edit.billing_zip_label = Laskutuksen postinumero
 edit.card_field_create_notice = Voidaan lisätä, kun tämä kohde on tallennettu.

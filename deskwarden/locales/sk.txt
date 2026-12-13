@@ -1065,7 +1065,6 @@ edit.bank_label = Banka
 edit.bank_hint = Vyberá sa z webov, ktoré už máte v trezore, aby sa ikona vždy dala nájsť. Výber jedného požiada web o jeho ikonu; údaje vašej karty sa nikdy neodosielajú.
 edit.bank_choose = Vyberte banku…
 edit.bank_clear = Vymazať
-edit.bank_close_list = Zavrieť zoznam
 edit.bank_no_choices = Žiadny web vo vašom trezore zatiaľ nemá webovú adresu, z ktorej by sa dala vziať ikona.
 edit.billing_zip_label = Fakturačné PSČ
 edit.card_field_create_notice = Dá sa pridať po uložení tejto položky.

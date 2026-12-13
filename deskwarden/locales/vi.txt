@@ -996,7 +996,6 @@ edit.bank_label = Ngân hàng
 edit.bank_hint = Chọn từ các trang web đã có trong kho của bạn, để luôn tìm được biểu tượng. Khi chọn, trang đó sẽ được hỏi biểu tượng; chi tiết thẻ của bạn không bao giờ được gửi đi.
 edit.bank_choose = Chọn ngân hàng…
 edit.bank_clear = Xóa
-edit.bank_close_list = Đóng danh sách
 edit.bank_no_choices = Chưa có trang web nào trong kho của bạn có địa chỉ web để lấy biểu tượng.
 edit.billing_zip_label = Mã bưu chính thanh toán
 edit.card_field_create_notice = Có thể thêm sau khi mục này được lưu.

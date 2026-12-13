@@ -1056,7 +1056,6 @@ edit.bank_label = Bank
 edit.bank_hint = Aus den Websites in deinem Tresor ausgewählt, damit sich das Symbol immer finden lässt. Bei der Auswahl wird diese Website nach ihrem Symbol gefragt; deine Kartendaten werden nie gesendet.
 edit.bank_choose = Bank auswählen…
 edit.bank_clear = Leeren
-edit.bank_close_list = Liste schließen
 edit.bank_no_choices = Keine Website in deinem Tresor hat bisher eine Webadresse, von der ein Symbol geholt werden kann.
 edit.billing_zip_label = Postleitzahl der Rechnungsadresse
 edit.card_field_create_notice = Kann hinzugefügt werden, sobald dieser Eintrag gespeichert wurde.

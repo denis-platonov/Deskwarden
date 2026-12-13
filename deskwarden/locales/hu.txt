@@ -1031,7 +1031,6 @@ edit.bank_label = Bank
 edit.bank_hint = A széfben már meglévő webhelyek közül választható, így az ikon mindig megtalálható. A kiválasztás lekéri az ikont az adott webhelytől; a kártyaadatok soha nem kerülnek elküldésre.
 edit.bank_choose = Bank kiválasztása…
 edit.bank_clear = Törlés
-edit.bank_close_list = Lista bezárása
 edit.bank_no_choices = A széfben még egyetlen webhelynek sincs webcíme, amelyből ikont lehetne venni.
 edit.billing_zip_label = Számlázási irányítószám
 edit.card_field_create_notice = Az elem mentése után adható hozzá.

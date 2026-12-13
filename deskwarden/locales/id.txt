@@ -996,7 +996,6 @@ edit.bank_label = Bank
 edit.bank_hint = Dipilih dari situs yang sudah ada di brankas Anda, agar ikon selalu dapat ditemukan. Memilih satu akan meminta ikon dari situs itu; detail kartu Anda tidak pernah dikirim.
 edit.bank_choose = Pilih bank…
 edit.bank_clear = Hapus
-edit.bank_close_list = Tutup daftar
 edit.bank_no_choices = Belum ada situs di brankas Anda yang memiliki alamat web untuk diambil ikonnya.
 edit.billing_zip_label = Kode pos penagihan
 edit.card_field_create_notice = Dapat ditambahkan setelah item ini disimpan.

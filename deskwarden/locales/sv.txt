@@ -1035,7 +1035,6 @@ edit.bank_label = Bank
 edit.bank_hint = Väljs bland webbplatserna som redan finns i ditt valv, så att ikonen alltid kan hittas. När du väljer en frågar vi den webbplatsen efter dess ikon; dina kortuppgifter skickas aldrig.
 edit.bank_choose = Välj en bank…
 edit.bank_clear = Rensa
-edit.bank_close_list = Stäng listan
 edit.bank_no_choices = Ingen webbplats i ditt valv har någon webbadress att hämta en ikon från ännu.
 edit.billing_zip_label = Postnummer för fakturering
 edit.card_field_create_notice = Kan läggas till när objektet har sparats.

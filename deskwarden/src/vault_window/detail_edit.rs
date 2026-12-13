@@ -4893,15 +4893,12 @@ pub fn bank_hint() -> &'static str {
     crate::i18n::t("edit.bank_hint")
 }
 
-/// The picker's own button, and the row that closes it again.
+/// The picker's own button while no bank is chosen.
 pub fn bank_choose() -> &'static str {
     crate::i18n::t("edit.bank_choose")
 }
 pub fn bank_clear() -> &'static str {
     crate::i18n::t("edit.bank_clear")
-}
-pub fn bank_close_list() -> &'static str {
-    crate::i18n::t("edit.bank_close_list")
 }
 
 /// What the picker says when the vault has offered it nothing.
@@ -8315,36 +8312,44 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
     if !card.bank_picking {
         return cleared;
     }
-    ui.add_space(6.0);
-    if crate::kit::controls::row_button(ui, bank_close_list()).clicked() {
-        card.bank_picking = false;
-    }
-    ui.add_space(6.0);
-    crate::kit::input::field_fill(ui, &mut card.bank_filter);
-    ui.add_space(4.0);
-
-    let filter = card.bank_filter.to_lowercase();
+    // **Open, it is the app's dropdown menu**: the menu surface under the
+    // box, a search field at its top and one menu row per site, the bank in
+    // force ticked -- the brand chooser's list beside it, with a search
+    // because a vault has more sites than networks. The box above closes it.
+    ui.add_space(crate::kit::menu::ANCHOR_GAP);
+    let look = crate::kit::menu::MENU;
     let mut chosen: Option<usize> = None;
-    egui::ScrollArea::vertical()
-        .id_salt("edit-card-bank-picker")
-        .max_height(180.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            for index in 0..card.bank_choices.len() {
-                // The name and the domain, matched and shown together: a
-                // user looking for their bank types its name.
-                let text = bank_choice_text(card, index);
-                if !filter.is_empty() && !text.to_lowercase().contains(&filter) {
-                    continue;
+    look.frame(&p).shadow(egui::Shadow::NONE).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = crate::kit::menu::ROW_GAP_Y;
+        let width = ui.available_width();
+        crate::kit::input::text(ui, ui.id().with("edit-card-bank-filter"), &mut card.bank_filter, crate::i18n::t("tray_popup.search"), false, width);
+        ui.add_space(4.0);
+        let filter = card.bank_filter.to_lowercase();
+        egui::ScrollArea::vertical()
+            .id_salt("edit-card-bank-picker")
+            .max_height(220.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_width(width);
+                for index in 0..card.bank_choices.len() {
+                    // The name and the domain, matched and shown together: a
+                    // user looking for their bank types its name.
+                    let text = bank_choice_text(card, index);
+                    if !filter.is_empty() && !text.to_lowercase().contains(&filter) {
+                        continue;
+                    }
+                    let current = card.bank_choices[index] == card.bank_domain;
+                    let row = crate::kit::menu::Item::new(&text).selected(current).min_width(width);
+                    if crate::kit::menu::item(ui, row).clicked() {
+                        chosen = Some(index);
+                    }
                 }
-                if crate::kit::controls::row_button(ui, &text).clicked() {
-                    chosen = Some(index);
+                if card.bank_choices.is_empty() {
+                    crate::kit::menu::note(ui, bank_no_choices());
                 }
-            }
-            if card.bank_choices.is_empty() {
-                ui.label(RichText::new(bank_no_choices()).size(12.0).color(p.text_faint));
-            }
-        });
+            });
+    });
     // After the loop, so the immutable borrow of `bank_choices` is over
     // before the row is copied into the draft -- the same shape as
     // `app_window_picker`.

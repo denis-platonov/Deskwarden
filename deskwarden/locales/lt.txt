@@ -1069,7 +1069,6 @@ edit.bank_label = Bankas
 edit.bank_hint = Pasirenkama iš jūsų saugykloje jau esančių svetainių, kad piktogramą visada būtų galima rasti. Pasirinkus vieną, iš tos svetainės paprašoma piktogramos; jūsų kortelės duomenys niekada nesiunčiami.
 edit.bank_choose = Pasirinkti banką…
 edit.bank_clear = Išvalyti
-edit.bank_close_list = Uždaryti sąrašą
 edit.bank_no_choices = Nė viena jūsų saugyklos svetainė dar neturi žiniatinklio adreso, iš kurio būtų galima paimti piktogramą.
 edit.billing_zip_label = Atsiskaitymo pašto kodas
 edit.card_field_create_notice = Galima pridėti, kai šis elementas bus išsaugotas.

@@ -1031,7 +1031,6 @@ edit.bank_label = Banka
 edit.bank_hint = Kasanızdaki mevcut sitelerden seçilir, böylece simge her zaman bulunabilir. Birini seçmek, simgesi için o siteye sorar; kart bilgileriniz asla gönderilmez.
 edit.bank_choose = Banka seç…
 edit.bank_clear = Temizle
-edit.bank_close_list = Listeyi kapat
 edit.bank_no_choices = Kasanızdaki hiçbir sitenin simge alınabilecek bir web adresi henüz yok.
 edit.billing_zip_label = Fatura posta kodu
 edit.card_field_create_notice = Bu öğe kaydedildikten sonra eklenebilir.

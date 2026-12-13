@@ -1064,7 +1064,6 @@ edit.bank_label = Banc
 edit.bank_hint = Triat entre els llocs que ja són a la teva caixa forta, perquè sempre es pugui trobar la icona. En triar-ne un es demana la icona a aquell lloc; les dades de la targeta no s'envien mai.
 edit.bank_choose = Tria un banc…
 edit.bank_clear = Esborra
-edit.bank_close_list = Tanca la llista
 edit.bank_no_choices = Cap lloc de la teva caixa forta té encara una adreça web d'on prendre una icona.
 edit.billing_zip_label = Codi postal de facturació
 edit.card_field_create_notice = Es pot afegir un cop desat aquest element.

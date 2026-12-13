@@ -1035,7 +1035,6 @@ edit.bank_label = Bank
 edit.bank_hint = Vælges blandt de websteder, der allerede er i din boks, så ikonet altid kan findes. Når du vælger ét, bliver webstedet bedt om sit ikon; dine kortoplysninger sendes aldrig.
 edit.bank_choose = Vælg en bank…
 edit.bank_clear = Ryd
-edit.bank_close_list = Luk liste
 edit.bank_no_choices = Ingen websteder i din boks har endnu en webadresse, et ikon kan hentes fra.
 edit.billing_zip_label = Faktureringspostnummer
 edit.card_field_create_notice = Kan tilføjes, når dette emne er gemt.

@@ -1064,7 +1064,6 @@ edit.bank_label = Bancă
 edit.bank_hint = Aleasă dintre site-urile deja din seiful tău, astfel încât pictograma să poată fi găsită întotdeauna. Alegerea uneia cere site-ului respectiv pictograma sa; detaliile cardului tău nu sunt trimise niciodată.
 edit.bank_choose = Alege o bancă…
 edit.bank_clear = Șterge
-edit.bank_close_list = Închide lista
 edit.bank_no_choices = Niciun site din seiful tău nu are încă o adresă web de la care să se preia o pictogramă.
 edit.billing_zip_label = Cod poștal de facturare
 edit.card_field_create_notice = Poate fi adăugat după ce acest element a fost salvat.

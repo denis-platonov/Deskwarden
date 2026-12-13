@@ -1001,7 +1001,6 @@ edit.bank_label = 銀行
 edit.bank_hint = 保管庫にすでにあるサイトから選択するため、アイコンを必ず見つけられます。選択すると、そのサイトにアイコンを問い合わせます。カードの詳細は送信されません。
 edit.bank_choose = 銀行を選択…
 edit.bank_clear = クリア
-edit.bank_close_list = 一覧を閉じる
 edit.bank_no_choices = 保管庫のサイトに、アイコンの取得元となるウェブアドレスを持つものがまだありません。
 edit.billing_zip_label = 請求先の郵便番号
 edit.card_field_create_notice = このアイテムを保存した後に追加できます。

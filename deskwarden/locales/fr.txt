@@ -1090,7 +1090,6 @@ edit.bank_label = Banque
 edit.bank_hint = Choisie parmi les sites déjà dans votre coffre, pour que l'icône soit toujours trouvable. En choisir une demande son icône à ce site ; les détails de votre carte ne sont jamais envoyés.
 edit.bank_choose = Choisir une banque…
 edit.bank_clear = Effacer
-edit.bank_close_list = Fermer la liste
 edit.bank_no_choices = Aucun site de votre coffre n'a encore d'adresse web d'où tirer une icône.
 edit.billing_zip_label = Code postal de facturation
 edit.card_field_create_notice = Peut être ajouté une fois cet élément enregistré.

@@ -1001,7 +1001,6 @@ edit.bank_label = 銀行
 edit.bank_hint = 從您密碼庫中已有的網站裡選擇，這樣總能找到圖示。選擇後會向該網站要求其圖示；絕不會傳送您的卡片詳細資料。
 edit.bank_choose = 選擇銀行…
 edit.bank_clear = 清除
-edit.bank_close_list = 關閉清單
 edit.bank_no_choices = 您密碼庫中的網站還沒有可用來擷取圖示的網址。
 edit.billing_zip_label = 帳單郵遞區號
 edit.card_field_create_notice = 儲存此項目後即可新增。

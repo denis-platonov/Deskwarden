@@ -996,7 +996,6 @@ edit.bank_label = Bank
 edit.bank_hint = Dipilih daripada laman yang sudah ada dalam peti besi anda, supaya ikon sentiasa dapat ditemui. Memilih satu akan meminta ikon daripada laman itu; butiran kad anda tidak pernah dihantar.
 edit.bank_choose = Pilih bank…
 edit.bank_clear = Kosongkan
-edit.bank_close_list = Tutup senarai
 edit.bank_no_choices = Belum ada laman dalam peti besi anda yang mempunyai alamat web untuk diambil ikonnya.
 edit.billing_zip_label = Poskod pengebilan
 edit.card_field_create_notice = Boleh ditambah selepas item ini disimpan.

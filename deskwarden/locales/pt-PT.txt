@@ -1090,7 +1090,6 @@ edit.bank_label = Banco
 edit.bank_hint = Escolhido entre os sites que já estão no seu cofre, para que o ícone sempre possa ser encontrado. Escolher um pede o ícone ao site; os dados do seu cartão nunca são enviados.
 edit.bank_choose = Escolher um banco…
 edit.bank_clear = Limpar
-edit.bank_close_list = Fechar lista
 edit.bank_no_choices = Nenhum site do seu cofre tem um endereço web de onde tirar um ícone ainda.
 edit.billing_zip_label = CEP de cobrança
 edit.card_field_create_notice = Pode ser adicionado depois que este item for salvo.

@@ -1069,7 +1069,6 @@ edit.bank_label = Banka
 edit.bank_hint = Izvēlēta no vietnēm, kas jau ir jūsu glabātuvē, lai ikonu vienmēr varētu atrast. Izvēloties vienu, no tās vietnes tiek pieprasīta ikona; jūsu kartes dati netiek sūtīti nekad.
 edit.bank_choose = Izvēlēties banku…
 edit.bank_clear = Notīrīt
-edit.bank_close_list = Aizvērt sarakstu
 edit.bank_no_choices = Nevienai jūsu glabātuves vietnei vēl nav tīmekļa adreses, no kuras ņemt ikonu.
 edit.billing_zip_label = Norēķinu pasta indekss
 edit.card_field_create_notice = Var pievienot pēc šī vienuma saglabāšanas.
