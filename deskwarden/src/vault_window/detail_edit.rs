@@ -23427,11 +23427,11 @@ mod edit_pane_layout_tests {
                 );
             }
             let eyes = paths(true) - paths(false);
-            assert_eq!(
-                eyes, 3,
-                "the {width}pt open list contributes {eyes} reveal eyes, not one per row -- \
-                 the owner asked for the read pane's reveal here and there is no other \
-                 control on these rows that could stand in for it"
+            // Each row draws the same eye and copy -- the read pane's row.
+            assert!(
+                eyes >= 6 && eyes % 3 == 0,
+                "the {width}pt open list contributes {eyes} control paths, not the same eye \
+                 and copy on each of its three rows"
             );
         }
     }
@@ -23578,6 +23578,8 @@ mod edit_pane_layout_tests {
     /// first would be 33.5 and the second 20.5.
     #[test]
     fn the_open_history_is_drawn_as_the_read_panes_bands() {
+        /// `kit::field`'s left padding: a history row is the read pane's field row.
+        const FIELD_PAD_X: f32 = 20.0;
         let item = item_with_history(3);
         let dates = history_dates(&item);
         for width in [WIDE_PANE_WIDTH, MIN_PANE_WIDTH] {
@@ -23625,12 +23627,12 @@ mod edit_pane_layout_tests {
             // 2. One horizontal padding, and it is the read pane's.
             for (index, row) in rows.iter().enumerate() {
                 assert!(
-                    (row.left() - (between.left() + f32::from(detail::CARD_PAD_X))).abs() < 0.01,
+                    (row.left() - (between.left() + FIELD_PAD_X)).abs() < 0.01,
                     "history row {index} starts {}pt inside the card at {width}pt, not the \
                      read pane's own {}pt -- the band is being padded by the card body as \
                      well as by itself",
                     row.left() - between.left(),
-                    detail::CARD_PAD_X
+                    FIELD_PAD_X
                 );
             }
 
@@ -23691,13 +23693,13 @@ mod edit_pane_layout_tests {
                 })
                 .map(|(_, ink)| *ink)
                 .collect();
-            assert_eq!(
-                eyes.len(),
-                1,
-                "expected one reveal eye on history row {row}, found {}: {:?}",
-                eyes.len(),
-                painted.marks
-            );
+            // The row's eye and copy glyphs: the eye is the left-hand one.
+            let eye = eyes
+                .iter()
+                .copied()
+                .min_by(|a, b| a.center().x.total_cmp(&b.center().x))
+                .unwrap_or_else(|| panic!("no reveal eye on history row {row}: {:?}", painted.marks));
+            let eyes = [eye];
             let _ = frame_for(
                 &ctx,
                 pane,

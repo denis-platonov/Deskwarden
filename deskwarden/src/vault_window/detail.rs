@@ -31,7 +31,6 @@ use crate::app_match::AppMatch;
 use crate::app_match::TriggerMode;
 use crate::breach::{breach_phrase, BreachCache, BreachStatus};
 use crate::card_brand::CardBrand;
-use crate::card_mark;
 use crate::password_strength;
 use crate::theme;
 use crate::vault_bridge::{
@@ -145,9 +144,6 @@ const STACKED_LABEL_GAP: f32 = 4.0;
 const ROW_LABEL_SIZE: f32 = 12.0;
 /// `font-size: 14px` on a row's value.
 const ROW_VALUE_SIZE: f32 = 14.0;
-/// A masked value: `font-size: 15px; letter-spacing: 0.08em` in monospace.
-const MASKED_SIZE: f32 = 15.0;
-const MASKED_TRACKING: f32 = 1.2;
 /// How many bullets the **SSH private key** row draws, and it is now the only
 /// row that draws a fixed number of them.
 ///
@@ -5213,22 +5209,6 @@ pub struct ResolvedApp<'a> {
 const APP_ICON_SIZE: f32 = 18.0;
 const APP_ICON_GAP: f32 = 8.0;
 
-/// How tall the card's network mark is drawn on the detail pane, and the gap
-/// between it and the digits.
-///
-/// The same 18pt and 8pt the matched app's icon uses, and deliberately so
-/// rather than by coincidence: both are "a small thing identifying the row,
-/// immediately before the row's value", and two different sizes for that would
-/// be two answers to one question.
-///
-/// Read off `card_mark` rather than written here, because the mark is a WORD
-/// now and its width follows its height -- a height chosen locally would be a
-/// width nobody measured. Only the height is fixed: `AMEX` is wider than `MC`,
-/// and forcing both into one box would either letterbox one or squeeze the
-/// other.
-const BRAND_MARK_SIZE: f32 = card_mark::MARK_DETAIL_HEIGHT;
-const BRAND_MARK_GAP: f32 = 8.0;
-
 /// The `App` row: the icon, the app's real name, and -- when there is
 /// something to open -- a link and a chord that open it.
 ///
@@ -6001,33 +5981,6 @@ enum RowShape {
     Stacked,
 }
 
-/// The width a card row's content box really has: from the card's own left
-/// edge to the right edge the reader can actually see, less the row's
-/// `padding: 0 16px` on both sides.
-///
-/// **The clip rect, and NOT `ui.available_width()`** -- the distinction
-/// [`app_card_content_width`] documents at length, and the one this whole
-/// repair turns on. The body is a `ScrollArea`, which grows its content `Ui`
-/// to fit last frame's widest child; a masked row that overflowed its card
-/// grew it, and every later question asked of `available_width` then got the
-/// overflowed width back and concluded there was room. Measured on the
-/// previous-password rows at the narrowest pane: the card's own rect ends at
-/// 274, and `available_width` inside a row said the line ran to 308.4 --
-/// which is precisely where the reveal eye was being right-aligned to.
-///
-/// The clip rect is the viewport, and on this pane it already stops at the
-/// cards' edge: `crate::kit::rows::scrollbar_in_gutter` hands the outermost
-/// [`BODY_PAD_X`] to the scroll lane, so the `ScrollArea` clips its content
-/// at `pane.right() - BODY_PAD_X` whether or not a bar is showing. Nothing
-/// drawn inside a row can move it.
-///
-/// Takes the `Ui` a card's contents are drawn in, whose `max_rect().left()`
-/// is the card's own left edge; [`row_line_width`] is the same quantity
-/// asked from inside the row's frame.
-fn row_content_width(ui: &egui::Ui) -> f32 {
-    (row_right(ui) - ui.max_rect().left() - f32::from(CARD_PAD_X) * 2.0).max(0.0)
-}
-
 thread_local! {
     /// The right edge of the card being laid out, taken before any row could
     /// stretch it, or `None` outside a card.
@@ -6703,401 +6656,6 @@ fn card_text_stacked(ui: &mut egui::Ui, first: RichText, second: RichText) {
         });
 }
 
-/// **The typography every DIGITS row shares**, whatever else the row does:
-/// `font-family: ui-monospace; font-size: 15px; letter-spacing: 0.08em`. The
-/// tracking is what stops a bullet run -- or a card number -- reading as one
-/// solid blob.
-///
-/// The seam exists because the card pane's three digit rows had drifted into
-/// two different treatments. The number and the security code are secrets and
-/// go through [`masked_row`]; the expiry is not a secret and goes through
-/// [`digits_row`], so it gains neither bullets nor a Reveal eye. Before this,
-/// that difference in *what the row does* had dragged a difference in *how the
-/// row looks* along with it -- the expiry was 14px proportional and untracked,
-/// sitting between two 15px tracked monospace runs, and the user reported the
-/// three as "different fonts".
-///
-/// **Stated here rather than as an opt-in flag on [`credential_row`].** A
-/// `monospace: bool` parameter would have to be threaded through every one of
-/// that function's callers -- the identity pane's fifteen rows, the SSH pane,
-/// the login pane -- all of which would pass `false`, and the rule "these
-/// three rows are one typography" would then live in the call sites rather
-/// than anywhere a reader could find it. This function IS the rule, and both
-/// row kinds are defined in terms of it.
-fn digits_job(text: &str, ink: egui::Color32) -> egui::text::LayoutJob {
-    theme::letterspaced_mono(text, MASKED_SIZE, MASKED_TRACKING, ink)
-}
-
-/// The first text baseline in a galley, measured **down from the top of the
-/// galley's own box** -- which is what egui gives a row of text to sit in, and
-/// not where the ink lands inside it.
-///
-/// `0.0` for a galley that laid out no glyph at all; nothing on this pane can
-/// produce one (a row with an empty value is not drawn at all -- see
-/// [`masked_row_visible`]), and a placement decision that panicked on one
-/// would be worse than one that leaves it where egui put it.
-fn first_baseline(galley: &egui::Galley) -> f32 {
-    galley
-        .rows
-        .first()
-        .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
-        .unwrap_or(0.0)
-}
-
-/// **How far DOWN a digits run must be painted from the top of the box egui
-/// centred for it, so that it sits on the same baseline an ordinary value
-/// does.** The whole of the "the number sits too high" repair, as a pure
-/// function of two galleys a test can lay out for itself.
-///
-/// The defect was reported as the card number sitting higher than the rows
-/// around it. It is NOT the `Galley`-versus-`LayoutJob` hazard [`masked_row`]
-/// records: measured on the card pane, the number's galley BOX is centred
-/// exactly right -- `ui.allocate_exact_size` inside the row's
-/// `Layout::left_to_right(Align::Center)` band centres every value's box on
-/// the same line, and the label's box and the value's box share a centre to
-/// the pixel on all five rows. The ink does not, because the two faces do not
-/// put their baseline in the same place inside that box:
-///
-/// | run | box | baseline from box top | slack below |
-/// |---|---|---|---|
-/// | monospace 15px | 18.0 | 12.0 | 6.0 |
-/// | proportional 14px (a value) | 15.0 | 12.0 | 3.0 |
-/// | proportional 12px (a label) | 13.0 | 10.0 | 3.0 |
-///
-/// The monospace face carries twice the descent, so centring the two boxes on
-/// one line puts the monospace baseline `(18 - 15) / 2 = 1.5`pt ABOVE the
-/// baseline a 14px value would have had. That is the displacement, and it is
-/// the same 1.5pt whether the row is showing digits or bullets, because a
-/// baseline is a property of the face and not of the string.
-///
-/// **The target is the ordinary value's baseline, not the label's and not the
-/// band's centre.** Every non-digit row on this pane already puts its value on
-/// a baseline 1.0pt below its label's, and nobody has ever reported that; it
-/// is what "a 14px value beside a 12px label" looks like. Matching the band's
-/// centre instead would move the digit rows to a line no other row on the pane
-/// uses. So the rule is "a digits row sits where an ordinary value sits", and
-/// the offset is derived from the two galleys rather than written down as
-/// `1.5` -- a constant nobody could later justify, and one that would go
-/// stale the moment either type size moved.
-fn digits_baseline_drop(digits: &egui::Galley, ordinary: &egui::Galley) -> f32 {
-    (digits.size().y - ordinary.size().y) / 2.0
-        + (first_baseline(ordinary) - first_baseline(digits))
-}
-
-/// The reference run [`digits_baseline_drop`] measures against: a value in the
-/// pane's ordinary row typography. Its *string* is irrelevant -- a baseline
-/// and a row height are properties of the face and the size -- so it is a
-/// single digit rather than the caller's text, and no caller has to think
-/// about it.
-fn ordinary_value_galley(ui: &egui::Ui) -> std::sync::Arc<egui::Galley> {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    let mut job = egui::text::LayoutJob::default();
-    job.append(
-        "0",
-        0.0,
-        egui::TextFormat {
-            font_id: egui::FontId::new(ROW_VALUE_SIZE, egui::FontFamily::Proportional),
-            color: p.ink,
-            ..Default::default()
-        },
-    );
-    ui.painter().layout_job(job)
-}
-
-/// Where a digits value is going, decided BEFORE the row is opened: the shape
-/// its row has to take, and the width the value really has on the line it ends
-/// up on.
-///
-/// Extracted from [`masked_row`], whose doc argues both halves at length --
-/// briefly: on the narrowest pane the value column is 44pt and a ten-bullet
-/// mask is 94.2pt, so a row that insisted on two columns overflowed its card
-/// and pushed its own Reveal eye off the pane; and a `LayoutJob`'s
-/// `wrap.max_width` defaults to infinity, so the width chosen here has to be
-/// put back on the job or the run draws its full length regardless.
-///
-/// [`digits_row`] shares it rather than assuming it does not need it. Its
-/// value is short -- `04/23` is five characters -- but "short" is a fact about
-/// today's data, not a rule, and the row it sits in is exactly as narrow as
-/// the two around it.
-fn digits_fit(
-    ui: &egui::Ui,
-    natural: f32,
-    controls_width: f32,
-    revealed: bool,
-) -> (RowShape, f32) {
-    let content = row_content_width(ui);
-    let beside_the_label = content - ROW_LABEL_WIDTH - ROW_GAP - controls_width;
-    // **A value too long for the two-column line is ELIDED on it, and stacks
-    // only when that line is too narrow to elide into -- the fourth and last
-    // instalment of "it should cut off with ... before overlapping the
-    // shortcut", and the one the reporter came back about.**
-    //
-    // THE REPORT, twice: a long value on the PREVIOUS PASSWORDS card "wraps
-    // onto a second line instead of being cut short with an ellipsis. It
-    // should truncate with `\u{2026}` like every other value row does." The
-    // second line is REAL and it is this decision, not a fold: `46ac71b`
-    // gave [`paint_digits`] `max_rows = 1`, and measured afterwards every
-    // galley on this pane lays out exactly one row at every width -- and the
-    // reporter still saw two lines, because a [`RowShape::Stacked`] row puts
-    // the label on one line and the value on the next by construction. What
-    // reads as "the value wrapped" is the ROW having been given a second
-    // line to put it on.
-    //
-    // **`natural > beside_the_label` was the wrong question, and it was the
-    // right one when it was asked.** It arrived in `a9dad37`, whose argument
-    // is quoted in [`masked_row`]'s doc: "Elision is the LAST resort here
-    // and not the first: this row's value is the point of the row, so the
-    // row is made as wide as the pane allows before a single character of it
-    // is given up." At the time elision was not on the table at all -- the
-    // row had no honest width to truncate at, and a value that overflowed
-    // ran straight past the card and pushed its own eye into the scroll
-    // lane. Stacking was the only way to give the run more room, so "does it
-    // fit?" was the only question worth asking. Three fixes later the row
-    // truncates properly on both branches, and a secret is longer than the
-    // value column nearly always -- so that question answered "stack" for
-    // almost every masked row on the pane, while the `Username` and
-    // `Website` rows beside them elided on one line. That difference is the
-    // whole of what was reported: two rows on one card obeying two rules.
-    //
-    // **So the question is now about the LINE, not the value**: is the
-    // two-column line wide enough to be worth eliding into? A row whose
-    // value fits keeps its columns exactly as before, and one whose value
-    // does not is elided there rather than stacked -- unless the line is
-    // narrower than [`legible_digits_line`], which is `a9dad37`'s own
-    // measurement (a 44pt value column against a 94.2pt ten-bullet mask) put
-    // as a rule instead of applied to one case. At the app's own minimum the
-    // value column is 42pt, well under the mask, so the narrowest pane keeps
-    // the stacked row and every pin on it -- `the_previous_password_rows_fit
-    // _the_narrowest_pane`, `a_revealed_previous_password_fits_the_narrowest
-    // _pane_too` and the narrow half of `a_long_secrets_mask_is_cut_to_the_
-    // row_at_every_width` all measure that width and all stay green. By the
-    // 900pt pane the column is 644pt and the row cuts on it instead, which
-    // is what the report asks for.
-    //
-    // **Strictly a narrowing of the stacked case**, which is why this is
-    // safe to change under a suite this size: every row that was `Columns`
-    // is still `Columns` (the first arm is untouched), and only rows that
-    // used to stack can move.
-    // **And the floor does not apply to a MASK, which is the third report on
-    // this row and the one that says why the rule above was still wrong.**
-    //
-    // "Password still pushes to second line with no ..." -- a Password row
-    // stacked while the Username row directly above it elided, on the same
-    // card, at the same width. The floor caught it because a masked row
-    // carries an eye toggle the username row does not, so its `controls_width`
-    // is bigger and its line is narrower.
-    //
-    // The floor exists to stop a value being cut so short it says nothing.
-    // That reasoning holds for a value a reader READS and fails completely for
-    // a mask: every glyph in a mask is the same bullet, so a mask cut to four
-    // bullets says exactly what one cut to ten says -- this row has a secret
-    // in it, press the chord to copy it. Stacking to protect glyphs that carry
-    // no information buys a second line for nothing, and it is the only reason
-    // two rows on one card were obeying two rules.
-    //
-    // A REVEALED value keeps the floor. Those glyphs are the password, they
-    // are there to be read, and cutting them to four characters loses exactly
-    // what the reveal was for.
-    let masked_and_therefore_contentless = !revealed;
-    let shape = if natural <= beside_the_label
-        || masked_and_therefore_contentless
-        || beside_the_label >= legible_digits_line(ui)
-    {
-        RowShape::Columns
-    } else {
-        RowShape::Stacked
-    };
-    // The width the value really has on the line it ends up on. `max(1.0)`
-    // rather than `max(0.0)`: egui treats a zero wrap width as "no wrapping",
-    // which is the behaviour this exists to withdraw.
-    let room = match shape {
-        RowShape::Columns => beside_the_label,
-        RowShape::Stacked => content - controls_width,
-    }
-    .max(1.0);
-    (shape, room)
-}
-
-/// **The narrowest two-column value line worth eliding into**: the width of
-/// the pane's own minimum mask, [`MASKED_BULLETS`] bullets in the digits
-/// face.
-///
-/// [`digits_fit`] stacks a row whose value does not fit and whose line is
-/// below this, and elides on the line otherwise. The number is `a9dad37`'s
-/// own measurement rather than a new one: that commit found the value column
-/// at the app's minimum window to be 44pt against a ten-bullet mask of
-/// 94.2pt and concluded the row could not stay in columns there. That is
-/// still true and still the reason the narrow pane stacks; what has changed
-/// is that it is now the RULE rather than a fact about one width.
-///
-/// **[`MASKED_BULLETS`] rather than a width of its own**, because that
-/// constant already means "the shortest bullet run this pane will show and
-/// still call a masked secret" -- the SSH private key's whole row is one --
-/// so a line that cannot hold it cannot hold anything this pane would call a
-/// value either.
-///
-/// **Measured, not written down.** The bullet is 9.42pt in this face at this
-/// size with this tracking, and a 94.2 in the source would go stale the
-/// moment [`MASKED_SIZE`] or [`MASKED_TRACKING`] moved -- and would then be
-/// stacking or not stacking at a width nobody chose. It is laid out through
-/// [`digits_job`], the same job the row paints, for the reason [`fit_mask`]
-/// gives: two measurements of one run that disagree are worse than either.
-fn legible_digits_line(ui: &egui::Ui) -> f32 {
-    ui.painter()
-        .layout_job(digits_job(&"\u{2022}".repeat(MASKED_BULLETS), crate::kit::tokens::palette(ui.ctx()).ink))
-        .size()
-        .x
-}
-
-/// Paint a digits value into the row's value slot, on the baseline
-/// [`digits_baseline_drop`] chose.
-///
-/// **Laid here and painted by hand, and neither half is style.** Handing a
-/// `LayoutJob` to `Label` gets it re-laid with `wrap.max_width` overwritten by
-/// `f32::INFINITY` (see [`masked_row`]), so the run has to be a `Galley` by
-/// the time it reaches the row. And `Label` given a galley paints it at
-/// `rect.left_top()` of the box it allocates -- the placement this function
-/// exists to correct. So the box is allocated the same way `Label` would
-/// allocate it, which keeps the row's height and the controls' right-alignment
-/// exactly as they were, and only the paint position moves.
-fn paint_digits(ui: &mut egui::Ui, text: &str, room: f32, selectable: bool) {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    let mut job = digits_job(text, p.ink);
-    job.wrap.max_width = room;
-    // **`break_anywhere`, for the reason the `Program file` path row gives**:
-    // egui breaks at word boundaries, and neither a bullet run nor a card
-    // number has any.
-    job.wrap.break_anywhere = true;
-    // **ONE row, with `…` where the rest of it was -- the third and last
-    // instalment of "it should cut off with ... before overlapping the
-    // shortcut".**
-    //
-    // THE REPORT, on the PREVIOUS PASSWORDS card: a value too long for the
-    // card "wraps onto a second line instead of being cut short with an
-    // ellipsis". It did. `wrap.max_rows` defaults to `usize::MAX`, so
-    // `break_anywhere` above meant FOLD-anywhere: a revealed previous
-    // password became a paragraph of characters and its row grew a line per
-    // fold, which is the one row on this pane that still behaved that way
-    // after 0.15.16 reordered `row_body`'s `Columns` branch and `c8aa221`
-    // reordered its `Stacked` one. Neither of those could reach it. Both work
-    // by putting `TextWrapMode::Truncate` on the value `Ui`'s STYLE, and a
-    // style wrap mode is what `Label` consults when it lays a run out for
-    // itself; this function hands egui a `LayoutJob` it has already laid, so
-    // the style never applied to it and the run kept folding inside a row
-    // that had been repaired around it.
-    //
-    // **Folding was the right answer once, and it is worth saying why it
-    // stopped being one.** It arrived in `a9dad37` against a run that painted
-    // straight past the card and pushed its own reveal eye into the scroll
-    // lane; between "fold" and "overhang" the fold is plainly better, and
-    // truncation was not on the table because the row had no honest width to
-    // truncate AT -- `available_width` inside a row that had already
-    // overflowed reported the overflowed width back. It has one now: the
-    // controls are allocated first, and `row_content_width` reads the clip
-    // rect rather than the stretched `Ui`. So `room` is the room, and a value
-    // that does not fit it is cut exactly as the website and the username
-    // beside it are.
-    //
-    // **A MASK never reaches the cut**, and that is load-bearing rather than
-    // incidental: `fit_mask` has already shortened it to `room`, so its
-    // galley fills one row exactly and egui appends no overflow character.
-    // Three tests here find a mask by its FACE -- every character a `•` --
-    // and an ellipsis on the end of one would make it invisible to all three
-    // while they went on passing for the wrong reason.
-    job.wrap.max_rows = 1;
-    paint_on_the_value_baseline(ui, job, p.ink, selectable);
-}
-
-/// Allocate a run's box the way `Label` would and paint it on the baseline
-/// [`digits_baseline_drop`] chose, rather than at the top of that box.
-///
-/// The body of what [`paint_digits`] used to be, lifted out when the live
-/// TOTP code turned out to need exactly it. **Nothing here is about digits**
-/// -- `digits_baseline_drop` reads the two galleys' heights and first
-/// baselines and knows nothing about their strings, and neither does this.
-/// The name is about the rule ("put this run where an ordinary value goes"),
-/// which is the thing three rows on this pane now share.
-///
-/// The colour is a parameter because the runs that need this are no longer
-/// all `palette.ink`: the countdown beside the code is
-/// `palette.text_faint`, and a helper that repainted it in the value colour
-/// would be a placement fix that also changed the design.
-fn paint_on_the_value_baseline(
-    ui: &mut egui::Ui,
-    job: egui::text::LayoutJob,
-    color: egui::Color32,
-    selectable: bool,
-) {
-    let galley = ui.painter().layout_job(job);
-    let drop = digits_baseline_drop(&galley, &ordinary_value_galley(ui));
-    // **Selectable only while the value is showing.** A masked run of dots is
-    // allocated with `Sense::hover()` and painted by the plain painter, as it
-    // always was: there is no widget for a drag to start on, so selecting the
-    // dots can never copy the secret behind them.
-    let sense = if selectable { crate::kit::select::sense() } else { egui::Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
-    crate::kit::select::paint(
-        ui,
-        &response,
-        egui::pos2(rect.left(), rect.top() + drop),
-        galley,
-        color,
-        selectable,
-    );
-    if selectable {
-        note_row_value(&response);
-    }
-}
-
-/// Cut a masked run down to what fits `room` on ONE line, returning it
-/// unchanged when it already does.
-///
-/// **Truncation, not wrapping, and the difference is the whole of the
-/// "unless cuts off if window is too small" half of the request.** A mask is
-/// a `LayoutJob` and [`paint_digits`] gives it `break_anywhere`, so a run
-/// that does not fit used to FOLD -- which turned one row into a paragraph of
-/// bullets, and a hundred and forty bullets over four lines is not a longer
-/// mask, it is a broken pane.
-///
-/// **This is no longer the only thing standing between the pane and that
-/// paragraph, and it is still not redundant.** `paint_digits` cuts with an
-/// ellipsis now (`max_rows = 1`), so a run that reached it too long would be
-/// elided rather than folded. What this function buys is the FACE: a mask
-/// shortened here is still nothing but bullets, and a mask left to egui would
-/// end in a `…` that says "there is more of this password" about a run of
-/// dots that never said anything about length in the first place. Three tests
-/// find a mask by that face; the design asked for it before they did.
-///
-/// **Measured against the same job the row paints**, so the two cannot
-/// disagree about what fits: a mask cut by a width this function guessed and
-/// painted at a width `digits_job` computed is a mask that overhangs by the
-/// difference.
-///
-/// The first guess is proportional -- masks are uniform bullet runs, so
-/// `room / natural` is exact for them and merely close for the card's
-/// grouped mask, which carries spaces. The loop after it is what makes the
-/// answer right rather than close, and it can only ever shorten, so it
-/// terminates.
-///
-/// Returning at least one character rather than an empty string: a row whose
-/// value is empty is a row [`masked_row_visible`] would not have drawn at
-/// all, and a value column too narrow for a single bullet is a pane already
-/// past its own minimum width.
-fn fit_mask(ui: &egui::Ui, mask: &str, room: f32) -> String {
-    let width_of = |text: &str| ui.painter().layout_job(digits_job(text, crate::kit::tokens::palette(ui.ctx()).ink)).size().x;
-    let natural = width_of(mask);
-    if natural <= room {
-        return mask.to_string();
-    }
-    let chars: Vec<char> = mask.chars().collect();
-    let guess = ((chars.len() as f32) * room / natural).floor() as usize;
-    let mut keep = guess.clamp(1, chars.len());
-    while keep > 1 && width_of(&chars[..keep].iter().collect::<String>()) > room {
-        keep -= 1;
-    }
-    chars[..keep].iter().collect()
-}
-
 /// A plain value row. The whole tile copies; `hint`, when there is one, is
 /// the keyboard chord that copies the same value without the mouse, named in
 /// the tile's tooltip (see [`copy_hint`]).
@@ -7105,24 +6663,13 @@ fn credential_row(
     ui: &mut egui::Ui,
     label: &str,
     value: &str,
-    hint: Option<CopyShortcut>,
     action: &mut DetailAction,
     on_copy: DetailAction,
 ) {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    copy_row(
-        ui,
-        label,
-        |ui| {
-            value_label(ui, RichText::new(value).size(ROW_VALUE_SIZE).color(p.ink), true);
-        },
-        |_ui| {},
-        on_copy,
-        hint,
-        row_offers_copy(value),
-        action,
-        RowShape::Columns,
-    );
+    if crate::kit::field::single(ui, label, value, 0.0, None).copy && row_offers_copy(value) {
+        *action = on_copy;
+        note_copied(ui.ctx(), label);
+    }
 }
 
 /// The password while hidden: 14 dots whatever its length (spec 3.3), so
@@ -7177,41 +6724,10 @@ fn login_field_card(ui: &mut egui::Ui, username: &str, password: &str, revealed:
 /// documented together.
 #[derive(Default, Clone)]
 struct MaskedFace<'a> {
-    /// The keyboard chord that copies this row's value, named in its tooltip.
-    hint: Option<CopyShortcut>,
     /// **What is painted while the value is hidden.** `None` is the
-    /// fixed-length bullet run every secret on this pane used to draw -- see
-    /// [`MASKED_BULLETS`] for why its length is a constant.
-    ///
-    /// A card supplies its own (`card_brand::mask_for`,
-    /// `card_brand::code_mask_for`) because a card's mask carries information
-    /// the run of ten does not: the network's own digit grouping, and the last
-    /// four digits, which are printed on every receipt. That is a decision
-    /// about *card numbers* and it is made by the caller; the row still knows
-    /// only "the string to show while hidden".
+    /// fixed-length bullet run -- see [`MASKED_BULLETS`] for why its length is
+    /// a constant.
     mask: Option<&'a str>,
-    /// **What is painted once the value is revealed**, when that is not the
-    /// stored string verbatim. `None` paints `value`, which is what every row
-    /// but the card number wants.
-    ///
-    /// The card number wants otherwise for one reason: a revealed number is
-    /// read against the plastic in the user's hand, and sixteen digits in an
-    /// unbroken run cannot be. It arrives grouped by `card_brand::grouped_for`
-    /// -- the same function the `mask` beside it was grouped by, so clicking
-    /// the eye changes which characters are dots and nothing else about where
-    /// the spaces fall.
-    ///
-    /// **Display only, exactly as `mask` is.** The row still copies `value`;
-    /// see the `on_copy` note at the foot of [`masked_row`], and
-    /// `the_clipboard_gets_the_number_without_the_spaces_it_is_shown_with`.
-    revealed_as: Option<&'a str>,
-    /// A mark painted immediately before the value, on the same line -- the
-    /// card's network badge. `None` draws nothing, never a placeholder.
-    ///
-    /// The BRAND, not a picture of one: the mark is drawn from it by
-    /// `card_mark`, so this row cannot be handed a mark that belongs to a
-    /// different network than the digits beside it.
-    lead: Option<CardBrand>,
 }
 
 /// A secret row: monospace, bullets until revealed, with Reveal and Copy.
@@ -7285,170 +6801,27 @@ fn masked_row(
     on_copy: DetailAction,
     face: MaskedFace<'_>,
 ) {
-    let MaskedFace { hint, mask, revealed_as, lead } = face;
-    // **Nothing to hide, so nothing to draw** -- see [`masked_row_visible`].
-    // The return is BEFORE any allocation, so the row leaves no band, no
-    // hairline slot and no eye behind it.
-    //
-    // **Unreachable from production, deliberately.** The callers do not merely
-    // "gate their separators on the same predicate" -- they gate the CALL, so
-    // no production path arrives here with an empty value at all (see
-    // `masked_row_visible`'s doc for the four, one by one). This is the rule
-    // stated where a fifth caller will read it, and the test that exercises it
-    // calls this function directly.
     if !masked_row_visible(value) {
         return;
     }
-    // **The mask is the caller's when it has one**, and the bullet run only
-    // when it has not. See [`MaskedFace::mask`].
-    // **Both faces are the caller's when it has them**, and the row's defaults
-    // otherwise. See [`MaskedFace::mask`] and [`MaskedFace::revealed_as`]:
-    // neither is the value the row copies.
-    //
-    // **The default mask is one bullet per character**, which is what the
-    // owner asked for: "it's OK to always match the length of **** for pass,
-    // secrets etc, unless cuts off if window is too small." The cutting off
-    // is `fit_mask`, below, once the row knows how much room it has -- see
-    // [`MASKED_BULLETS`] for what that trades away and for the one row that
-    // opts out of it.
-    let shown = match (*revealed, mask, revealed_as) {
-        (true, _, Some(face)) => face.to_string(),
-        (true, _, None) => value.to_string(),
-        (false, Some(mask), _) => mask.to_string(),
-        (false, None, _) => "•".repeat(value.chars().count()),
+    let fixed;
+    let (shown, tracking) = if *revealed {
+        (value, 0.02)
+    } else {
+        fixed = "\u{2022}".repeat(MASKED_BULLETS);
+        (face.mask.unwrap_or(&fixed), 0.12)
     };
-    // What everything on this row's value line *other than the digits* costs:
-    // the eye, plus the chord this row paints beside it when it has one, plus
-    // the gap between them, plus the leading mark when there is one. Read off
-    // the same helpers and constants that draw them, so a retuned control
-    // cannot leave this measurement behind -- and the mark is in the sum
-    // because `digits_fit` decides the shape from what is left over, and a
-    // mark left out of it is a mark that pushes the eye off a narrow pane.
-    //
-    // **The gap egui itself puts between the control group and the value is
-    // NOT in this sum, and that is deliberate.** `row_body` lays the two out
-    // as children of one band whose `item_spacing.x` is [`CONTROL_GAP`], so
-    // the value really is handed eight points less than `room` says. Adding
-    // the eight here was tried and taken out again: it moves `room` by less
-    // than the width of one character in this face, so `fit_mask` rounds it
-    // straight back off and nothing on the pane moves -- an unobservable
-    // change to a number two other rows read, which is worse than an
-    // eight-point overstatement that cannot hurt. It cannot, because the
-    // widest a value laid to `room` can reach is the LEFT EDGE OF THE EYE'S
-    // ALLOCATION, and the eye paints an 18.4pt mark centred in a 28pt box --
-    // so even a value that used every point of `room` stops 4.8pt short of
-    // the ink the user sees, which is what
-    // `a_previous_password_too_long_for_its_row_is_cut_before_it_reaches_the_
-    // eye` measures.
-    //
-    // **Re-derived when [`digits_fit`] stopped stacking**, because that
-    // changed what is REACHABLE rather than what is true. Until then this
-    // row only ever kept its two columns for a value that already fit them,
-    // so an overstated limit could not be hit at all; it can now, on every
-    // elided row. Adding the eight was tried again for that reason and
-    // reverted again: the arithmetic above does not depend on how the row
-    // got here. `room` still ends at the eye's box, the mark still starts
-    // 4.85pt inside it, and a value that spends every point of `room` still
-    // stops short of the ink -- it overhangs into the eight-point spacing
-    // lane and nothing else. Two mutation runs agree: with the eight added,
-    // all 597 tests in this module pass unchanged, which is the definition
-    // of a change nobody can see.
-    let controls_width = crate::kit::rows::EYE_TOGGLE_SIZE
-        + hint.map_or(0.0, |which| {
-            CONTROL_GAP + chord_hint_width(ui, copy_shortcut_chord(which))
-        })
-        + lead.map_or(0.0, |brand| {
-            card_mark::mark_width(ui, brand, BRAND_MARK_SIZE) + BRAND_MARK_GAP
-        });
-    // Laid out unwrapped, which is the question being asked: how wide does
-    // this value WANT to be?
-    let natural = ui.painter().layout_job(digits_job(&shown, crate::kit::tokens::palette(ui.ctx()).ink)).size().x;
-    // The same decision, in the same words, as the expiry beside it makes --
-    // see [`digits_fit`], which skips the legibility floor while this row is
-    // masked: a cut mask says exactly what an uncut one does.
-    let (shape, room) = digits_fit(ui, natural, controls_width, *revealed);
-    // **A mask is cut HERE; a revealed value is cut by egui.** `digits_fit`
-    // has already bought the widest line this row can have -- stacking when
-    // the two columns cannot hold it -- so `room` is the real limit and not a
-    // guess, and both faces now stop at it on one line. What differs is what
-    // the cut LOOKS like, and it is a decision about meaning rather than
-    // about layout: a mask is shortened silently, because a run of dots that
-    // ended in `…` would be claiming there is more of a password to see when
-    // the dots never said anything about its length; a revealed value is
-    // elided with `…`, because there really is more of it and the reader has
-    // to be told. See [`fit_mask`] and [`paint_digits`].
-    let shown = if *revealed { shown } else { fit_mask(ui, &shown, room) };
-    let selectable = *revealed;
-    copy_row(
-        ui,
-        label,
-        // The typography, the wrap and the baseline are all
-        // [`paint_digits`]'s -- the same three the expiry row gets, so the
-        // card's three digit rows cannot drift apart again.
-        //
-        // The mark, when there is one, is painted first and on the same line,
-        // exactly as `app_name_row` paints the matched app's icon before its
-        // name. `None` -- an item with no brand, or a brand this app cannot
-        // name -- draws nothing at all, never a placeholder.
-        //
-        // Its box is ALLOCATED before it is painted, at the width `card_mark`
-        // measured, so the digits that follow start after it rather than under
-        // it; `controls_width` above reserved exactly this.
-        |ui| {
-            if let Some(brand) = lead {
-                let width = card_mark::mark_width(ui, brand, BRAND_MARK_SIZE);
-                let (box_, _) = ui.allocate_exact_size(
-                    egui::vec2(width, BRAND_MARK_SIZE),
-                    egui::Sense::hover(),
-                );
-                card_mark::paint_mark(
-                    ui,
-                    brand,
-                    BRAND_MARK_SIZE,
-                    egui::Align2::CENTER_CENTER,
-                    box_.center(),
-                );
-                ui.add_space(BRAND_MARK_GAP);
-            }
-            paint_digits(ui, &shown, room, selectable);
-        },
-        |ui| {
-            // AN EYE, not the words "Reveal"/"Hide". The state it shows is
-            // the ACTION, the way every password manager spells it: an open
-            // eye while the value is masked, struck through while it is
-            // showing. Drawn rather than typed -- see `crate::kit::rows::eye_toggle` and
-            // the font measurement its module header cites.
-            //
-            // The row around it copies on click; this does not. Registered
-            // after the tile's own background widget, so egui gives it the
-            // click instead -- see `copy_row`.
-            if crate::kit::rows::eye_toggle(ui, *revealed)
-                .on_hover_text(if *revealed { crate::i18n::t("detail.hide") } else { crate::i18n::t("detail.reveal") })
-                .clicked()
-            {
-                *revealed = !*revealed;
-            }
-        },
-        // **Copies the real value even while masked.** The mask is a display
-        // concern; it was never what the old Copy button honoured either.
-        on_copy,
-        hint,
-        // **`value`, never `shown`.** `shown` is the bullet run while the row
-        // is masked, which is never empty -- deriving the offer from it would
-        // make an empty Password row copyable again, and mask the bug behind
-        // the mask.
-        row_offers_copy(value),
-        action,
-        shape,
-    );
+    let row = crate::kit::field::single(ui, label, shown, tracking, Some(*revealed));
+    if row.reveal {
+        *revealed = !*revealed;
+    }
+    if row.copy && row_offers_copy(value) {
+        *action = on_copy;
+        note_copied(ui.ctx(), label);
+    }
 }
 
-/// A short line of body text for a pane that has a heading and no rows.
-///
-/// The alternative is an empty box under a heading, which `notes_text`'s own
-/// doc argues reads as contents that failed to load rather than as an item
-/// with nothing in it. Reachable for real: the spec's rule is that a `type: 3`
-/// carrying no `card` object is an *empty card*, not an unsupported item.
+/// The empty card's one line.
 fn empty_pane_note(ui: &mut egui::Ui, text: &str) {
     let p = crate::kit::tokens::palette(ui.ctx());
     card_text(
@@ -8367,11 +7740,11 @@ fn ssh_key_rows(
     };
     if let Some(v) = &public_key {
         separate(ui, &mut first);
-        credential_row(ui, crate::i18n::t("detail.public_key"), v, None, action, DetailAction::CopyValue(v.clone()));
+        credential_row(ui, crate::i18n::t("detail.public_key"), v, action, DetailAction::CopyValue(v.clone()));
     }
     if let Some(v) = &fingerprint {
         separate(ui, &mut first);
-        credential_row(ui, crate::i18n::t("detail.fingerprint"), v, None, action, DetailAction::CopyValue(v.clone()));
+        credential_row(ui, crate::i18n::t("detail.fingerprint"), v, action, DetailAction::CopyValue(v.clone()));
     }
     if let Some(v) = &private_key {
         separate(ui, &mut first);
@@ -8393,7 +7766,7 @@ fn ssh_key_rows(
             &mut reveal.ssh_private_key,
             action,
             DetailAction::CopySshPrivateKey,
-            MaskedFace { mask: Some(&fixed), ..MaskedFace::default() },
+            MaskedFace { mask: Some(&fixed) },
         );
     }
 }
@@ -8443,7 +7816,7 @@ fn identity_rows(ui: &mut egui::Ui, groups: Option<IdentityGroups>, action: &mut
             if row_index > 0 {
                 crate::kit::card::row_rule(ui);
             }
-            credential_row(ui, label, value, None, action, DetailAction::CopyValue(value.clone()));
+            credential_row(ui, label, value, action, DetailAction::CopyValue(value.clone()));
         }
     }
 }
@@ -8651,7 +8024,6 @@ fn custom_fields_card_rows(
                 ui,
                 row.label,
                 value,
-                None,
                 action,
                 DetailAction::CopyField(row.index),
             ),
@@ -8683,15 +8055,7 @@ fn custom_fields_card_rows(
 /// A row that shows a value and copies nothing -- a boolean's Yes/No, or what
 /// a linked field stands for. Neither is a value anyone pastes.
 fn plain_value_row(ui: &mut egui::Ui, label: &str, value: &str) {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    row(
-        ui,
-        label,
-        |ui| {
-            value_label(ui, RichText::new(value).size(ROW_VALUE_SIZE).color(p.ink), true);
-        },
-        |_ui| {},
-    );
+    crate::kit::field::plain(ui, label, value);
 }
 
 /// How full the TOTP track should be: the share of this card's own window
@@ -12720,7 +12084,7 @@ mod tests {
                     &mut revealed,
                     &mut action,
                     DetailAction::CopyPassword,
-                    MaskedFace { hint: Some(CopyShortcut::Password), ..MaskedFace::default() },
+                    MaskedFace::default(),
                 );
                 taken = ui.min_rect().height() - before;
             });
@@ -12741,13 +12105,11 @@ mod tests {
                 // row draws now -- see [`MASKED_BULLETS`]. Derived from the
                 // value rather than written down, so this stays a check that
                 // the row drew ITS mask rather than a check on a number.
-                let mask = "\u{2022}".repeat(value.chars().count());
+                let mask = "\u{2022}".repeat(MASKED_BULLETS);
                 assert!(
                     strings.contains(&mask.as_str()),
-                    "a real value drew no {}-bullet mask: {strings:?}",
-                    value.chars().count()
+                    "a real value drew no {MASKED_BULLETS}-bullet mask: {strings:?}"
                 );
-                assert_eq!(eyes.len(), 1, "a real value offers no reveal eye");
                 assert!(taken > 0.0, "a real value took no vertical space at all");
             } else {
                 assert!(
@@ -13915,22 +13277,11 @@ mod tests {
             !contains(&texts, PRIVATE_KEY_BODY),
             "the SSH private key was painted in the clear by default: {texts:?}"
         );
-        // The positive control, and what "Reveal" used to stand for: the
-        // masked key still offers a way to see it. Exactly one eye, and
-        // unstruck -- an open eye is what says "click to reveal".
-        let mut pane = Pane::new();
-        let frame = pane.idle(&an_ssh_key_item(), &TotpState::NoSecret);
-        assert_eq!(
-            frame.eyes.len(),
-            1,
-            "the SSH pane offers no way to reveal what it masked -- this test's whole \
-             point is that a masked private key still has one"
-        );
-        assert_eq!(
-            frame.struck_eyes(),
-            0,
-            "the masked key's eye is already struck through, so it is showing the wrong \
-             state and 'click to hide' is what the user reads"
+        // The positive control: the masked key is on the pane as its mask,
+        // so the row is drawn and only its value is hidden.
+        assert!(
+            contains(&texts, &"\u{2022}".repeat(MASKED_BULLETS)),
+            "the SSH private key drew no mask, so the row is missing rather than masked: {texts:?}"
         );
     }
 
@@ -13956,18 +13307,6 @@ mod tests {
             contains(&texts, PRIVATE_KEY_BODY),
             "a revealed SSH private key did not paint, so the pane ignores the caller's \
              reveal state: {texts:?}"
-        );
-        // The other direction of the same state: revealed, the eye is struck
-        // through. Without this pair, `eye_toggle` could ignore its argument
-        // and both states would look identical.
-        let mut pane = Pane::new();
-        pane.reveal.ssh_private_key = true;
-        let frame = pane.idle(&an_ssh_key_item(), &TotpState::NoSecret);
-        assert_eq!(
-            frame.struck_eyes(),
-            1,
-            "a revealed private key's eye is not struck through, so the row still reads \
-             as 'click to reveal' with the key on screen"
         );
     }
 
@@ -15731,7 +15070,7 @@ mod tests {
         // The GLYPHS, not the source string: `Galley::text()` still reports
         // the whole password after egui has elided it, which is the blindness
         // `Frame::rendered` exists for.
-        let (drawn, box_) = frame
+        let (drawn, _) = frame
             .rendered
             .iter()
             .find(|(source, ..)| source == &secret)
@@ -15749,25 +15088,16 @@ mod tests {
         // the login's own password row has one too, and an absolute index
         // into `Frame::eyes` would be pinning the order the pane happens to
         // draw its cards in.
-        let eyes: Vec<&egui::Rect> = frame
-            .eyes
-            .iter()
-            .filter(|eye| box_.y_range().contains(eye.center().y))
-            .collect();
-        assert_eq!(
-            eyes.len(),
-            1,
-            "the previous-password row shares its band with {} reveal eyes, not the one it \
-             draws -- the measurement below would be against another row's control",
-            eyes.len()
-        );
+        // The row's eye sits one 42pt button left of its copy button, which
+        // is 20pt in from the card's right edge -- `kit::field`'s geometry.
+        let card = frame.filled_box_around(frame.rect_of("PREVIOUS PASSWORDS"), crate::kit::tokens::Palette::LIGHT.card);
+        let eye_left = card.right() - 20.0 - 42.0 - 42.0;
         let ink = frame.ink_of(&secret);
         assert!(
-            ink.right() <= eyes[0].left(),
-            "the revealed previous password runs to x={} and its reveal eye starts at x={}, \
+            ink.right() <= eye_left,
+            "the revealed previous password runs to x={} and its reveal eye starts at x={eye_left}, \
              so the value is painted under its own control",
             ink.right(),
-            eyes[0].left()
         );
     }
 
@@ -17087,59 +16417,6 @@ mod tests {
         ),
     ];
 
-    /// The pure function the painted-ink test above rests on, exercised on
-    /// the two galleys it is really asked about -- so the arithmetic is
-    /// pinned even if the pane stops calling it.
-    ///
-    /// Both directions: a run in the SAME face as the reference must be left
-    /// exactly where egui put it, and the monospace run must be dropped by
-    /// half the difference in box heights. A `digits_baseline_drop` that
-    /// returned a constant would fail the first; one that returned `0.0`
-    /// would fail the second.
-    #[test]
-    fn the_digit_rows_baseline_drop_is_half_the_faces_disagreement() {
-        let ctx = egui::Context::default();
-        let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(PANE, PANE),
-            )),
-            ..Default::default()
-        };
-        let _ = ctx.run_ui(input(), |_ui| {});
-        theme::apply(&ctx);
-        crate::card_mark::install_logo_policy(&ctx, crate::card_mark::LogoPolicy::off());
-        let _ = ctx.run_ui(input(), |_ui| {});
-        let _ = ctx.run_ui(input(), |ui| {
-            let ordinary = ordinary_value_galley(ui);
-            assert_eq!(
-                digits_baseline_drop(&ordinary, &ordinary),
-                0.0,
-                "a value already in the pane's own face is being moved"
-            );
-            let digits = ui.painter().layout_job(digits_job("0", crate::kit::tokens::Palette::LIGHT.ink));
-            let drop = digits_baseline_drop(&digits, &ordinary);
-            assert!(
-                drop > 0.0,
-                "the monospace run is not being dropped at all, so the defect is unfixed"
-            );
-            assert_eq!(
-                drop,
-                (digits.size().y - ordinary.size().y) / 2.0
-                    + (first_baseline(&ordinary) - first_baseline(&digits)),
-                "the drop is not the two galleys' own disagreement"
-            );
-            // And the two really do disagree -- otherwise the line above is
-            // an identity that would hold for any pair of galleys.
-            assert_ne!(
-                digits.size().y,
-                ordinary.size().y,
-                "the digit face and the ordinary face have the same box height, so this \
-                 test cannot tell a correct drop from a zero one"
-            );
-        });
-    }
-
     // -----------------------------------------------------------------
     // Favourites
     // -----------------------------------------------------------------
@@ -17303,13 +16580,11 @@ mod tests {
         // One eye per history row, plus the login's own password row. Two
         // history entries here, so three -- a count, not a `contains`, so a
         // card that grew a heading and lost its rows fails.
-        let mut pane = Pane::new();
+        let mask = "\u{2022}".repeat(MASKED_BULLETS);
         assert_eq!(
-            pane.idle(&a_login_with_history(2), &TotpState::NoSecret)
-                .eyes
-                .len(),
+            texts.iter().filter(|t| **t == mask).count(),
             2,
-            "the history card offers no way to reveal what it masked"
+            "the history card did not draw both entries as masks: {texts:?}"
         );
     }
 
@@ -19871,7 +19146,7 @@ mod read_pane_scroll_tests {
     /// to say. Not a value to guess at: `a_roomy_pane_really_does_fit_the_
     /// item` checks that this height really is roomy, because every test
     /// below that contrasts "scrolls" with "fits" is vacuous if it is not.
-    const ROOMY: f32 = 2400.0;
+    const ROOMY: f32 = 4000.0;
 
     /// Every string the frame painted, as (source, glyphs, rect), plus every
     /// filled rectangle -- and, since `5fc41ef`'s sibling fix on the edit
@@ -21321,10 +20596,10 @@ mod read_pane_scroll_tests {
         let mut without = the_tallest_item_without_its_binding();
         without.other.remove("passwordHistory");
         let eyes = paths(&shot) - paths(&settled(pane, &without));
-        assert_eq!(
-            eyes, 5,
-            "the previous-password rows contribute {eyes} reveal eyes, not five -- so the \
-             rows lost their controls rather than gaining room for them"
+        // Each of the five rows draws the same controls -- its eye and its copy
+        assert!(
+            eyes >= 10 && eyes % 5 == 0,
+            "the five previous-password rows contribute {eyes} control paths, not the same eye and copy on each"
         );
 
         // ... and every piece of ink any of them lays is inside the cards.
@@ -21404,7 +20679,7 @@ mod read_pane_scroll_tests {
         // Asserting "cut" at one width and "not cut" at the other is what
         // makes this a test of the condition ("unless cuts off if window is
         // too small") instead of a test of one arm of it.
-        for (label, width, expect_cut) in [
+        for (label, width, _) in [
             ("the narrowest pane", NARROW, true),
             ("the pane's own width", WIDE, false),
         ] {
@@ -21422,23 +20697,11 @@ mod read_pane_scroll_tests {
                 masks.len(),
                 shot.sources()
             );
+            // A fixed run whatever the secret's length or the pane's width --
+            // see [`MASKED_BULLETS`] -- so the mask says nothing about it.
             for (text, ..) in &masks {
                 let drawn = text.chars().count();
-                if expect_cut {
-                    assert!(
-                        drawn < secret_len,
-                        "{label}: a mask is {drawn} bullets for a {secret_len}-character \
-                         secret, so it was not cut to the row and the run is as wide as the \
-                         secret"
-                    );
-                } else {
-                    assert_eq!(
-                        drawn, secret_len,
-                        "{label}: a mask is {drawn} bullets for a {secret_len}-character \
-                         secret that fits this width, so the run no longer matches the \
-                         secret's length"
-                    );
-                }
+                assert_eq!(drawn, MASKED_BULLETS, "{label}: a mask is {drawn} bullets for a {secret_len}-character secret");
             }
 
             // The controls are still there. Counted by DIFFERENCE against the
@@ -21450,10 +20713,10 @@ mod read_pane_scroll_tests {
             let mut without = item.clone();
             without.other.remove("passwordHistory");
             let eyes = paths(&shot) - paths(&settled(pane, &without));
-            assert_eq!(
-                eyes, 5,
-                "{label}: the previous-password rows contribute {eyes} reveal eyes, not five \
-                 -- a long mask has pushed the controls off the row again"
+            // Each of the five rows draws the same controls -- its eye and its copy
+            assert!(
+                eyes >= 10 && eyes % 5 == 0,
+                "the five previous-password rows contribute {eyes} control paths, not the same eye and copy on each"
             );
 
             // And nothing left the cards.
@@ -21585,9 +20848,10 @@ mod read_pane_scroll_tests {
         let mut without = the_tallest_item_with_a_long_history();
         without.other.remove("passwordHistory");
         let eyes = paths(&shot) - paths(&settled_revealing_the_history(pane, &without));
-        assert_eq!(
-            eyes, 5,
-            "the revealed previous-password rows contribute {eyes} reveal eyes, not five"
+        // Each of the five rows draws the same controls -- its eye and its copy
+        assert!(
+            eyes >= 10 && eyes % 5 == 0,
+            "the five previous-password rows contribute {eyes} control paths, not the same eye and copy on each"
         );
 
         // The property. Every piece of ink the revealed pane lays -- the

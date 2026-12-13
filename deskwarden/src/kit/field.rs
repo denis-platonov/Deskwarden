@@ -88,7 +88,17 @@ pub fn single(ui: &mut Ui, label: &str, value: &str, tracking_em: f32, secret: O
     let height = row_height(ui.ctx(), &SINGLE);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let cell = Cell { label, value, tracking_em, secret };
-    paint_cell(ui, rect, &cell, &SINGLE, ui.id().with(("field", label)))
+    paint_cell(ui, rect, &cell, &SINGLE, ui.id().with(("field", label)), true)
+}
+
+/// A labelled value that copies nothing -- a boolean's Yes/No, or what a
+/// linked field stands for: the same row as [`single`], with no buttons and no
+/// hover, its text still selectable.
+pub fn plain(ui: &mut Ui, label: &str, value: &str) {
+    let height = row_height(ui.ctx(), &SINGLE);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let cell = Cell { label, value, tracking_em: 0.0, secret: None };
+    paint_cell(ui, rect, &cell, &SINGLE, ui.id().with(("plain", label)), false);
 }
 
 /// Two labelled values side by side in equal columns, a rule between them.
@@ -105,10 +115,10 @@ pub fn pair(ui: &mut Ui, a: Cell<'_>, b: Cell<'_>) -> (FieldResponse, FieldRespo
         p.row_rule,
     );
     let id = ui.id().with(("pair", a.label, b.label));
-    (paint_cell(ui, left, &a, &PAIRED, id.with(0)), paint_cell(ui, right, &b, &PAIRED, id.with(1)))
+    (paint_cell(ui, left, &a, &PAIRED, id.with(0), true), paint_cell(ui, right, &b, &PAIRED, id.with(1), true))
 }
 
-fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui::Id) -> FieldResponse {
+fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui::Id, copyable: bool) -> FieldResponse {
     let p = palette(ui.ctx());
     let [top, right, bottom, left] = shape.pad;
     let inner = Rect::from_min_max(pos2(rect.left() + left, rect.top() + top), pos2(rect.right() - right, rect.bottom() - bottom));
@@ -117,13 +127,14 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     // **The whole row copies**, as every other value row does: the copy
     // button is a shortcut to the same click. Registered before the buttons
     // and the value's text, so those sit on top and keep their own clicks.
-    let row = ui.interact(rect, id.with("row"), Sense::click());
+    let row = ui.interact(rect, id.with("row"), if copyable { Sense::click() } else { Sense::hover() });
     let tint = ui.painter().add(egui::Shape::Noop);
 
     let copy_rect = Rect::from_min_size(pos2(inner.right() - shape.button, inner.center().y - shape.button / 2.0), size);
     // The copy button does what the row does, so it has no hover of its own:
     // the row's tint and a blue glyph, wherever on the row the pointer is.
-    let copy = ui.interact(copy_rect, id.with("copy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let copy = ui.interact(copy_rect, id.with("copy"), if copyable { Sense::click() } else { Sense::hover() });
+    let copy = if copyable { copy.on_hover_cursor(CursorIcon::PointingHand) } else { copy };
     let (eye_rect, reveal) = match cell.secret {
         Some(revealed) => {
             let eye_rect = copy_rect.translate(vec2(-shape.button, 0.0));
@@ -133,7 +144,7 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
         None => (None, false),
     };
 
-    let text_right = eye_rect.unwrap_or(copy_rect).left() - GAP;
+    let text_right = if copyable { eye_rect.unwrap_or(copy_rect).left() - GAP } else { inner.right() };
     let width = (text_right - inner.left()).max(0.0);
     let label_h = tokens::font_height(ui.ctx(), tokens::LABEL);
     let text_h = label_h + LABEL_GAP + tokens::font_height(ui.ctx(), tokens::FIELD_VALUE);
@@ -153,7 +164,7 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
     let selectable = cell.secret != Some(false);
     let text = crate::kit::select::galley(ui, id.with("value"), pos2(inner.left(), y + label_h + LABEL_GAP), value, p.ink, selectable);
     let text_hovered = text.as_ref().is_some_and(egui::Response::hovered);
-    let hot = row.hovered() || text_hovered || copy.hovered();
+    let hot = copyable && (row.hovered() || text_hovered || copy.hovered());
     if hot {
         let deferred = TINTS.with(|t| match t.borrow_mut().as_mut() {
             Some(list) => {
@@ -165,6 +176,9 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell<'_>, shape: &Shape, id: egui:
         if !deferred {
             ui.painter().set(tint, egui::Shape::rect_filled(rect, CornerRadius::ZERO, p.list_bg));
         }
+    }
+    if !copyable {
+        return FieldResponse { copy: false, reveal, eye_rect, copy_rect };
     }
     let ink = if hot { p.blue } else { p.text_icon };
     icon::stroke(ui.painter(), Rect::from_center_size(copy_rect.center(), Vec2::splat(19.0)), glyph::COPY, 2.0, ink);
@@ -213,6 +227,14 @@ mod tests {
         assert_eq!(eye.size(), vec2(42.0, 42.0));
         assert_eq!(copy.size(), vec2(42.0, 42.0));
         assert!(eye.right() <= copy.left(), "the eye comes before copy");
+    }
+
+    #[test]
+    fn a_value_only_field_paints_its_label_and_value() {
+        let ctx = testing::ctx();
+        let p = testing::frame(&ctx, 0.0, SCREEN, vec![], |ui| plain(ui, "Enabled", "Yes"));
+        assert_eq!(p.text("Yes").unwrap().1, P.ink);
+        assert_eq!(p.text("Enabled").unwrap().1, P.text_label);
     }
 
     #[test]
