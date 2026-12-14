@@ -27,8 +27,12 @@ pub fn text(ui: &mut Ui, id: egui::Id, value: &mut String, placeholder: &str, mo
         egui::TextEdit::singleline(value)
             .id(id)
             .frame(egui::Frame::NONE)
+            // The placeholder in the box's own font: a bare `&str` takes
+            // egui's 14pt body style, so the hint read a size smaller than
+            // what is typed and the empty box's caret was its short height
+            // until the first character.
+            .hint_text(egui::RichText::new(placeholder).font(font.clone()))
             .font(font)
-            .hint_text(placeholder)
             .desired_width(inner.width())
             .vertical_align(egui::Align::Center),
     );
@@ -123,7 +127,7 @@ pub fn inline(ui: &mut Ui, value: &mut String, hint: &str, width: f32, password:
             .password(password)
             .frame(egui::Frame::NONE)
             .font(FontId::proportional(15.0))
-            .hint_text(hint)
+            .hint_text(egui::RichText::new(hint).font(FontId::proportional(15.0)))
             .desired_width(inner.width())
             .vertical_align(egui::Align::Center),
     );
@@ -169,7 +173,7 @@ pub fn password(ui: &mut Ui, id: egui::Id, value: &mut String, revealed: &mut bo
             .password(!*revealed)
             .frame(egui::Frame::NONE)
             .font(FontId::new(17.0, FontFamily::Monospace))
-            .hint_text(crate::i18n::t("input.password_hint"))
+            .hint_text(egui::RichText::new(crate::i18n::t("input.password_hint")).font(FontId::proportional(17.0)))
             .desired_width(inner.width())
             .vertical_align(egui::Align::Center),
     );

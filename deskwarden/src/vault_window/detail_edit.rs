@@ -5724,29 +5724,18 @@ fn websites_block(ui: &mut egui::Ui, uris: &mut Vec<UriDraft>, typed: &mut Strin
     // Add on an empty box gives an empty row to type into, as 0.15's link did.
     let typed_id = fills_in_add_id();
     let mut add = false;
-    // Content, not a row: the app row after it still owes its rule.
-    form::section_row_seen(ui);
-    ui.horizontal(|ui| {
-        let size = crate::kit::controls::ROW;
-        let button = crate::kit::controls::button_width(
-            ui.ctx(),
-            crate::kit::controls::ButtonKind::Tinted,
-            size,
-            website_add_button(),
-            false,
-        );
-        let width = (ui.available_width() - button - ui.spacing().item_spacing.x).max(120.0);
-        let field = crate::kit::input::text(ui, typed_id, typed, fills_in_add_placeholder(), false, width);
-        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let clicked = crate::kit::controls::button(
-            ui,
-            crate::kit::controls::ButtonKind::Tinted,
-            size,
-            website_add_button(),
-            None,
-        )
-        .clicked();
-        add = clicked || (entered && !typed.trim().is_empty());
+    // In the field column, under the website boxes, and drawn as every other
+    // row's box-and-button is -- the box, then the white row button flush
+    // right, as Username's Copy -- rather than a tinted pill butted against a
+    // box that started at the card's edge. Content, not a row: the app row
+    // after it still owes its rule (`field_column_row` records that).
+    field_column_row(ui, |ui| {
+        row_with_buttons(ui, &[website_add_button()], |ui, room| {
+            let field = crate::kit::input::text(ui, typed_id, typed, fills_in_add_placeholder(), false, room);
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let clicked = crate::kit::controls::row_button(ui, website_add_button()).clicked();
+            add = clicked || (entered && !typed.trim().is_empty());
+        });
     });
     if add {
         let mut entry = UriDraft::new();
@@ -5917,7 +5906,7 @@ fn field_name_caption(ui: &mut egui::Ui, name: &mut String) {
             .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 8, top: 0, bottom: 0 }))
             .font(egui::FontId::proportional(12.0))
             .text_color(p.text_faint)
-            .hint_text(field_name_label())
+            .hint_text(egui::RichText::new(field_name_label()).font(egui::FontId::proportional(12.0)))
             .vertical_align(egui::Align::Center)
             .desired_width(field.width()),
     );
@@ -6118,8 +6107,20 @@ fn custom_fields_block(
     // for the same reason.
     // One Add button and Bitwarden's type menu under it: Text, Hidden,
     // Checkbox, Linked -- the last only on a kind that has fields to link to.
+    // Drawn as the 2FA card's Add 2FA code is: the tinted blue button with
+    // its glyph, at that row's size, flush right.
     form::section_row(ui, "", |ui| {
-        let add = crate::kit::controls::row_button(ui, field_add_button());
+        let tinted = crate::kit::controls::ButtonKind::Tinted;
+        let width = crate::kit::controls::button_width(ui.ctx(), tinted, TOTP_ROW_BUTTON, field_add_button(), true);
+        let slack = ui.available_width() - width;
+        let add = ui
+            .horizontal(|ui| {
+                if slack > 0.0 {
+                    ui.add_space(slack);
+                }
+                crate::kit::controls::button(ui, tinted, TOTP_ROW_BUTTON, field_add_button(), Some(crate::kit::icon::glyph::PLUS))
+            })
+            .inner;
         crate::kit::menu::menu(&add, |ui| {
             for (label, role) in [
                 (field_type_text(), FieldRole::Text),
@@ -11135,7 +11136,10 @@ fn edit_header(
             .id(edit_title_id())
             .font(egui::FontId::new(28.0, egui::FontFamily::Name(theme::EXTRABOLD.into())))
             .text_color(p.ink)
-            .hint_text(if creating { crate::i18n::t("edit.give_name") } else { crate::i18n::t("edit.untitled") })
+            .hint_text(
+                egui::RichText::new(if creating { crate::i18n::t("edit.give_name") } else { crate::i18n::t("edit.untitled") })
+                    .font(egui::FontId::new(28.0, egui::FontFamily::Name(theme::EXTRABOLD.into()))),
+            )
             .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
             .desired_width(field.width()),
     );

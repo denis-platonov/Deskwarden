@@ -547,12 +547,16 @@ pub fn hide_scrollbar(ui: &mut Ui) {
 
 /// A multi-line box in the v2 look: a 1 pt border inside the box that turns
 /// blue with the keyboard, on the card fill. At least `min_height` tall.
+/// The notes box's type size: the edit form's boxes' own 16, so a note reads
+/// at the size of the fields around it rather than a step smaller.
+pub const TEXT_AREA_SIZE: f32 = 16.0;
+
 pub fn text_area(ui: &mut Ui, value: &mut String, hint: &str, min_height: f32, radius: u8) -> Response {
     let p = palette(ui.ctx());
     let rows = 4usize;
     let pad_y = 9.0;
     let bg = ui.painter().add(egui::Shape::Noop);
-    let row_height = ui.ctx().fonts_mut(|f| f.row_height(&FontId::new(14.0, FontFamily::Proportional)));
+    let row_height = ui.ctx().fonts_mut(|f| f.row_height(&FontId::new(TEXT_AREA_SIZE, FontFamily::Proportional)));
     let top_left = ui.next_widget_position();
     let width = ui.available_width();
     let inner = Rect::from_min_size(
@@ -562,9 +566,9 @@ pub fn text_area(ui: &mut Ui, value: &mut String, hint: &str, min_height: f32, r
     let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     let response = text_ui.add(
         egui::TextEdit::multiline(value)
-            .hint_text(hint)
+            .hint_text(egui::RichText::new(hint).font(FontId::new(TEXT_AREA_SIZE, FontFamily::Proportional)))
             .frame(egui::Frame::new())
-            .font(FontId::new(14.0, FontFamily::Proportional))
+            .font(FontId::new(TEXT_AREA_SIZE, FontFamily::Proportional))
             .margin(Margin::ZERO)
             .desired_width(inner.width())
             .desired_rows(rows),

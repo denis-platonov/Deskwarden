@@ -144,6 +144,10 @@ const STACKED_LABEL_GAP: f32 = 4.0;
 const ROW_LABEL_SIZE: f32 = 12.0;
 /// `font-size: 14px` on a row's value.
 const ROW_VALUE_SIZE: f32 = 14.0;
+/// The NOTES card's body: 16, the edit form's notes box's size, so a note
+/// reads at the size it was typed at -- 14 read as small beside the field
+/// rows' 18 values above it.
+const NOTES_TEXT_SIZE: f32 = crate::kit::form::TEXT_AREA_SIZE;
 /// How many bullets the **SSH private key** row draws, and it is now the only
 /// row that draws a fixed number of them.
 ///
@@ -6497,7 +6501,7 @@ fn notes_body(ui: &mut egui::Ui, item_id: &str, notes: &str, action: &mut Detail
                         // is the width the note must wrap at.
                         .desired_width(ui.available_width())
                         .font(egui::FontId::new(
-                            ROW_VALUE_SIZE,
+                            NOTES_TEXT_SIZE,
                             egui::FontFamily::Proportional,
                         ))
                         .text_color(p.ink)
