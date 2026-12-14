@@ -15,12 +15,49 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.0 - 2026-12-14
+
+> Custom fields cover all four Bitwarden types, a click anywhere on a value
+> copies it, and the small cards are drawn smooth.
+
+### Added
+
+- Custom fields can be Checkbox and Linked fields as well as Text and Hidden,
+  the same four types Bitwarden offers. A checkbox is a switch; a linked
+  field picks which of the item's own fields it stands for. One Add field
+  button opens the type menu.
+- The bank list on a card's edit form shows each bank's icon beside its name.
+- The no-login card shows its N (save new login) and S (search vault) keys
+  on its buttons and in its ? tip.
+
 ### Changed
 
+- A click anywhere on a value row on the detail pane -- username, password,
+  2FA code, card, identity, SSH key and custom field rows -- copies the
+  value. Hold Alt and drag to select and copy part of a value.
+- "Click to copy" is the app's own dark hint, with the row's shortcut keys.
+- Identity, SSH key, custom field and previous-password rows look like the
+  login rows, with the eye and copy buttons in the same columns. Hidden
+  values show a fixed number of dots, so the mask no longer gives away
+  their length.
+- On the edit form, custom fields are label-and-value rows in the main
+  column, above Notes, and the bank list opens as a dropdown under its box.
+- Notes text is larger, and every text box's placeholder is the same size as
+  the text typed into it.
 - The small cards (the picker, save-login, unlock, generator, notice and
   tray pop-up) draw every shape smooth: rounded corners, rings, the close
-  mark, check marks, arrows and icons no longer have jagged, stair-stepped
-  edges. Text is drawn as before.
+  mark, check marks, arrows and icons no longer have jagged edges. Every
+  card's close X is the same button.
+
+### Fixed
+
+- Auto-type types 15 ms apart instead of 3 ms, so sign-in forms in Electron
+  apps no longer drop letters.
+- The TOTP secret's eye lines up with the other rows' eyes.
+- A hovered row at the bottom of a card has rounded corners.
+- Tooltips no longer cast a large shadow with diagonal edges below them.
+- Hovering the item's title on the edit form no longer hides it under a
+  grey box.
 
 ## 1.0.3 - 2026-11-27
 

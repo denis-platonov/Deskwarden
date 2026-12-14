@@ -3283,7 +3283,12 @@ mod tests {
             // `version = "1.0.3"` became `"1.0.4-dev"`, 4 bytes longer. No dependency
             // or table moved. Same FNV-1a/64 implementation, first run against the
             // PREVIOUS pinned pair (31308, 0x7565_e43c_922e_f9d4), which it reproduced.
-            (31312, 0x1297_7530_0dbe_e66f_u64),
+            //
+            // **31308 bytes, new hash: the 1.1.0 release.** `version = "1.0.4-dev"`
+            // became `"1.1.0"`, 4 bytes shorter. No dependency or table moved. Same
+            // FNV-1a/64 implementation, first run against the PREVIOUS pinned pair
+            // (31312, 0x1297_7530_0dbe_e66f), which it reproduced.
+            (31308, 0x964b_698c_5812_28d2_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
