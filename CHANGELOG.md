@@ -15,6 +15,30 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.1 - 2026-12-14
+
+> A security update for serde_json, a cleaner window frame, and cards that
+> keep out of the way of the field they belong to.
+
+### Changed
+
+- The sign-in steps card on the edit form matches the design: its help marks
+  are the app's round ? badges, the "Only type into" switch is drawn in its
+  normal colours, Edit sequence sits at the end of its row, and Test's play
+  triangle is filled.
+
+### Fixed
+
+- serde_json 1.0.157 fixes RUSTSEC-2026-0649, -0650 and -0659, including a
+  stack overflow on hostile JSON from a server.
+- The start-up splash no longer shows a classic white title bar and window
+  buttons, and the vault window no longer has a thin white line along its
+  top edge.
+- A card for a field near the bottom of the screen, such as the recall card
+  in a chat box, opens above the field instead of covering it.
+- In the picker card and tray pop-up, the text caret blinks left of the
+  Search placeholder instead of on top of its first letter.
+
 ## 1.1.0 - 2026-12-14
 
 > Custom fields cover all four Bitwarden types, a click anywhere on a value
