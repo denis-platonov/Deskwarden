@@ -1507,6 +1507,9 @@ mod win32 {
                 let hdc = GetDC(edit);
                 let mut rc = RECT::default();
                 let _ = GetClientRect(edit, &mut rc);
+                // Right of the caret, not under it: see `picker_prompt`'s
+                // search box, which draws its placeholder the same way.
+                rc.left += crate::picker_prompt::placeholder_inset(edit.0 as isize);
                 let font = FONTS.lock().ok().and_then(|g| g.as_ref().map(|f| f.edit));
                 if let Some(font) = font {
                     let old = SelectObject(hdc, font);

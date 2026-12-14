@@ -953,6 +953,31 @@ enum Shape {
 /// the pointer -- the reason this card was once laid out at a fixed six slots --
 /// is gone with the footer. Search mode is sized the same way, to its results
 /// (at least one row), so it resizes only when the row count changes.
+/// How far right of a native search box's left edge its placeholder starts:
+/// past the `EDIT`'s left text margin, the caret's own width and two pixels,
+/// so the blinking caret sits just LEFT of the placeholder's first letter
+/// instead of on it. Used by every hand-painted placeholder over an `EDIT`
+/// (this card's search and the tray pop-up's).
+pub fn placeholder_inset(edit: isize) -> i32 {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageW, SystemParametersInfoW, SPI_GETCARETWIDTH, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    /// `EM_GETMARGINS`, which the `windows` crate does not name.
+    const EM_GETMARGINS: u32 = 0x00D4;
+    unsafe {
+        let margins = SendMessageW(HWND(edit as *mut core::ffi::c_void), EM_GETMARGINS, WPARAM(0), LPARAM(0)).0 as u32;
+        let mut caret: u32 = 1;
+        let _ = SystemParametersInfoW(
+            SPI_GETCARETWIDTH,
+            0,
+            Some(&mut caret as *mut u32 as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+        (margins & 0xFFFF) as i32 + caret.max(1) as i32 + 2
+    }
+}
+
 pub fn layout(rows: usize) -> Layout {
     shaped(rows, Shape::List)
 }
@@ -3717,6 +3742,12 @@ mod win32 {
             let hdc = GetDC(edit);
             let mut rc = RECT::default();
             let _ = GetClientRect(edit, &mut rc);
+            // **Right of the caret, not under it.** The caret blinks at the
+            // EDIT's left text margin; the placeholder was drawn from x = 0, so
+            // the caret sat on its first letter. It starts past the margin and
+            // the caret's own width, as a browser's placeholder reads after the
+            // caret in an empty search box.
+            rc.left += super::placeholder_inset(edit.0 as isize);
             let font = FONTS.lock().ok().and_then(|g| g.as_ref().map(|f| f.field));
             if let Some(font) = font {
                 let old = SelectObject(hdc, font);

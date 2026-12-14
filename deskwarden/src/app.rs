@@ -70,7 +70,18 @@ const OVERLAY_GAP: f32 = 10.0;
 /// idea of "how tall is this window" is computed from.
 fn overlay_position(hwnd: isize, rows: usize) -> Option<(f32, f32)> {
     let (x, y) = match ui_automation::field_anchor_rect(hwnd) {
-        Ok(Some(rect)) => (rect.left as f32, rect.bottom as f32 + OVERLAY_GAP),
+        Ok(Some(rect)) => {
+            // Field rectangles are physical pixels; the card's height is in
+            // points, so it is scaled before it is compared with the room.
+            let height = overlay_height(rows) * screen_scale();
+            let y = match monitor_work_area(hwnd) {
+                Some((_, top, _, bottom)) => {
+                    below_or_above_field(rect.top as f32, rect.bottom as f32, height, top, bottom)
+                }
+                None => rect.bottom as f32 + OVERLAY_GAP,
+            };
+            (rect.left as f32, y)
+        }
         _ => {
             let window = window_rect(hwnd)?;
             (
@@ -80,6 +91,52 @@ fn overlay_position(hwnd: isize, rows: usize) -> Option<(f32, f32)> {
         }
     };
     Some(clamp_to_monitor(hwnd, x, y, rows))
+}
+
+/// **Below the field, or above it when below does not fit.** A sign-in box at
+/// the foot of the screen -- a chat app's message box, a login form scrolled
+/// to the bottom -- has no room under it; clamping the card back into the
+/// work area then moved it up by exactly the overflow, straight onto the box
+/// it was meant to fill. Above the field when there is room there instead;
+/// only a field with room on neither side keeps the old below-and-clamp.
+pub fn below_or_above_field(field_top: f32, field_bottom: f32, height: f32, work_top: f32, work_bottom: f32) -> f32 {
+    let below = field_bottom + OVERLAY_GAP;
+    if below + height <= work_bottom {
+        return below;
+    }
+    let above = field_top - OVERLAY_GAP - height;
+    if above >= work_top {
+        above
+    } else {
+        below
+    }
+}
+
+/// The screen's scale (1.0 at 96 dpi), as the cards read it to size themselves.
+fn screen_scale() -> f32 {
+    use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, LOGPIXELSX};
+    unsafe {
+        let dc = GetDC(None);
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(None, dc);
+        if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 }
+    }
+}
+
+fn monitor_work_area(hwnd: isize) -> Option<(f32, f32, f32, f32)> {
+    unsafe {
+        let monitor =
+            MonitorFromWindow(HWND(hwnd as *mut core::ffi::c_void), MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            let w = info.rcWork;
+            return Some((w.left as f32, w.top as f32, w.right as f32, w.bottom as f32));
+        }
+    }
+    None
 }
 
 fn window_rect(hwnd: isize) -> Option<RECT> {
@@ -4520,6 +4577,19 @@ mod tests {
             "the control is not a failing case, so the test above proves nothing"
         );
         assert_ne!(y, stale);
+    }
+
+    /// A sign-in box at the foot of the screen gets its card above it.
+    #[test]
+    fn a_card_for_a_field_at_the_foot_of_the_screen_opens_above_it_not_on_it() {
+        // Work area 0..1040; a message box at 960..1000, the card 214 tall.
+        let y = below_or_above_field(960.0, 1000.0, 214.0, 0.0, 1040.0);
+        assert_eq!(y, 960.0 - OVERLAY_GAP - 214.0, "the card goes above the field");
+        assert!(y + 214.0 <= 960.0, "and none of it covers the field");
+        // Room below: below, as before.
+        assert_eq!(below_or_above_field(100.0, 140.0, 214.0, 0.0, 1040.0), 140.0 + OVERLAY_GAP);
+        // Room on neither side: the old below, left for the clamp.
+        assert_eq!(below_or_above_field(100.0, 900.0, 214.0, 0.0, 1040.0), 900.0 + OVERLAY_GAP);
     }
 
     #[test]
