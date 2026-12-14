@@ -1079,7 +1079,6 @@ edit.field_add_hidden_button = Pievienot slēptu lauku…
 edit.field_name_label = Lauka nosaukums
 edit.field_value_label = Vērtība
 edit.field_hidden_value_label = Slēpta vērtība
-edit.field_remove_button = Noņemt lauku
 edit.field_preserved_notice = Deskwarden nevar rediģēt šāda veida lauku un atstāj to tieši tādu, kāds tas ir. Mainiet to Bitwarden tīmekļa glabātuvē vai lietotnē.
 edit.fields_create_notice = Pielāgotos laukus var pievienot pēc šī vienuma saglabāšanas.
 edit.slot_add_button = Pievienot…

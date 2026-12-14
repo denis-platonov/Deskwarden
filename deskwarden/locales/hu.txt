@@ -1041,7 +1041,6 @@ edit.field_add_hidden_button = Rejtett mező hozzáadása…
 edit.field_name_label = Mező neve
 edit.field_value_label = Érték
 edit.field_hidden_value_label = Rejtett érték
-edit.field_remove_button = Mező eltávolítása
 edit.field_preserved_notice = A Deskwarden ezt a fajta mezőt nem tudja szerkeszteni, és pontosan úgy hagyja, ahogy van. Módosítsa a Bitwarden webes széfjében vagy alkalmazásában.
 edit.fields_create_notice = Egyéni mezők az elem mentése után adhatók hozzá.
 edit.slot_add_button = Hozzáadás…

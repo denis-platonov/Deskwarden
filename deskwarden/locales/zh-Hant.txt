@@ -1011,7 +1011,6 @@ edit.field_add_hidden_button = 新增隱藏欄位…
 edit.field_name_label = 欄位名稱
 edit.field_value_label = 值
 edit.field_hidden_value_label = 隱藏的值
-edit.field_remove_button = 移除欄位
 edit.field_preserved_notice = Deskwarden 無法編輯此類欄位，會原樣保留。請在 Bitwarden 網頁密碼庫或應用程式中變更。
 edit.fields_create_notice = 儲存此項目後即可新增自訂欄位。
 edit.slot_add_button = 新增…

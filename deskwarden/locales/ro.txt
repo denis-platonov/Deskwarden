@@ -1074,7 +1074,6 @@ edit.field_add_hidden_button = Adaugă un câmp ascuns…
 edit.field_name_label = Numele câmpului
 edit.field_value_label = Valoare
 edit.field_hidden_value_label = Valoare ascunsă
-edit.field_remove_button = Elimină câmpul
 edit.field_preserved_notice = Deskwarden nu poate edita acest tip de câmp și îl lasă exact cum este. Modifică-l în seiful web sau în aplicația Bitwarden.
 edit.fields_create_notice = Câmpurile personalizate pot fi adăugate după ce acest element a fost salvat.
 edit.slot_add_button = Adaugă…

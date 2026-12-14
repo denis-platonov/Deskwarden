@@ -1045,7 +1045,6 @@ edit.field_add_hidden_button = Lisää piilotettu kenttä…
 edit.field_name_label = Kentän nimi
 edit.field_value_label = Arvo
 edit.field_hidden_value_label = Piilotettu arvo
-edit.field_remove_button = Poista kenttä
 edit.field_preserved_notice = Deskwarden ei voi muokata tämän tyyppistä kenttää ja jättää sen täsmälleen ennalleen. Muuta sitä Bitwardenin verkkoholvissa tai sovelluksessa.
 edit.fields_create_notice = Mukautettuja kenttiä voi lisätä, kun tämä kohde on tallennettu.
 edit.slot_add_button = Lisää…

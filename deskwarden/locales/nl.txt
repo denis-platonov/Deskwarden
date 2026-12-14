@@ -1066,7 +1066,6 @@ edit.field_add_hidden_button = Een verborgen veld toevoegen…
 edit.field_name_label = Veldnaam
 edit.field_value_label = Waarde
 edit.field_hidden_value_label = Verborgen waarde
-edit.field_remove_button = Veld verwijderen
 edit.field_preserved_notice = Deskwarden kan dit soort veld niet bewerken en laat het precies zoals het is. Wijzig het in de Bitwarden-webkluis of -app.
 edit.fields_create_notice = Aangepaste velden kunnen worden toegevoegd zodra dit item is opgeslagen.
 edit.slot_add_button = Toevoegen…

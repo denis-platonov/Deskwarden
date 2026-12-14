@@ -1100,7 +1100,6 @@ edit.field_add_hidden_button = Ajouter un champ masqué…
 edit.field_name_label = Nom du champ
 edit.field_value_label = Valeur
 edit.field_hidden_value_label = Valeur masquée
-edit.field_remove_button = Retirer le champ
 edit.field_preserved_notice = Deskwarden ne peut pas modifier ce type de champ et le laisse tel quel. Modifiez-le dans le coffre web ou l'appli Bitwarden.
 edit.fields_create_notice = Les champs personnalisés peuvent être ajoutés une fois cet élément enregistré.
 edit.slot_add_button = Ajouter…

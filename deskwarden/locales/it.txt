@@ -1100,7 +1100,6 @@ edit.field_add_hidden_button = Aggiungi un campo nascosto…
 edit.field_name_label = Nome del campo
 edit.field_value_label = Valore
 edit.field_hidden_value_label = Valore nascosto
-edit.field_remove_button = Rimuovi campo
 edit.field_preserved_notice = Deskwarden non può modificare questo tipo di campo e lo lascia esattamente com'è. Modificalo nella cassaforte web o nell'app di Bitwarden.
 edit.fields_create_notice = I campi personalizzati si possono aggiungere dopo aver salvato questo elemento.
 edit.slot_add_button = Aggiungi…

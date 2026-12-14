@@ -1075,7 +1075,6 @@ edit.field_add_hidden_button = Přidat skryté pole…
 edit.field_name_label = Název pole
 edit.field_value_label = Hodnota
 edit.field_hidden_value_label = Skrytá hodnota
-edit.field_remove_button = Odebrat pole
 edit.field_preserved_notice = Deskwarden tento druh pole upravit neumí a nechává ho přesně tak, jak je. Změňte ho ve webovém trezoru nebo aplikaci Bitwarden.
 edit.fields_create_notice = Vlastní pole lze přidat po uložení této položky.
 edit.slot_add_button = Přidat…

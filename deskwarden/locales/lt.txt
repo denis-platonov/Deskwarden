@@ -1079,7 +1079,6 @@ edit.field_add_hidden_button = Pridėti paslėptą lauką…
 edit.field_name_label = Lauko pavadinimas
 edit.field_value_label = Reikšmė
 edit.field_hidden_value_label = Paslėpta reikšmė
-edit.field_remove_button = Pašalinti lauką
 edit.field_preserved_notice = Deskwarden negali redaguoti šio tipo lauko ir palieka jį tiksliai toks, koks yra. Pakeiskite jį Bitwarden žiniatinklio saugykloje arba programoje.
 edit.fields_create_notice = Pasirinktinius laukus galima pridėti, kai šis elementas bus išsaugotas.
 edit.slot_add_button = Pridėti…

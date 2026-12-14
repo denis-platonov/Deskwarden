@@ -1045,7 +1045,6 @@ edit.field_add_hidden_button = Lisa peidetud väli…
 edit.field_name_label = Välja nimi
 edit.field_value_label = Väärtus
 edit.field_hidden_value_label = Peidetud väärtus
-edit.field_remove_button = Eemalda väli
 edit.field_preserved_notice = Deskwarden ei oska seda tüüpi välja muuta ja jätab selle täpselt nii, nagu see on. Muuda seda Bitwardeni veebihoidlas või rakenduses.
 edit.fields_create_notice = Kohandatud välju saab lisada pärast selle kirje salvestamist.
 edit.slot_add_button = Lisa…

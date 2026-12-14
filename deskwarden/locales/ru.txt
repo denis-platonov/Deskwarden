@@ -1109,7 +1109,6 @@ edit.field_add_hidden_button = Добавить скрытое поле…
 edit.field_name_label = Название поля
 edit.field_value_label = Значение
 edit.field_hidden_value_label = Скрытое значение
-edit.field_remove_button = Удалить поле
 edit.field_preserved_notice = Deskwarden не умеет изменять поля этого типа и оставляет их без изменений. Измените его в веб-хранилище или приложении Bitwarden.
 edit.fields_create_notice = Пользовательские поля можно добавить после сохранения этой записи.
 edit.slot_add_button = Добавить…

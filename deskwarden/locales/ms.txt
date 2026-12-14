@@ -1006,7 +1006,6 @@ edit.field_add_hidden_button = Tambah medan tersembunyi…
 edit.field_name_label = Nama medan
 edit.field_value_label = Nilai
 edit.field_hidden_value_label = Nilai tersembunyi
-edit.field_remove_button = Alih keluar medan
 edit.field_preserved_notice = Deskwarden tidak dapat menyunting jenis medan ini dan membiarkannya tepat seperti sedia ada. Ubah dalam peti besi web atau apl Bitwarden.
 edit.fields_create_notice = Medan tersuai boleh ditambah selepas item ini disimpan.
 edit.slot_add_button = Tambah…

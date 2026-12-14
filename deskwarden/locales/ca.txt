@@ -1074,7 +1074,6 @@ edit.field_add_hidden_button = Afegeix un camp ocult…
 edit.field_name_label = Nom del camp
 edit.field_value_label = Valor
 edit.field_hidden_value_label = Valor ocult
-edit.field_remove_button = Elimina el camp
 edit.field_preserved_notice = Deskwarden no pot editar aquest tipus de camp i el deixa tal com és. Canvia'l a la caixa forta web o a l'aplicació de Bitwarden.
 edit.fields_create_notice = Els camps personalitzats es poden afegir un cop desat aquest element.
 edit.slot_add_button = Afegeix…

@@ -1097,7 +1097,6 @@ edit.field_add_hidden_button = Add a hidden field…
 edit.field_name_label = Field name
 edit.field_value_label = Value
 edit.field_hidden_value_label = Hidden value
-edit.field_remove_button = Remove field
 edit.field_preserved_notice = Deskwarden cannot edit this kind of field and leaves it exactly as it is. Change it in the Bitwarden web vault or app.
 edit.fields_create_notice = Custom fields can be added once this item has been saved.
 edit.slot_add_button = Add…

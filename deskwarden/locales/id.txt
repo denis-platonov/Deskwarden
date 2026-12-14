@@ -1006,7 +1006,6 @@ edit.field_add_hidden_button = Tambah kolom tersembunyi…
 edit.field_name_label = Nama kolom
 edit.field_value_label = Nilai
 edit.field_hidden_value_label = Nilai tersembunyi
-edit.field_remove_button = Hapus kolom
 edit.field_preserved_notice = Deskwarden tidak dapat mengedit jenis kolom ini dan membiarkannya apa adanya. Ubah di brankas web atau aplikasi Bitwarden.
 edit.fields_create_notice = Kolom kustom dapat ditambahkan setelah item ini disimpan.
 edit.slot_add_button = Tambah…

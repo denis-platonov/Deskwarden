@@ -1109,7 +1109,6 @@ edit.field_add_hidden_button = Dodaj ukryte pole…
 edit.field_name_label = Nazwa pola
 edit.field_value_label = Wartość
 edit.field_hidden_value_label = Ukryta wartość
-edit.field_remove_button = Usuń pole
 edit.field_preserved_notice = Deskwarden nie potrafi edytować tego rodzaju pola i zostawia je dokładnie takie, jakie jest. Zmień je w sejfie internetowym lub aplikacji Bitwarden.
 edit.fields_create_notice = Pola niestandardowe można dodać po zapisaniu tego elementu.
 edit.slot_add_button = Dodaj…

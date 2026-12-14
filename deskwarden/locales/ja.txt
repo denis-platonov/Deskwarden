@@ -1011,7 +1011,6 @@ edit.field_add_hidden_button = 非表示フィールドを追加…
 edit.field_name_label = フィールド名
 edit.field_value_label = 値
 edit.field_hidden_value_label = 非表示の値
-edit.field_remove_button = フィールドを削除
 edit.field_preserved_notice = Deskwarden はこの種類のフィールドを編集できず、そのまま残します。Bitwarden のウェブ保管庫またはアプリで変更してください。
 edit.fields_create_notice = カスタムフィールドは、このアイテムを保存した後に追加できます。
 edit.slot_add_button = 追加…

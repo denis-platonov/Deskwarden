@@ -12,9 +12,20 @@ pub struct Painted {
     /// The clip rect each of `texts` was painted under, in the same order:
     /// what of it a person can actually see is `rect.intersect(clip)`.
     pub text_clips: Vec<Rect>,
+    /// Every rect and text, in the order they were painted: what is under
+    /// what. A rect's index here is `Fill(i)`, a text's `Text(i)`, into
+    /// [`Self::rects`] and [`Self::texts`].
+    pub order: Vec<Layer>,
     pub repaint_delay: std::time::Duration,
     /// What the frame asked the window to do (drag, maximise, close...).
     pub commands: Vec<egui::ViewportCommand>,
+}
+
+/// One entry of [`Painted::order`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Fill(usize),
+    Text(usize),
 }
 
 impl Painted {
@@ -25,7 +36,10 @@ impl Painted {
 
 fn collect(shape: &Shape, clip: Rect, out: &mut Painted) {
     match shape {
-        Shape::Rect(r) => out.rects.push(r.clone()),
+        Shape::Rect(r) => {
+            out.order.push(Layer::Fill(out.rects.len()));
+            out.rects.push(r.clone());
+        }
         Shape::Circle(c) => out.circles.push(*c),
         Shape::Text(t) => {
             let color = t.override_text_color.unwrap_or_else(|| {
@@ -34,6 +48,7 @@ fn collect(shape: &Shape, clip: Rect, out: &mut Painted) {
             // What was DRAWN, glyph by glyph: an elided run's `text()` is
             // still the whole string, but its glyphs end in the ellipsis.
             let drawn: String = t.galley.rows.iter().flat_map(|row| row.glyphs.iter().map(|g| g.chr)).collect();
+            out.order.push(Layer::Text(out.texts.len()));
             out.texts.push((drawn, color, t.visual_bounding_rect()));
             out.text_clips.push(clip);
         }

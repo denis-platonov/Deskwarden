@@ -305,6 +305,38 @@ pub fn section_row_bleed<R>(ui: &mut Ui, band_pad_y: i8, add: impl FnOnce(&mut U
         .inner
 }
 
+/// [`section_row`] whose label column holds a control instead of a caption:
+/// for a row whose key the user types, as a custom field's name is. The key
+/// sits where every other row's caption sits, and the value beside it where
+/// every other row's control does (both stacked when the card is narrow).
+pub fn section_row_keyed<R>(ui: &mut Ui, key: impl FnOnce(&mut Ui), add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = section_body_state(ui);
+    if let Some(state) = ui.data(|data| data.get_temp::<SectionBody>(id)) {
+        if !state.first {
+            section_row_rule(ui, state);
+        }
+        ui.data_mut(|data| data.insert_temp(id, SectionBody { first: false, ..state }));
+    }
+    if !section_rows_fit(ui) {
+        key(ui);
+        ui.add_space(EYEBROW_GAP);
+        return add(ui);
+    }
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(SECTION_LABEL_WIDTH, SECTION_FIELD_HEIGHT),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(SECTION_LABEL_WIDTH);
+                key(ui);
+            },
+        );
+        ui.add_space(SECTION_ROW_GAP - ui.spacing().item_spacing.x);
+        ui.vertical(|ui| add(ui)).inner
+    })
+    .inner
+}
+
 fn section_row_impl<R>(
     ui: &mut Ui,
     label: &str,

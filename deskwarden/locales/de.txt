@@ -1066,7 +1066,6 @@ edit.field_add_hidden_button = Verstecktes Feld hinzufügen…
 edit.field_name_label = Feldname
 edit.field_value_label = Wert
 edit.field_hidden_value_label = Versteckter Wert
-edit.field_remove_button = Feld entfernen
 edit.field_preserved_notice = Deskwarden kann diese Art von Feld nicht bearbeiten und lässt es unverändert. Ändere es im Bitwarden-Web-Tresor oder in der App.
 edit.fields_create_notice = Benutzerdefinierte Felder können hinzugefügt werden, sobald dieser Eintrag gespeichert wurde.
 edit.slot_add_button = Hinzufügen…

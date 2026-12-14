@@ -154,6 +154,22 @@ pub fn popover<R>(
         .show(|ui| rows(ui, look, add))
 }
 
+/// [`popover`] whose open state is the caller's `open` rather than egui's:
+/// for a list whose owner must know it is open (to fill it lazily) and that
+/// holds a text box, so it closes on a click outside it and stays open while
+/// the user types. The caller toggles `open` on the anchor's click.
+pub fn popover_held<R>(anchor: &Response, open: &mut bool, look: Look, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+    let palette = tokens::palette(&anchor.ctx);
+    egui::Popup::from_response(anchor)
+        .open_bool(open)
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .style(look.style(palette))
+        .gap(ANCHOR_GAP)
+        .show(|ui| rows(ui, look, add))
+}
+
 /// [`popover`] closing on any click inside it, at the ordinary [`MENU`] look:
 /// what a "more" menu is.
 pub fn menu<R>(anchor: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {

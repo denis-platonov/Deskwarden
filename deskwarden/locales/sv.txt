@@ -1045,7 +1045,6 @@ edit.field_add_hidden_button = Lägg till ett dolt fält…
 edit.field_name_label = Fältnamn
 edit.field_value_label = Värde
 edit.field_hidden_value_label = Dolt värde
-edit.field_remove_button = Ta bort fält
 edit.field_preserved_notice = Deskwarden kan inte redigera den här typen av fält och lämnar det exakt som det är. Ändra det i Bitwardens webbvalv eller app.
 edit.fields_create_notice = Egna fält kan läggas till när objektet har sparats.
 edit.slot_add_button = Lägg till…

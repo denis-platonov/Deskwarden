@@ -1041,7 +1041,6 @@ edit.field_add_hidden_button = Προσθήκη κρυφού πεδίου…
 edit.field_name_label = Όνομα πεδίου
 edit.field_value_label = Τιμή
 edit.field_hidden_value_label = Κρυφή τιμή
-edit.field_remove_button = Αφαίρεση πεδίου
 edit.field_preserved_notice = Το Deskwarden δεν μπορεί να επεξεργαστεί αυτό το είδος πεδίου και το αφήνει ακριβώς όπως είναι. Αλλάξτε το στο διαδικτυακό θησαυροφυλάκιο ή στην εφαρμογή του Bitwarden.
 edit.fields_create_notice = Τα προσαρμοσμένα πεδία μπορούν να προστεθούν αφού αποθηκευτεί αυτό το στοιχείο.
 edit.slot_add_button = Προσθήκη…

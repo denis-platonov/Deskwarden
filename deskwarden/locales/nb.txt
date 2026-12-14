@@ -1071,7 +1071,6 @@ edit.field_add_hidden_button = Legg til et skjult felt…
 edit.field_name_label = Feltnavn
 edit.field_value_label = Verdi
 edit.field_hidden_value_label = Skjult verdi
-edit.field_remove_button = Fjern felt
 edit.field_preserved_notice = Deskwarden kan ikke redigere denne typen felt og lar det stå akkurat slik det er. Endre det i Bitwardens nettvelv eller app.
 edit.fields_create_notice = Egendefinerte felt kan legges til når dette elementet er lagret.
 edit.slot_add_button = Legg til…

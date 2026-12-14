@@ -1006,7 +1006,6 @@ edit.field_add_hidden_button = Thêm trường ẩn…
 edit.field_name_label = Tên trường
 edit.field_value_label = Giá trị
 edit.field_hidden_value_label = Giá trị ẩn
-edit.field_remove_button = Xóa trường
 edit.field_preserved_notice = Deskwarden không sửa được loại trường này và giữ nguyên nó. Hãy đổi trong kho web hoặc ứng dụng Bitwarden.
 edit.fields_create_notice = Có thể thêm trường tùy chỉnh sau khi mục này được lưu.
 edit.slot_add_button = Thêm…

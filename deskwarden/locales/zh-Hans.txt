@@ -1011,7 +1011,6 @@ edit.field_add_hidden_button = 添加隐藏字段…
 edit.field_name_label = 字段名称
 edit.field_value_label = 值
 edit.field_hidden_value_label = 隐藏的值
-edit.field_remove_button = 移除字段
 edit.field_preserved_notice = Deskwarden 无法编辑此类字段，会原样保留。请在 Bitwarden 网页密码库或应用中更改。
 edit.fields_create_notice = 保存此项目后即可添加自定义字段。
 edit.slot_add_button = 添加…

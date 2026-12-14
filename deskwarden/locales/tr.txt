@@ -1041,7 +1041,6 @@ edit.field_add_hidden_button = Gizli alan ekle…
 edit.field_name_label = Alan adı
 edit.field_value_label = Değer
 edit.field_hidden_value_label = Gizli değer
-edit.field_remove_button = Alanı kaldır
 edit.field_preserved_notice = Deskwarden bu tür bir alanı düzenleyemez ve olduğu gibi bırakır. Bitwarden web kasasında veya uygulamasında değiştirin.
 edit.fields_create_notice = Özel alanlar, bu öğe kaydedildikten sonra eklenebilir.
 edit.slot_add_button = Ekle…

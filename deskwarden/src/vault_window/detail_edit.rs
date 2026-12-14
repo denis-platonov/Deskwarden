@@ -5023,9 +5023,6 @@ pub fn field_value_label() -> &'static str {
 pub fn field_hidden_value_label() -> &'static str {
     crate::i18n::t("edit.field_hidden_value_label")
 }
-pub fn field_remove_button() -> &'static str {
-    crate::i18n::t("edit.field_remove_button")
-}
 
 /// What a [`FieldRole::Preserved`] row says instead of offering boxes.
 ///
@@ -5828,6 +5825,37 @@ fn live_code_line(ui: &mut egui::Ui, code: &str, seconds_left: u8, period: u16) 
     ui.add_space(8.0);
 }
 
+/// A custom field's name, in the label column where every other row's caption
+/// sits and drawn like one -- the caption's size and ink -- but editable: a
+/// click puts the caret in it. Pointed at or typed in, it wears the field
+/// wash, painted under the text, so it says it can be changed.
+fn field_name_caption(ui: &mut egui::Ui, name: &mut String) {
+    let p = crate::kit::tokens::palette(ui.ctx());
+    let width = ui.available_width();
+    let (cell, _) = ui.allocate_exact_size(egui::vec2(width, theme::SECTION_FIELD_HEIGHT), egui::Sense::hover());
+    // The text starts where a caption's does, inside the label column; only
+    // the wash reaches 8 left of it, painted, so the row's layout is not
+    // widened by it.
+    let field = egui::Rect::from_min_max(egui::pos2(cell.left(), cell.center().y - 15.0), egui::pos2(cell.right(), cell.center().y + 15.0));
+    let wash = ui.painter().add(egui::Shape::Noop);
+    let id = ui.id().with("name");
+    let response = ui.put(
+        field,
+        egui::TextEdit::singleline(name)
+            .id(id)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 8, top: 0, bottom: 0 }))
+            .font(egui::FontId::proportional(12.0))
+            .text_color(p.text_faint)
+            .hint_text(field_name_label())
+            .vertical_align(egui::Align::Center)
+            .desired_width(field.width()),
+    );
+    if response.has_focus() || response.hovered() {
+        let under = egui::Rect::from_min_max(field.min - egui::vec2(8.0, 0.0), field.max);
+        ui.painter().set(wash, egui::epaint::RectShape::filled(under, egui::CornerRadius::same(8), p.field_bg));
+    }
+}
+
 /// The custom fields, as rows of name, value and Remove.
 ///
 /// # What 8a draws here that this does not
@@ -5902,18 +5930,21 @@ fn custom_fields_block(
                 // Named by whatever the field calls itself, so the row is
                 // identifiable; a nameless one says so rather than drawing a
                 // blank label.
-                crate::kit::card::field_label(
-                    ui,
-                    if field.name.is_empty() { crate::i18n::t("detail.unnamed_field") } else { &field.name },
-                );
-                ui.label(
-                    RichText::new(field_preserved_notice()).size(11.0).color(p.text_faint),
-                );
-                ui.add_space(10.0);
+                let name = if field.name.is_empty() { crate::i18n::t("detail.unnamed_field") } else { field.name.as_str() };
+                form::section_row(ui, name, |ui| {
+                    ui.label(RichText::new(field_preserved_notice()).size(11.0).color(p.text_faint));
+                });
             }
             FieldRole::Text | FieldRole::Hidden => {
                 let hidden = field.role == FieldRole::Hidden;
-                crate::kit::card::field_label(ui, field_name_label());
+                // Before the boxes borrow the row: a card has its own PIN box,
+                // and a custom field the user names `PIN` would be read back
+                // as that box and overwritten by it. Said under the value, and
+                // Save is held until it changes -- see
+                // `EditDraft::pin_name_fault`.
+                let pin_fault = card && field.claims_card_pin();
+                let row_id = field.row_id();
+                let FieldDraft { name, value, reveal, .. } = field;
                 // A scope of its own, because every row draws the same
                 // widgets: two boxes and a button. Without one egui gives all
                 // of them one id and the focus jumps between rows as the user
@@ -5923,55 +5954,50 @@ fn custom_fields_block(
                 // repair.** `push_id` asks for an id egui derives with
                 // `IdSource::Child`, which mixes in the PARENT's
                 // `next_auto_id_salt` -- a running count of the widgets the
-                // parent has made so far. The heading, the notice and every
-                // earlier row's `field_label` are made on that parent, so a
-                // removal shifts that counter and every row below the removed
-                // one gets a different id anyway, however stable its salt is.
-                // Salting with `row_id` alone was measured doing exactly that:
-                // the caret left the last row's box when the first row was
-                // taken away. `UiBuilder::id` is `IdSource::Explicit`, which
-                // egui uses verbatim.
+                // parent has made so far. The notice and every earlier row
+                // are made on that parent, so a removal shifts that counter
+                // and every row below the removed one gets a different id
+                // anyway, however stable its salt is. `UiBuilder::id` is
+                // `IdSource::Explicit`, which egui uses verbatim.
                 //
                 // See [`FieldDraft::row_id`] and
                 // `removing_a_field_row_leaves_the_rows_below_it_holding_their_own_state`.
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .id(egui::Id::new(("custom-field", field.row_id()))),
+                // The rest of the form's rows: the key in the label column --
+                // the field's name, drawn as a caption the user can click into
+                // and retype -- and the value with its Remove beside it. Each
+                // half is a scope with an explicit id, so the row keeps its
+                // widgets when a row above it goes (see the note above); the
+                // row itself is laid on the card's own `Ui`, which is what
+                // rules it off from the row above.
+                form::section_row_keyed(
+                    ui,
                     |ui| {
-                        crate::kit::input::field_fill(ui, &mut field.name);
-                        // A card has its own PIN box; a custom field the
-                        // user names `PIN` would be read back as that box
-                        // and overwritten by it. Said here, under the name
-                        // that causes it, and Save is held until it changes
-                        // -- see `EditDraft::pin_name_fault`.
-                        if card && field.claims_card_pin() {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(pin_name_refusal()).size(12.0).color(p.error),
-                            );
-                        }
-                        ui.add_space(4.0);
-                        crate::kit::card::field_label(
-                            ui,
-                            if hidden { field_hidden_value_label() } else { field_value_label() },
-                        );
-                        // A hidden field is a secret and gets the password box
-                        // -- masked, with the same reveal toggle.
-                        // Round-tripping it through a plain box would put it on
-                        // screen for anyone standing behind the user, which is
-                        // most of what "hidden" buys them.
-                        if hidden {
-                            crate::kit::input::field_secret_fill(ui, &mut field.value, &mut field.reveal);
-                        } else {
-                            crate::kit::input::field_fill(ui, &mut field.value);
-                        }
-                        ui.add_space(4.0);
-                        if crate::kit::controls::row_button(ui, field_remove_button()).clicked() {
-                            remove = Some(i);
-                        }
+                        ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("custom-field", row_id, "name"))), |ui| {
+                            field_name_caption(ui, name);
+                        });
+                    },
+                    |ui| {
+                        ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("custom-field", row_id, "value"))), |ui| {
+                            if field_with_remove(ui, |ui, room| {
+                                let id = ui.id().with("value");
+                                // A hidden field is a secret and gets the
+                                // password box -- masked, with the same
+                                // reveal toggle.
+                                if hidden {
+                                    crate::kit::input::secret(ui, id, value, reveal, field_hidden_value_label(), room, crate::kit::input::SIGN_IN);
+                                } else {
+                                    crate::kit::input::text(ui, id, value, field_value_label(), false, room);
+                                }
+                            }) {
+                                remove = Some(i);
+                            }
+                            if pin_fault {
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(pin_name_refusal()).size(12.0).color(p.error));
+                            }
+                        });
                     },
                 );
-                ui.add_space(10.0);
             }
         }
     }
@@ -5985,16 +6011,17 @@ fn custom_fields_block(
     // inflates every `available_width()` measured after it. That is
     // `aae9429`'s defect, and the generator row above carries the same fix
     // for the same reason.
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(BUTTON_GAP, BUTTON_GAP);
-        if crate::kit::controls::row_button(ui, field_add_text_button()).clicked() {
-            fields.push(FieldDraft::new_of(FieldRole::Text));
-        }
-        if crate::kit::controls::row_button(ui, field_add_hidden_button()).clicked() {
-            fields.push(FieldDraft::new_of(FieldRole::Hidden));
-        }
+    form::section_row(ui, "", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(BUTTON_GAP, BUTTON_GAP);
+            if crate::kit::controls::row_button(ui, field_add_text_button()).clicked() {
+                fields.push(FieldDraft::new_of(FieldRole::Text));
+            }
+            if crate::kit::controls::row_button(ui, field_add_hidden_button()).clicked() {
+                fields.push(FieldDraft::new_of(FieldRole::Hidden));
+            }
+        });
     });
-    ui.add_space(10.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -8338,8 +8365,8 @@ fn bank_choice_text(card: &CardDraft, index: usize) -> String {
 /// window fills in; an empty list is drawn as a sentence naming its cause
 /// rather than as a picker with nothing in it.
 fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
-    let p = crate::kit::tokens::palette(ui.ctx());
     let mut cleared = false;
+    let mut anchor: Option<egui::Response> = None;
     row_with_buttons(ui, &[bank_clear()], |ui, room| {
         let name = card.bank_label();
         let picker = dropdown_button(
@@ -8356,23 +8383,24 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
         if picker.clicked() {
             card.bank_picking = !card.bank_picking;
         }
+        anchor = Some(picker);
         cleared = crate::kit::controls::row_button_danger(ui, bank_clear()).clicked();
     });
 
+    let Some(anchor) = anchor else { return cleared };
     if !card.bank_picking {
         return cleared;
     }
-    // **Open, it is the app's dropdown menu**: the menu surface under the
-    // box, a search field at its top and one menu row per site, the bank in
-    // force ticked -- the brand chooser's list beside it, with a search
-    // because a vault has more sites than networks. The box above closes it.
-    ui.add_space(crate::kit::menu::ANCHOR_GAP);
-    let look = crate::kit::menu::MENU;
+    // **Open, it is the app's dropdown menu**: a popup under the box at the
+    // box's width, floating over the rows below as every other select's list
+    // does, with a search field at its top and one menu row per site, the
+    // bank in force ticked. The box closes it, and so does a click outside.
+    let look = crate::kit::menu::MENU.at_least(anchor.rect.width());
     let mut chosen: Option<usize> = None;
-    look.frame(&p).shadow(egui::Shadow::NONE).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = crate::kit::menu::ROW_GAP_Y;
-        let width = ui.available_width();
+    let mut open = true;
+    crate::kit::menu::popover_held(&anchor, &mut open, look, |ui| {
+        ui.set_max_width(look.content_width());
+        let width = look.content_width();
         crate::kit::input::text(ui, ui.id().with("edit-card-bank-filter"), &mut card.bank_filter, crate::i18n::t("tray_popup.search"), false, width);
         ui.add_space(4.0);
         let filter = card.bank_filter.to_lowercase();
@@ -8406,6 +8434,10 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
                 }
             });
     });
+    // A click outside closed it.
+    if !open {
+        card.bank_picking = false;
+    }
     // After the loop, so the immutable borrow of `bank_choices` is over
     // before the row is copied into the draft -- the same shape as
     // `app_window_picker`.
@@ -10980,6 +11012,9 @@ fn edit_header(
     let was_focused_id = edit_title_id().with("was-focused");
     let title_had_focus = ctx.memory(|m| m.has_focus(edit_title_id()))
         || ctx.data(|d| d.get_temp::<bool>(was_focused_id).unwrap_or(false));
+    // The hover wash goes UNDER the name: a slot taken before the field draws,
+    // filled after it answers. Painted after it, the wash covered the name.
+    let wash = ui.painter().add(egui::Shape::Noop);
     let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field));
     let title = field_ui.add(
         egui::TextEdit::singleline(&mut draft.name)
@@ -10997,7 +11032,7 @@ fn edit_header(
             p.blue,
         );
     } else if title.hovered() {
-        ui.painter().rect_filled(title.rect, egui::CornerRadius::same(11), p.field_bg);
+        ui.painter().set(wash, egui::epaint::RectShape::filled(title.rect, egui::CornerRadius::same(11), p.field_bg));
     }
     if title_had_focus {
         ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -13157,20 +13192,15 @@ pub fn draw_detail_edit(
                 draft.hide_slot(Slot::Websites);
             }
 
-            // **8a's `Custom fields` card.** The user's own extra data about
-            // the item, which is why it sits below what Deskwarden does with
-            // the item rather than among the kind's own boxes: a PIN the user
-            // added is theirs, and a login's password is the item's.
-            section(
-                match right_ui.as_mut() { Some(right) => right, None => &mut *ui },
-                kind,
-                Section::CustomFields,
-                changed(Section::CustomFields),
-                wanted,
-                |ui| {
-                    custom_fields_block(ui, &mut draft.fields, creating, kind == ItemKind::Card);
-                },
-            );
+            // **8a's `Custom fields` card**, in the main column above Notes,
+            // which closes it: the user's own extra data about the item, which is why
+            // it sits below what Deskwarden does with the item rather than
+            // among the kind's own boxes -- and in the main column, not the
+            // side one, so its rows line up with every other row's label and
+            // value columns.
+            section(ui, kind, Section::CustomFields, changed(Section::CustomFields), wanted, |ui| {
+                custom_fields_block(ui, &mut draft.fields, creating, kind == ItemKind::Card);
+            });
 
             // **8a's `Notes` card**, on every kind that is not already all
             // notes.
@@ -26133,7 +26163,7 @@ mod edit_pane_layout_tests {
 
         let _ = frame(&ctx, pane, &mut draft, false, &[]);
         let painted = frame(&ctx, pane, &mut draft, false, &[]);
-        let removes = painted.rects_of(field_remove_button());
+        let removes = painted.rects_of(slot_remove_button());
         assert_eq!(removes.len(), 3, "three rows must draw three removes, found {removes:?}");
         // The MIDDLE one, which is the only index a hardcoded first-or-last
         // remove cannot get right by accident.
@@ -26197,7 +26227,7 @@ mod edit_pane_layout_tests {
         let _ = frame(&ctx, pane, &mut draft, false, &[]);
         let painted = frame(&ctx, pane, &mut draft, false, &[]);
         assert_eq!(
-            painted.rects_of(field_name_label()).len(),
+            painted.rects_of(slot_remove_button()).len(),
             3,
             "three rows did not draw three name boxes: {:?}",
             painted.strings()
@@ -26247,10 +26277,10 @@ mod edit_pane_layout_tests {
 
         // The control: the removal really happened and the pane really redrew.
         assert_eq!(
-            after.rects_of(field_name_label()).len(),
+            after.rects_of(slot_remove_button()).len(),
             2,
             "the frame after the removal drew {} name boxes, not 2: {:?}",
-            after.rects_of(field_name_label()).len(),
+            after.rects_of(slot_remove_button()).len(),
             after.strings()
         );
         assert!(
@@ -26282,7 +26312,7 @@ mod edit_pane_layout_tests {
             &[egui::Event::Text("x".to_string())],
         );
         assert_eq!(
-            typed.rects_of(field_name_label()).len(),
+            typed.rects_of(slot_remove_button()).len(),
             2,
             "the form stopped drawing two rows while a character was typed: {:?}",
             typed.strings()
@@ -26304,7 +26334,7 @@ mod edit_pane_layout_tests {
         // measured, not supposed.
         let settled = frame(&ctx, pane, &mut draft, false, &[]);
         assert_eq!(
-            settled.rects_of(field_name_label()).len(),
+            settled.rects_of(slot_remove_button()).len(),
             2,
             "the form stopped drawing two rows on the frame after the keystroke: {:?}",
             settled.strings()
@@ -26494,12 +26524,12 @@ mod edit_pane_layout_tests {
         // The premise: all six rows really were drawn. A row that was never
         // drawn -- or one culled off the pane -- paints nothing, and the loop
         // below would then be silent about it.
-        assert_eq!(
-            painted.rects_of(field_name_label()).len(),
-            6,
-            "six rows did not draw six name labels: {:?}",
-            painted.strings()
-        );
+        // Each row's name is in its key box, in the label column.
+        let names: Vec<String> =
+            (0..4).map(|i| format!("text {i}")).chain((0..2).map(|i| format!("hidden {i}"))).collect();
+        for name in &names {
+            assert_eq!(painted.rects_of(name).len(), 1, "the {name:?} row's name box: {:?}", painted.strings());
+        }
         assert_eq!(
             painted.rects_of(field_value_label()).len(),
             4,
@@ -26511,17 +26541,22 @@ mod edit_pane_layout_tests {
             "a hidden row must say it is hidden -- a masked box alone looks like a text box"
         );
         assert_eq!(
-            painted.rects_of(field_remove_button()).len(),
+            painted.rects_of(slot_remove_button()).len(),
             6,
             "every row must offer its own remove"
         );
 
         let mut checked = 0;
+        for name in &names {
+            for rect in painted.rects_of(name) {
+                checked += 1;
+                assert!(within_pane(rect, pane), "{name:?} is painted at x = {}..{} on a {}pt-wide pane", rect.left(), rect.right(), pane.x);
+            }
+        }
         for label in [
-            field_name_label(),
             field_value_label(),
             field_hidden_value_label(),
-            field_remove_button(),
+            slot_remove_button(),
         ] {
             for rect in painted.rects_of(label) {
                 checked += 1;
@@ -31862,8 +31897,10 @@ mod v2_editor_tests {
         assert_eq!(crate::kit::toast::current(&ctx).as_deref(), Some(avatar_app_first_toast()));
     }
 
-    /// Spec B 1.4 F-I: Custom fields, About (with the password history's
-    /// count) and Move to trash are the right column.
+    /// Spec B 1.4 F-I: About (with the password history's count) and Move to
+    /// trash are the right column. Custom fields is NOT: it is in the main
+    /// column, just above Notes, so its rows share every other row's label
+    /// and value columns.
     #[test]
     fn the_right_column_holds_fields_history_about_and_trash() {
         let item = a_saved_login();
@@ -31873,10 +31910,16 @@ mod v2_editor_tests {
         let _ = draw_saved(&ctx, 0.0, wide, &mut draft, &item, false, vec![]);
         let (_, p) = draw_saved(&ctx, 0.1, wide, &mut draft, &item, false, vec![]);
         let left = exact(&p, Section::Notes.title(ItemKind::Login)).expect("Notes").right();
-        for title in [Section::CustomFields.title(ItemKind::Login), "About", move_to_trash()] {
+        for title in ["About", move_to_trash()] {
             let at = exact(&p, title).unwrap_or_else(|| panic!("no {title}"));
             assert!(at.left() > left, "{title} is not in the right column");
         }
+        let notes = exact(&p, Section::Notes.title(ItemKind::Login)).expect("Notes");
+        let fields = exact(&p, Section::CustomFields.title(ItemKind::Login)).expect("Custom fields");
+        assert!(
+            (fields.left() - notes.left()).abs() < 3.0 && fields.bottom() < notes.top(),
+            "Custom fields is not above Notes in the main column ({fields:?} vs {notes:?})"
+        );
         assert!(exact(&p, "Last changed").is_some());
         assert!(exact(&p, "1 previous password").is_some(), "the history's count");
     }
@@ -32012,7 +32055,10 @@ mod v2_editor_tests {
             (fields, notes)
         };
         let (fields, notes) = at(egui::vec2(1200.0, 1600.0));
-        assert!(fields.left() > notes.right(), "wide: Custom fields sit in the right column ({fields:?} vs {notes:?})");
+        assert!(
+            (fields.left() - notes.left()).abs() < 3.0 && fields.bottom() < notes.top(),
+            "wide: Custom fields sit above Notes in the main column ({fields:?} vs {notes:?})"
+        );
         let (fields, notes) = at(egui::vec2(800.0, 2600.0));
         // Within a glyph's side bearing: both titles start at the card's inset.
         assert!((fields.left() - notes.left()).abs() < 3.0, "narrow: one column ({fields:?} vs {notes:?})");
@@ -32118,6 +32164,29 @@ mod v2_editor_tests {
         let _ = draw(&ctx, 0.1, &mut draft, false, vec![]);
         let _ = draw(&ctx, 0.2, &mut draft, false, vec![egui::Event::Text(" Two".into())]);
         assert_eq!(draft.name, "Ledgerline Two");
+    }
+
+    /// Pointed at, the title wears its grey wash UNDER the name: painted over
+    /// it, the wash hid the name the user was about to edit.
+    #[test]
+    fn the_hovered_titles_wash_is_under_its_name() {
+        let ctx = testing::ctx();
+        let mut draft = EditDraft::from_item(&a_login());
+        let (_, p) = draw(&ctx, 0.0, &mut draft, false, vec![]);
+        let name = exact(&p, "Ledgerline").expect("the title");
+        let (_, p) = draw(&ctx, 0.1, &mut draft, false, testing::hover_at(name.center()));
+        let text = p.texts.iter().position(|(t, _, _)| t == "Ledgerline").expect("the title, hovered");
+        let palette = crate::kit::tokens::palette(&ctx);
+        let wash = p
+            .rects
+            .iter()
+            .position(|r| r.fill == palette.field_bg && r.rect.contains(name.center()))
+            .expect("no wash under the pointer -- the hover test is not testing anything");
+        let at = |layer| p.order.iter().position(|l| *l == layer).expect("painted");
+        assert!(
+            at(testing::Layer::Fill(wash)) < at(testing::Layer::Text(text)),
+            "the title's hover wash is painted over its name"
+        );
     }
 
     #[test]
