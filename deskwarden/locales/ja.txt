@@ -1027,7 +1027,6 @@ edit.app_pick_link = ウィンドウを選択
 edit.app_pick_hint = または下でプログラムファイルを指定
 edit.app_remove_button = アプリの関連付けを削除
 edit.app_browse_button = 参照…
-edit.app_add_or = または
 edit.app_add_path_link = パスを入力
 edit.app_add_button = + アプリを追加…
 edit.app_none_notice = まだ何も関連付けられていません。このアイテムにプログラムを指定すると、Deskwarden がそのプログラムを開いて入力できます。

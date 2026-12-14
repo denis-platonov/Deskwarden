@@ -1027,7 +1027,6 @@ edit.app_pick_link = 选择窗口
 edit.app_pick_hint = 或在下方指定程序文件
 edit.app_remove_button = 移除应用关联
 edit.app_browse_button = 浏览…
-edit.app_add_or = 或
 edit.app_add_path_link = 输入路径
 edit.app_add_button = + 添加应用…
 edit.app_none_notice = 尚未绑定任何内容。将此项目指向一个程序，Deskwarden 就可以打开它并向其输入。

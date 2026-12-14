@@ -5475,9 +5475,6 @@ const TARGET_FIELD_FLOOR: f32 = 120.0;
 /// arithmetic rather than by an unwrapped row.
 const TARGET_ROW_SLACK: f32 = 2.0;
 
-/// 8a's `+ Add website` / `+ Pick a running window`: `font-size: 12px`.
-const TARGET_LINK_PX: f32 = 12.0;
-
 /// The space between a `+ ` link and whatever stands beside it on its line --
 /// 8a's own `gap: 14px` on that row.
 ///
@@ -5489,28 +5486,6 @@ const TARGET_LINK_PX: f32 = 12.0;
 /// not, so `+ Pick a running windoworenter a path` ran together with no space
 /// at all. The owner: "too close".
 const TARGET_LINK_GAP: f32 = 14.0;
-
-/// The grey run beside a `+ ` link, laid so it cannot be wrapped INSIDE a
-/// wrapping row.
-///
-/// **`TextWrapMode::Extend`, and it is the same trap `theme::action_link`
-/// records.** `horizontal_wrapped` puts the `Ui` into `Wrap`, and a `Label`
-/// that lays its own text there takes the whole remaining line as its layout
-/// width -- so `or set the program file below` came out as a two-line galley
-/// placed at the row's left edge, ON TOP of the link it was supposed to follow
-/// (measured at the app's minimum pane: the link at x 12..144 and the note at
-/// 12..265, sharing every point of the link's ink).
-///
-/// Laid unwrapped, the run has a real width, and the ROW's wrap can then do
-/// its job honestly: it fits beside the link or it goes to the next line
-/// whole, which is what the design draws either way.
-fn link_row_note(ui: &mut egui::Ui, text: &str) {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    ui.add(
-        egui::Label::new(RichText::new(text).size(TARGET_NOTE_PX).color(p.text_faint))
-            .wrap_mode(egui::TextWrapMode::Extend),
-    );
-}
 
 /// The 11px grey the card sets its notes and its in-row facts in.
 const TARGET_NOTE_PX: f32 = 11.0;
@@ -5831,9 +5806,9 @@ fn avatar_menu(
 
 /// Spec B 1.4 I's button: 50 high, radius 14, a red outline and red type,
 /// the whole column wide.
-fn move_to_trash_button(ui: &mut egui::Ui) -> bool {
+fn move_to_trash_button(ui: &mut egui::Ui, height: f32) -> bool {
     let p = crate::kit::tokens::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height.max(50.0)), egui::Sense::click());
     let _ = ui.interact(rect, move_to_trash_id(), egui::Sense::hover());
     let fill = if response.hovered() { p.danger_wash } else { p.card };
     ui.painter().rect(
@@ -5904,9 +5879,9 @@ fn field_name_caption(ui: &mut egui::Ui, name: &mut String) {
         egui::TextEdit::singleline(name)
             .id(id)
             .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 8, top: 0, bottom: 0 }))
-            .font(egui::FontId::proportional(12.0))
+            .font(egui::FontId::proportional(13.0))
             .text_color(p.text_faint)
-            .hint_text(egui::RichText::new(field_name_label()).font(egui::FontId::proportional(12.0)))
+            .hint_text(egui::RichText::new(field_name_label()).font(egui::FontId::proportional(13.0)))
             .vertical_align(egui::Align::Center)
             .desired_width(field.width()),
     );
@@ -5962,7 +5937,7 @@ fn custom_fields_block(
     // one. [`FIELDS_BLOCK_HEADING`] is still the string the card is titled
     // with, so nothing that looked for those words has lost them.
     if creating {
-        ui.label(RichText::new(fields_create_notice()).size(11.0).color(p.text_faint));
+        ui.label(RichText::new(fields_create_notice()).size(13.0).color(p.text_muted));
         return;
     }
 
@@ -5970,7 +5945,7 @@ fn custom_fields_block(
     // here -- see those variants -- so "has no fields" is about the rows the
     // user can see, not about the vector's length.
     if !fields.iter().any(|f| !matches!(f.role, FieldRole::Internal | FieldRole::CardPin)) {
-        ui.label(RichText::new(fields_none_notice()).size(11.0).color(p.text_faint));
+        ui.label(RichText::new(fields_none_notice()).size(13.0).color(p.text_muted));
         ui.add_space(6.0);
     }
 
@@ -5994,7 +5969,7 @@ fn custom_fields_block(
                 // blank label.
                 let name = if field.name.is_empty() { crate::i18n::t("detail.unnamed_field") } else { field.name.as_str() };
                 form::section_row(ui, name, |ui| {
-                    ui.label(RichText::new(field_preserved_notice()).size(11.0).color(p.text_faint));
+                    ui.label(RichText::new(field_preserved_notice()).size(13.0).color(p.text_muted));
                 });
             }
             FieldRole::Text | FieldRole::Hidden | FieldRole::Boolean | FieldRole::Linked => {
@@ -6271,10 +6246,6 @@ const APP_EXE_CHIP_GAP: f32 = 8.0;
 /// an overlap rather than as a silently wrong constant.
 const APP_FIELD_INSET: f32 = crate::kit::input::FIELD_INSET;
 
-/// The grey word between the unbound row's two links.
-fn app_add_or() -> &'static str {
-    crate::i18n::t("edit.app_add_or")
-}
 
 /// The unbound row's SECOND door: the one that opens the `Program file` box
 /// instead of 8b's card.
@@ -9937,12 +9908,14 @@ fn app_add_block(ui: &mut egui::Ui) -> Option<AppAddChoice> {
         // between them will not fit the control column at the app's minimum
         // pane, and a run that cannot fall to a second line pushes the card
         // out instead (`aae9429`).
+        // Two of the form's white row buttons, the same as the website
+        // row's Add, rather than two small links and an `or`.
+        ui.spacing_mut().item_spacing.x = 8.0;
         ui.horizontal_wrapped(|ui| {
-            if crate::kit::controls::link(ui, app_pick_link(), TARGET_LINK_PX).clicked() {
+            if crate::kit::controls::row_button(ui, app_pick_link()).clicked() {
                 chose = Some(AppAddChoice::Pick);
             }
-            link_row_note(ui, app_add_or());
-            if crate::kit::controls::link(ui, app_add_path_link(), TARGET_LINK_PX).clicked() {
+            if crate::kit::controls::row_button(ui, app_add_path_link()).clicked() {
                 chose = Some(AppAddChoice::Path);
             }
         });
@@ -10590,8 +10563,11 @@ fn app_block(
         // fall onto two lines on a 298-point pane rather than push the card
         // out (`aae9429`).
         ui.horizontal_wrapped(|ui| {
-            pick = crate::kit::controls::link(ui, app_pick_link(), TARGET_LINK_PX).clicked();
-            link_row_note(ui, app_pick_hint());
+            pick = crate::kit::controls::row_button(ui, app_pick_link()).clicked();
+            ui.add(
+                egui::Label::new(RichText::new(app_pick_hint()).size(13.0).color(crate::kit::tokens::palette(ui.ctx()).text_muted))
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            );
         });
     });
     if pick {
@@ -11253,6 +11229,21 @@ fn section<R>(
     wanted: Option<Section>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    section_padded(ui, kind, section, changed, wanted, None, add)
+}
+
+/// [`section`], with the card's side padding given rather than read off its
+/// own width: the foot's About card is narrower than the cards above it but
+/// keeps their inset, so its title lines up with theirs.
+fn section_padded<R>(
+    ui: &mut egui::Ui,
+    kind: ItemKind,
+    section: Section,
+    changed: bool,
+    wanted: Option<Section>,
+    pad: Option<i8>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let (rect, inner) = form::section_card(ui, |ui| {
         // The card takes the full width it is offered. Without this each card
         // shrinks to its own widest row, so a card holding one short row would
@@ -11265,7 +11256,7 @@ fn section<R>(
         // frame -- 16 in the shipped pane, 12 at the window's floor -- for the
         // reason that function's doc gives. Both bands read the same width so
         // the title and the rows under it start on one vertical line.
-        let pad_x = form::section_card_pad_x(ui.available_width());
+        let pad_x = pad.unwrap_or_else(|| form::section_card_pad_x(ui.available_width()));
         let title =
             form::section_card_header_at(
                 ui,
@@ -11707,13 +11698,13 @@ pub(crate) fn website_remove_id(row: u64) -> egui::Id {
     egui::Id::new(("edit-website-remove", row))
 }
 
-/// Spec B 1.3's right column, and the gap before it.
-const RIGHT_COLUMN: f32 = 320.0;
+/// The foot of the form: About on the left, Move to trash beside it on the
+/// same line, this wide, with this gap between them.
+const FOOT_TRASH_WIDTH: f32 = 240.0;
 const COLUMN_GAP: f32 = 20.0;
-/// Below this the editor is one column: the sign-in steps builder and the
-/// password row need ~560 to keep their controls on one line, and 560 + 20 +
-/// 320 is 900.
-const TWO_COLUMN_FLOOR: f32 = 900.0;
+/// Below this the foot stacks: About needs its label column and a value,
+/// which is about 260 beside the trash button's 240.
+const FOOT_ONE_LINE_FLOOR: f32 = 520.0;
 
 /// What 8a's `Type` row says: the kind's own noun, in the case the row draws
 /// it in.
@@ -12436,29 +12427,10 @@ pub fn draw_detail_edit(
             // moves this column now.
             let wanted: Option<Section> = None;
 
-            // Spec B 1.3: two columns -- the item's own cards on the left, a
-            // 320pt column of Custom fields, Sharing and History on the right
-            // -- on an editor wide enough for both; one column below that.
-            let wide = ui.available_width() >= TWO_COLUMN_FLOOR;
-            let full = ui.available_width();
-            let left_w = if wide { full - RIGHT_COLUMN - COLUMN_GAP } else { full };
-            let origin = ui.cursor().min;
-            let column = |ui: &mut egui::Ui, at: egui::Pos2, width: f32| {
-                ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt(("edit_column", at.x as i32))
-                        .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 1.0e6)))
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                )
-            };
-            // One column draws straight into the body; only two need children.
-            let mut left_ui = wide.then(|| column(ui, origin, left_w));
-            let mut right_ui = wide.then(|| column(ui, origin + egui::vec2(left_w + COLUMN_GAP, 0.0), RIGHT_COLUMN));
-            let outer_ui: &mut egui::Ui = ui;
-            let ui: &mut egui::Ui = match left_ui.as_mut() {
-                Some(left) => left,
-                None => &mut *outer_ui,
-            };
+            // One column of the item's own cards, full width; Sharing,
+            // About and Move to trash are its foot, drawn after Notes --
+            // About and the trash button side by side on one line when the
+            // form is wide enough for both, stacked when it is not.
 
             // **8a's `Item` card**: what the record is, as against what it
             // holds. 8a puts Folder, Owner and Type on it in a three-column
@@ -13388,8 +13360,32 @@ pub fn draw_detail_edit(
             // -- which is this form's rule everywhere else and the reason
             // `Section::ALL` is a list of what MAY be drawn rather than what
             // is.
+            // The foot: About (and Sharing) on the left, Move to trash on
+            // the right, one line; one column when the form is too narrow.
+            let trashable = !creating && item.is_some();
+            let facts = history_rows(item, fills, history.len());
+            let has_about = sharing_line(audience).is_some() || !facts.is_empty();
+            let one_line = trashable && has_about && ui.available_width() >= FOOT_ONE_LINE_FLOOR;
+            let full = ui.available_width();
+            let origin = ui.cursor().min;
+            let column = |ui: &mut egui::Ui, at: egui::Pos2, width: f32| {
+                ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("edit_foot", at.x as i32))
+                        .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 1.0e6)))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                )
+            };
+            let left_w = if one_line { full - FOOT_TRASH_WIDTH - COLUMN_GAP } else { full };
+            let mut left_ui = one_line.then(|| column(ui, origin, left_w));
+            let mut right_ui = one_line.then(|| column(ui, origin + egui::vec2(left_w + COLUMN_GAP, 0.0), FOOT_TRASH_WIDTH));
+            let outer_ui: &mut egui::Ui = ui;
+            let ui: &mut egui::Ui = match left_ui.as_mut() {
+                Some(left) => left,
+                None => &mut *outer_ui,
+            };
             if let Some(line) = sharing_line(audience) {
-                section(match right_ui.as_mut() { Some(right) => right, None => &mut *ui }, kind, Section::Sharing, false, wanted, |ui| {
+                section_padded(ui, kind, Section::Sharing, false, wanted, Some(form::section_card_pad_x(full)), |ui| {
                     // 8a's own last line on this card -- `Also visible to 14
                     // people in Engineering.` -- is `font-size: 12px; color:
                     // #7d7979`, which is `TEXT_FAINT`. It was `TEXT_SECONDARY`,
@@ -13398,9 +13394,8 @@ pub fn draw_detail_edit(
                     ui.label(RichText::new(line).size(12.0).color(p.text_faint));
                 });
             }
-            let facts = history_rows(item, fills, history.len());
             if !facts.is_empty() {
-                section(match right_ui.as_mut() { Some(right) => right, None => &mut *ui }, kind, Section::History, false, wanted, |ui| {
+                section_padded(ui, kind, Section::History, false, wanted, Some(form::section_card_pad_x(full)), |ui| {
                     for (index, (label, value)) in facts.iter().enumerate() {
                         if index > 0 {
                             // 8a's `gap: 8px 16px` on the facts grid: eight
@@ -13425,12 +13420,21 @@ pub fn draw_detail_edit(
                     }
                 });
             }
-            // Spec B 1.4 I: Move to trash ends the right column; a new item
-            // has nothing to move.
-            if !creating && item.is_some() {
+            // The About column's cards, less the gap the last one left under
+            // itself for a card that is not coming.
+            // (Only read on one line, where `ui` IS the About column.)
+            let about_height = ui.min_rect().height() - theme::SECTION_COLUMN_GAP;
+            // Spec B 1.4 I: Move to trash ends the form, beside About when
+            // there is room; a new item has nothing to move.
+            if trashable {
                 let column: &mut egui::Ui = match right_ui.as_mut() { Some(right) => right, None => &mut *ui };
-                column.add_space(12.0);
-                if move_to_trash_button(column) {
+                if !one_line {
+                    column.add_space(12.0);
+                }
+                // Beside About it is About's height, so the line ends level;
+                // alone it is the button's own 50.
+                let height = if one_line { about_height } else { 50.0 };
+                if move_to_trash_button(column, height) {
                     action = EditAction::Delete;
                 }
             }
@@ -13438,6 +13442,9 @@ pub fn draw_detail_edit(
                 let used = left.min_rect().union(right.min_rect());
                 outer_ui.allocate_rect(used, egui::Sense::hover());
             }
+            // Room under the foot, so the last card or the trash button is
+            // not pressed against the bottom of the scroll area.
+            outer_ui.add_space(24.0);
         });
                 })
         })
@@ -24776,67 +24783,29 @@ mod edit_pane_layout_tests {
             crate::kit::controls::SMALL.height, k_browse_v = k_browse());
     }
 
-    /// **8a's `+ ` links are LINKS, in the design's own weight and blue** --
-    /// not the outlined buttons two of them replaced.
-    ///
-    /// The other half of the split above, and the reason that one could give
-    /// its comparison up: the control is still asserted, by the three things
-    /// that say it is this design's link -- the 12pt it sets links in, its
-    /// `font-weight: 600`, and its `color: #14307a` -- rather than by button
-    /// measurements the control no longer has. A regression to
-    /// `theme::secondary_button` is 13pt in [`palette.ink`] and fails two of
-    /// the three.
-    ///
-    /// **All three of the card's adders, in one test**, because the defect
-    /// they were reported for was precisely that they had drifted apart:
-    /// `+ Add website` and `+ Pick a running window` were
-    /// `theme::link_label`'s regular weight and lighter [`palette.blue`] ("not
-    /// bold as per design"), and `Add an app\u{2026}` was an outlined button
-    /// while the other two were type ("add app is link as well to match the
-    /// design"). One assertion over the set is what stops the next one being
-    /// added in whatever the nearest helper happened to be.
+    /// **The app row's doors are the form's white row buttons**, set like the
+    /// website row's Add beside them: the owner found the two small links and
+    /// the `or` between them "look off".
     #[test]
-    fn the_cards_add_links_are_links_and_not_buttons() {
+    fn the_app_rows_doors_are_row_buttons_like_add() {
         let ctx = styled_context(ROOMY_PANE);
-        // The BOUND form, which is where `+ Pick a running window` is drawn.
+        // The BOUND form, which is where `Pick a window` is drawn alone.
         let mut draft = tallest_draft();
         let _ = frame(&ctx, ROOMY_PANE, &mut draft, true, &[]);
         let bound = frame(&ctx, ROOMY_PANE, &mut draft, true, &[]);
-        // A SAVED item with a website and no binding, which is where the
-        // other two are: `tallest_draft` is a create, and a create offers
-        // neither a website row nor an app -- both say "once this item has
-        // been saved" instead.
+        // A SAVED item with a website and no binding: both doors, and Add.
         let item = login_with_websites(1);
         let mut saved = EditDraft::from_item(&item);
         let totp = detail::TotpState::NoSecret;
         let _ = frame_for(&ctx, ROOMY_PANE, &mut saved, false, &[], Some(&item), &totp);
         let unbound = frame_for(&ctx, ROOMY_PANE, &mut saved, false, &[], Some(&item), &totp);
-
-        for (link, painted) in [
+        let add = unbound.font_of(website_add_button());
+        for (door, painted) in [
             (app_pick_link(), &bound),
+            (app_pick_link(), &unbound),
             (app_add_path_link(), &unbound),
         ] {
-            assert_eq!(
-                painted.font_of(link),
-                egui::FontId::new(
-                    TARGET_LINK_PX,
-                    egui::FontFamily::Name(theme::SEMIBOLD.into())
-                ),
-                "{link:?} is not set the way 8a sets its links -- `font-size: 12px; \
-                 font-weight: 600`"
-            );
-            let ink = painted
-                .inks
-                .iter()
-                .find(|(t, _)| t == link)
-                .map(|(_, c)| *c)
-                .expect("the link was found above, so it has an ink");
-            assert_eq!(
-                ink,
-                crate::kit::tokens::Palette::LIGHT.blue_deep,
-                "{link:?} is painted {ink:?}, not the design's `color: #14307a` -- either a \
-                 run the user has no reason to think is clickable, or a second blue on one card"
-            );
+            assert_eq!(painted.font_of(door), add, "{door:?} is not set like the website row's Add");
         }
     }
 
@@ -29240,10 +29209,12 @@ mod edit_pane_layout_tests {
         let _ = frame_for(&ctx, pane, &mut draft, false, &[], Some(&item), &totp);
         let painted = frame_for(&ctx, pane, &mut draft, false, &[], Some(&item), &totp);
 
+        // Two buttons now, not two links and an `or`: their labels are at
+        // least the buttons' own padding apart.
         let pick = painted.rect_of(app_pick_link());
-        let word = painted.rect_of(app_add_or());
         let path = painted.rect_of(app_add_path_link());
-        for (left, right) in [(pick, word), (word, path)] {
+        {
+            let (left, right) = (pick, path);
             let gap = right.left() - left.right();
             assert!(
                 gap >= TARGET_LINK_GAP - 1.0,
@@ -32081,24 +32052,29 @@ mod v2_editor_tests {
         assert_eq!(crate::kit::toast::current(&ctx).as_deref(), Some(avatar_app_first_toast()));
     }
 
-    /// Spec B 1.4 F-I: About (with the password history's count) and Move to
-    /// trash are the right column. Custom fields is NOT: it is in the main
-    /// column, just above Notes, so its rows share every other row's label
-    /// and value columns.
+    /// About (with the password history's count) and Move to trash are the
+    /// form's foot, side by side on one line under Notes; Custom fields is in
+    /// the one column, just above Notes.
     #[test]
-    fn the_right_column_holds_fields_history_about_and_trash() {
+    fn about_and_trash_are_the_foot_on_one_line() {
         let item = a_saved_login();
         let ctx = testing::ctx();
         let mut draft = EditDraft::from_item(&item);
         let wide = egui::vec2(1200.0, 1600.0);
         let _ = draw_saved(&ctx, 0.0, wide, &mut draft, &item, false, vec![]);
         let (_, p) = draw_saved(&ctx, 0.1, wide, &mut draft, &item, false, vec![]);
-        let left = exact(&p, Section::Notes.title(ItemKind::Login)).expect("Notes").right();
-        for title in ["About", move_to_trash()] {
-            let at = exact(&p, title).unwrap_or_else(|| panic!("no {title}"));
-            assert!(at.left() > left, "{title} is not in the right column");
-        }
         let notes = exact(&p, Section::Notes.title(ItemKind::Login)).expect("Notes");
+        // One column: About and Move to trash are the foot, under Notes, on
+        // one line -- About at the column's left, the trash button beside it.
+        let about = exact(&p, "About").expect("About");
+        let trash = exact(&p, move_to_trash()).expect("Move to trash");
+        assert!(about.top() > notes.bottom(), "About is not under Notes");
+        assert!((about.left() - notes.left()).abs() < 3.0, "About does not start at the column's left");
+        assert!(trash.left() > about.right(), "Move to trash is not beside About");
+        // The button is About's height with its label centred, so the label
+        // sits between About's title and its last fact.
+        let last = exact(&p, "1 previous password").expect("the history's count");
+        assert!(trash.top() > about.top() && trash.bottom() < last.bottom() + 20.0, "Move to trash is not on About's line");
         let fields = exact(&p, Section::CustomFields.title(ItemKind::Login)).expect("Custom fields");
         assert!(
             (fields.left() - notes.left()).abs() < 3.0 && fields.bottom() < notes.top(),

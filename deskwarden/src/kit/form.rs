@@ -355,14 +355,14 @@ fn section_row_impl<R>(
         match aside {
             None => {
                 if !label.is_empty() {
-                    ui.label(RichText::new(label).size(12.0).color(p.text_muted));
+                    ui.label(RichText::new(label).size(13.0).color(p.text_muted));
                     ui.add_space(EYEBROW_GAP);
                 }
             }
             Some(aside) => {
                 ui.horizontal_wrapped(|ui| {
                     if !label.is_empty() {
-                        ui.label(RichText::new(label).size(12.0).color(p.text_muted));
+                        ui.label(RichText::new(label).size(13.0).color(p.text_muted));
                     }
                     aside(ui);
                 });
@@ -379,7 +379,7 @@ fn section_row_impl<R>(
                 ui.set_width(SECTION_LABEL_WIDTH);
                 let galley = ui.painter().layout(
                     label.to_string(),
-                    FontId::new(12.0, FontFamily::Proportional),
+                    FontId::new(13.0, FontFamily::Proportional),
                     p.text_faint,
                     SECTION_LABEL_WIDTH,
                 );
