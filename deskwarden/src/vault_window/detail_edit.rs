@@ -11278,6 +11278,22 @@ fn section<R>(
         if let Some(chip) = section.chip() {
             paint_section_chip(ui, title, chip);
         }
+        // Spec B 1.4 D: the steps card's `?` sits beside its title.
+        if section == Section::FillRule && kind == ItemKind::Login {
+            let dot = egui::Rect::from_min_size(
+                egui::pos2(title.right() + theme::SECTION_HEADER_GAP, title.center().y - 9.0),
+                egui::vec2(18.0, 18.0),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(dot), |ui| {
+                crate::kit::tips::help_dot(
+                    ui,
+                    egui::Id::new("sign-in-steps-tip"),
+                    super::sign_in_steps::title_tip(),
+                    260.0,
+                    crate::kit::tips::Placement::Below,
+                );
+            });
+        }
         form::section_card_body_at(ui, pad_x, add)
     });
     if wanted == Some(section) {

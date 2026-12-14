@@ -324,7 +324,14 @@ fn paint_button(ui: &mut Ui, kind: ButtonKind, size: ButtonSize, width: f32, lab
     let mut x = rect.left() + (rect.width() - content) / 2.0;
     if let Some(d) = icon {
         let glyph = Rect::from_min_size(egui::pos2(x, rect.center().y - icon_px / 2.0), Vec2::splat(icon_px));
-        crate::kit::icon::stroke(painter, glyph, d, 2.2, ink);
+        // Spec B 1.4 D: Test's play triangle is FILLED, not outlined -- the
+        // one solid glyph a button carries.
+        if d == crate::kit::icon::glyph::PLAY {
+            let play = glyph.shrink(icon_px * 0.1);
+            crate::kit::icon::fill(painter, play, d, Vec2::splat(24.0), ink);
+        } else {
+            crate::kit::icon::stroke(painter, glyph, d, 2.2, ink);
+        }
         x += icon_w;
     }
     painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);

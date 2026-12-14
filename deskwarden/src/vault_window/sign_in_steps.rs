@@ -245,9 +245,9 @@ pub fn draw(ui: &mut egui::Ui, sequence: &mut String, app: &str, session: u64) -
     let p = palette(ui.ctx());
     let mut wants_editor = false;
 
-    // Presets.
+    // Presets, a row's padding under the card's title band.
+    ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("?").color(p.text_ghost)).on_hover_text(title_tip());
         let labels: Vec<&str> = presets().iter().map(|(name, _)| *name).collect();
         let selected = active_preset(&steps).unwrap_or(usize::MAX);
         if let Some(picked) = crate::kit::controls::segmented(ui, &labels, selected, crate::kit::controls::SEG_SETTINGS) {
@@ -339,16 +339,22 @@ pub fn draw(ui: &mut egui::Ui, sequence: &mut String, app: &str, session: u64) -
     ui.add_space(14.0);
 
     // "Only type into ..." -- what an app binding already does, so the switch
-    // is shown on and cannot be turned off.
+    // is on and cannot be turned off. Drawn in its full ON colours, as the
+    // design draws it, not greyed: it is a fact about this login, not a
+    // control that is unavailable. A click on it does nothing.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         let mut on = true;
-        ui.add_enabled_ui(false, |ui| crate::kit::controls::switch(ui, &mut on));
+        let _ = crate::kit::controls::switch(ui, &mut on).on_hover_cursor(egui::CursorIcon::Default);
         ui.label(theme::semibold(only_type_into(app), 15.0).color(p.ink));
-        ui.label(egui::RichText::new("?").color(p.text_ghost)).on_hover_text(only_tip());
-        if crate::kit::controls::link(ui, crate::vault_window::detail_edit::sequence_edit_button(), 13.0).clicked() {
-            wants_editor = true;
-        }
+        crate::kit::tips::help_dot(ui, egui::Id::new("sign-in-steps-only-tip"), only_tip(), 260.0, crate::kit::tips::Placement::Above);
+        // The full builder, for what the seven steps cannot say: at the
+        // row's end, apart from the switch's sentence.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::kit::controls::link(ui, crate::vault_window::detail_edit::sequence_edit_button(), 13.0).clicked() {
+                wants_editor = true;
+            }
+        });
     });
     ui.add_space(12.0);
 
@@ -371,7 +377,8 @@ pub fn draw(ui: &mut egui::Ui, sequence: &mut String, app: &str, session: u64) -
                     ui.data_mut(|d| d.insert_temp(run_id(), Run { started: now, steps: steps.clone(), done: false }));
                     ui.data_mut(|d| d.insert_temp(menu_id(), false));
                 }
-                let width = (ui.available_width() - 28.0).max(80.0);
+                // The help dot after the pane: 18 wide, 12 before it.
+                let width = (ui.available_width() - 30.0).max(80.0);
                 let (pane, _) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::hover());
                 ui.painter().rect(pane, CornerRadius::same(12), p.card, Stroke::new(1.0, p.hairline), StrokeKind::Inside);
                 let shown = ui.data(|d| d.get_temp::<Run>(run_id())).map(|r| {
@@ -394,7 +401,7 @@ pub fn draw(ui: &mut egui::Ui, sequence: &mut String, app: &str, session: u64) -
                     let caret = Rect::from_center_size(egui::pos2(at.right() + 3.0, pane.center().y), Vec2::new(2.0, 20.0));
                     clip.rect_filled(caret, 0.0, p.ink);
                 }
-                ui.label(egui::RichText::new("?").color(p.text_ghost)).on_hover_text(test_tip());
+                crate::kit::tips::help_dot(ui, egui::Id::new("sign-in-steps-test-tip"), test_tip(), 260.0, crate::kit::tips::Placement::Above);
             });
         });
 

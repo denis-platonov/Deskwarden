@@ -145,7 +145,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, RegisterClassW, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowPos, UpdateLayeredWindow, GWLP_WNDPROC, GWL_EXSTYLE,
     HTTRANSPARENT, MA_NOACTIVATE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, ULW_ALPHA, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_DESTROY,
+    SWP_FRAMECHANGED, SWP_NOZORDER, SWP_SHOWWINDOW, ULW_ALPHA, WM_NCACTIVATE, WM_NCCALCSIZE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_DESTROY,
     WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_MOUSEACTIVATE, WM_SIZING, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
     WM_SHOWWINDOW, WM_WINDOWPOSCHANGED,
     WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -869,6 +869,24 @@ unsafe extern "system" fn card_proc(
         isize,
         Option<unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT>,
     >(entry.original);
+    // **A main window has no title bar, not even one pixel of it.** `egui-winit`
+    // asks winit for its "undecorated shadow" on every borderless window, and
+    // winit gets it by leaving the top pixel row outside the client area. The
+    // half-radius region [`cut_shadow_region`] cuts turns DWM's frame drawing
+    // off for this window, so Windows paints whatever non-client area is left
+    // in the classic style: that row was a white line along the top edge, and
+    // on start-up -- before winit's own calculation had run -- a whole classic
+    // title bar, icon, caption and border. The client area is the window. A
+    // maximized window keeps winit's sum, which clamps it to the work area.
+    if matches!(entry.look, Look::ShadowOnly) {
+        if msg == WM_NCCALCSIZE && wparam.0 != 0 && !IsZoomed(card).as_bool() {
+            return LRESULT(0);
+        }
+        // `-1`: activate as asked, but do not repaint a caption there is none of.
+        if msg == WM_NCACTIVATE {
+            return CallWindowProcW(original, card, msg, wparam, LPARAM(-1));
+        }
+    }
     let result = CallWindowProcW(original, card, msg, wparam, lparam);
     match msg {
         WM_WINDOWPOSCHANGED => sync(card, None),
@@ -1009,6 +1027,19 @@ pub fn attach_shadow(window: HWND) {
             opaque: false,
         });
         SetWindowLongPtrW(window, GWLP_WNDPROC, card_proc as *const () as isize);
+        // Now, not at the next resize: the frame is recalculated through
+        // `card_proc`'s `WM_NCCALCSIZE`, so the window loses the non-client
+        // area it was created with. Without this the classic title bar stayed
+        // on the start-up splash until something moved the window.
+        let _ = SetWindowPos(
+            window,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
         // The window may already be on screen (cloaked or not): place the
         // shadow now rather than waiting for the next move.
         sync(window, None);
