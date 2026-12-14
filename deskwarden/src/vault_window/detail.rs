@@ -7979,7 +7979,7 @@ pub fn custom_field_copy_text(item: &VaultItem, index: usize) -> Option<&str> {
 
 /// The item field a linked custom field's `linkedId` names, in Bitwarden's
 /// own numbering (`LoginLinkedId`, `CardLinkedId`, `IdentityLinkedId`).
-fn linked_field_name(id: i64) -> Option<&'static str> {
+pub(crate) fn linked_field_name(id: i64) -> Option<&'static str> {
     Some(match id {
         100 => crate::i18n::t("field.username"),
         101 => crate::i18n::t("field.password"),

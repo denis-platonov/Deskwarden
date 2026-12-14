@@ -619,15 +619,15 @@ impl UriDraft {
 /// What this form may do with one element of [`VaultItem::fields`].
 ///
 /// Bitwarden's custom fields carry a `type`: `0` text, `1` hidden, `2`
-/// boolean, `3` linked. This form offers boxes for the first two only, and
-/// **the other two are carried through untouched rather than converted**. A
-/// boolean is a checkbox whose wire value is the strings `"true"`/`"false"`,
-/// and a linked field's `value` is `null` with the real payload in `linkedId`
-/// -- putting either in a text box would let a save rewrite it into something
-/// the type no longer describes. That is the exact failure
+/// boolean, `3` linked. This form edits all four, each with its own control
+/// and **never converted into another**: a boolean is a switch whose wire
+/// value is the strings `"true"`/`"false"`, and a linked field's `value` is
+/// `null` with the real payload in `linkedId`, chosen from the item's own
+/// fields -- putting either in a text box would let a save rewrite it into
+/// something the type no longer describes. That is the exact failure
 /// `vault_bridge::VaultField`'s own doc records happening on a real 1656-item
 /// vault, and this enum is what keeps this form from being a second cause of
-/// it.
+/// it. A field whose shape is none of these is [`Self::Preserved`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldRole {
     /// `type: 0`, or no `type` at all. An ordinary box.
@@ -635,8 +635,15 @@ pub enum FieldRole {
     /// `type: 1`. A **secret**, drawn with the same masked box and reveal
     /// toggle as the password -- see [`FieldDraft::reveal`].
     Hidden,
-    /// A type this form has no editor for (boolean, linked, or a `type` this
-    /// build has never seen), or a field with no `name` to label it by.
+    /// `type: 2`, with a value of `"true"`, `"false"` or none: a switch.
+    Boolean,
+    /// `type: 3`, with a `linkedId` this build can name: a choice of the
+    /// item's own fields.
+    Linked,
+    /// A type this form has no editor for (a `type` this build has never
+    /// seen, a boolean whose value is not `"true"`/`"false"`, a linked field
+    /// whose `linkedId` names nothing), or a field with no `name` to label it
+    /// by.
     /// Listed, so the user can see it is there and that the form left it
     /// alone, and written back byte for byte from [`FieldDraft::original`].
     Preserved,
@@ -683,6 +690,10 @@ pub struct FieldDraft {
     /// same reason [`EditDraft::reveal_password`] exists: a frame-local
     /// `bool` resets every frame. Never consulted for the other roles.
     pub reveal: bool,
+    /// A [`FieldRole::Linked`] field's `linkedId`: which of the item's own
+    /// fields it stands for, in Bitwarden's numbering (see
+    /// [`linked_choices`]). `None` for every other role.
+    pub linked: Option<i64>,
     role: FieldRole,
     /// **This row's identity, and the only thing on this struct that is not
     /// about the field.**
@@ -728,13 +739,27 @@ pub struct FieldDraft {
 /// `detail::custom_field_rows`.
 pub(super) const OURS_PREFIX: &str = "deskwarden:";
 
+/// The item fields a linked custom field on a `kind` may stand for, in
+/// Bitwarden's own numbering (`LoginLinkedId`, `CardLinkedId`,
+/// `IdentityLinkedId`) and in the order the item's own form shows them. A
+/// kind with none -- a secure note, an SSH key -- is offered no linked field,
+/// as Bitwarden's own clients offer none.
+pub(crate) fn linked_choices(kind: ItemKind) -> &'static [i64] {
+    match kind {
+        ItemKind::Login => &[100, 101],
+        ItemKind::Card => &[300, 304, 305, 301, 302, 303],
+        ItemKind::Identity => &[400, 416, 401, 417, 418, 413, 409, 412, 414, 415, 410, 411, 402, 403, 404, 405, 406, 407, 408],
+        _ => &[],
+    }
+}
+
 /// The next [`FieldDraft::row_id`].
 ///
 /// **Starts at 1, and that is not a sentinel.** This doc used to say that a
 /// `0` read anywhere was a draft built without going through one of the two
 /// constructors. It cannot be: `row_id` is private, `FieldDraft` derives no
 /// `Default`, and both struct literals that build one -- in
-/// [`FieldDraft::from_field`] and [`FieldDraft::new_of`] -- call this
+/// [`FieldDraft::from_field`] and [`FieldDraft::new_for`] -- call this
 /// function for the value. A `0` is unconstructible, so the check that
 /// sentence invited would be dead code, and the claim was wider than the
 /// thing backing it. The count starts at 1 because a counter has to start
@@ -760,10 +785,24 @@ impl FieldDraft {
         } else if name.starts_with(OURS_PREFIX) {
             FieldRole::Internal
         } else {
+            let value = field.value.as_ref().map(|v| v.as_str());
             match field.other.get("type") {
                 None => FieldRole::Text,
                 Some(t) if t == &serde_json::json!(0) => FieldRole::Text,
                 Some(t) if t == &serde_json::json!(1) => FieldRole::Hidden,
+                Some(t) if t == &serde_json::json!(2) && matches!(value, None | Some("true" | "false")) => {
+                    FieldRole::Boolean
+                }
+                Some(t)
+                    if t == &serde_json::json!(3)
+                        && field
+                            .other
+                            .get("linkedId")
+                            .and_then(serde_json::Value::as_i64)
+                            .is_some_and(|id| detail::linked_field_name(id).is_some()) =>
+                {
+                    FieldRole::Linked
+                }
                 Some(_) => FieldRole::Preserved,
             }
         };
@@ -771,28 +810,31 @@ impl FieldDraft {
             name,
             value: drafted(field.value.as_ref().map(|v| v.as_str())),
             reveal: false,
+            linked: field.other.get("linkedId").and_then(serde_json::Value::as_i64),
             role,
             row_id: next_field_row_id(),
             original: Some(field.clone()),
         }
     }
 
-    /// A field the user just asked for, of one of the two roles this form can
-    /// make.
+    /// A field the user just asked for, of one of the four roles this form
+    /// can make. A switch starts off; a linked field starts on the kind's
+    /// first field (see [`linked_choices`]).
     ///
     /// The new field carries an explicit `type`, unlike the freshly created
     /// app-match field, and the difference is deliberate rather than an
     /// inconsistency: `type` is *what the user chose*. A hidden field written
     /// without it is a text field, and the secret the user typed into a box
     /// labelled hidden would be visible in every Bitwarden client. Nothing
-    /// else is invented -- `linkedId` is not written, because nobody asked
-    /// for a linked field and it is not observed on a field `bw` has not
-    /// normalised yet.
-    fn new_of(role: FieldRole) -> Self {
+    /// else is invented -- `linkedId` is written only on a linked field,
+    /// whose whole payload it is. `kind` is what that field's first choice
+    /// depends on.
+    fn new_for(role: FieldRole, kind: ItemKind) -> Self {
         Self {
             name: String::new(),
-            value: String::new(),
+            value: if role == FieldRole::Boolean { "false".to_string() } else { String::new() },
             reveal: false,
+            linked: (role == FieldRole::Linked).then(|| linked_choices(kind).first().copied()).flatten(),
             role,
             row_id: next_field_row_id(),
             original: None,
@@ -825,7 +867,7 @@ impl FieldDraft {
 
     /// Whether this form draws boxes for this field.
     fn is_editable(&self) -> bool {
-        matches!(self.role, FieldRole::Text | FieldRole::Hidden)
+        matches!(self.role, FieldRole::Text | FieldRole::Hidden | FieldRole::Boolean | FieldRole::Linked)
     }
 
     /// This draft as one element of the item's `fields` array.
@@ -839,7 +881,7 @@ impl FieldDraft {
     /// byte what was read.
     fn to_field(&self) -> crate::vault_bridge::VaultField {
         // The uneditable roles: whatever arrived, unchanged. There is always
-        // an original -- `new_of` only ever makes the two editable roles --
+        // an original -- `new_for` only ever makes the editable roles --
         // and the fallback is written out rather than `unwrap()`ed because a
         // panic in a save path is a worse answer than an honest empty field.
         if !self.is_editable() {
@@ -853,13 +895,31 @@ impl FieldDraft {
             Some(o) => o.other.clone(),
             None => {
                 let mut other = serde_json::Map::new();
-                other.insert(
-                    "type".to_string(),
-                    serde_json::json!(if self.role == FieldRole::Hidden { 1 } else { 0 }),
-                );
+                let wire = match self.role {
+                    FieldRole::Hidden => 1,
+                    FieldRole::Boolean => 2,
+                    FieldRole::Linked => 3,
+                    _ => 0,
+                };
+                other.insert("type".to_string(), serde_json::json!(wire));
                 other
             }
         };
+        // A linked field: its choice is `linkedId`, written only when it is
+        // not what arrived (so an untouched save is byte for byte), and its
+        // `value` stays whatever arrived -- `null` on every linked field.
+        if self.role == FieldRole::Linked {
+            let mut other = other;
+            let arrived = self.original.as_ref().and_then(|o| o.other.get("linkedId")).and_then(serde_json::Value::as_i64);
+            if let Some(id) = self.linked.filter(|id| Some(*id) != arrived) {
+                other.insert("linkedId".to_string(), serde_json::json!(id));
+            }
+            return crate::vault_bridge::VaultField {
+                name: Some(self.name.clone()),
+                value: self.original.as_ref().and_then(|o| o.value.clone()),
+                other,
+            };
+        }
         crate::vault_bridge::VaultField {
             // Always `Some`. A field that arrived with no `name` key at all
             // is `FieldRole::Preserved` (see `from_field`) and has already
@@ -5004,11 +5064,22 @@ pub fn fields_none_notice() -> &'static str {
 /// combo box that defaults to text is a hidden field one forgotten click away
 /// from being a visible one, and this form cannot change a field's type after
 /// the fact (see [`FieldRole`]).
-pub fn field_add_text_button() -> &'static str {
-    crate::i18n::t("edit.field_add_text_button")
+/// The one Add button under the custom fields, which opens the type menu.
+pub fn field_add_button() -> &'static str {
+    crate::i18n::t("edit.field_add_button")
 }
-pub fn field_add_hidden_button() -> &'static str {
-    crate::i18n::t("edit.field_add_hidden_button")
+/// The type menu's four rows, Bitwarden's four field types in its order.
+pub fn field_type_text() -> &'static str {
+    crate::i18n::t("edit.field_type_text")
+}
+pub fn field_type_hidden() -> &'static str {
+    crate::i18n::t("edit.field_type_hidden")
+}
+pub fn field_type_checkbox() -> &'static str {
+    crate::i18n::t("edit.field_type_checkbox")
+}
+pub fn field_type_linked() -> &'static str {
+    crate::i18n::t("edit.field_type_linked")
 }
 
 /// A row's two labels, and its remove.
@@ -5887,10 +5958,12 @@ fn custom_fields_block(
     ui: &mut egui::Ui,
     fields: &mut Vec<FieldDraft>,
     creating: bool,
-    // Whether the item is a CARD, whose PIN has a box of its own -- see
-    // [`FieldDraft::claims_card_pin`].
-    card: bool,
+    // The item's kind: a CARD's PIN has a box of its own (see
+    // [`FieldDraft::claims_card_pin`]), and the kind decides what a linked
+    // field may stand for (see [`linked_choices`]).
+    kind: ItemKind,
 ) {
+    let card = kind == ItemKind::Card;
     let p = crate::kit::tokens::palette(ui.ctx());
     // **No rule and no heading here any more.** Design 8a gives this block a
     // card of its own, whose title band already says `Custom fields` in the
@@ -5935,8 +6008,9 @@ fn custom_fields_block(
                     ui.label(RichText::new(field_preserved_notice()).size(11.0).color(p.text_faint));
                 });
             }
-            FieldRole::Text | FieldRole::Hidden => {
-                let hidden = field.role == FieldRole::Hidden;
+            FieldRole::Text | FieldRole::Hidden | FieldRole::Boolean | FieldRole::Linked => {
+                let role = field.role;
+                let hidden = role == FieldRole::Hidden;
                 // Before the boxes borrow the row: a card has its own PIN box,
                 // and a custom field the user names `PIN` would be read back
                 // as that box and overwritten by it. Said under the value, and
@@ -5944,7 +6018,7 @@ fn custom_fields_block(
                 // `EditDraft::pin_name_fault`.
                 let pin_fault = card && field.claims_card_pin();
                 let row_id = field.row_id();
-                let FieldDraft { name, value, reveal, .. } = field;
+                let FieldDraft { name, value, reveal, linked, .. } = field;
                 // A scope of its own, because every row draws the same
                 // widgets: two boxes and a button. Without one egui gives all
                 // of them one id and the focus jumps between rows as the user
@@ -5980,13 +6054,44 @@ fn custom_fields_block(
                         ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("custom-field", row_id, "value"))), |ui| {
                             if field_with_remove(ui, |ui, room| {
                                 let id = ui.id().with("value");
-                                // A hidden field is a secret and gets the
-                                // password box -- masked, with the same
-                                // reveal toggle.
-                                if hidden {
-                                    crate::kit::input::secret(ui, id, value, reveal, field_hidden_value_label(), room, crate::kit::input::SIGN_IN);
-                                } else {
-                                    crate::kit::input::text(ui, id, value, field_value_label(), false, room);
+                                match role {
+                                    // A checkbox is the app's switch, on the
+                                    // row's own height; its wire value is
+                                    // Bitwarden's `"true"`/`"false"`.
+                                    FieldRole::Boolean => {
+                                        let mut on = value.as_str() == "true";
+                                        // The whole value column, so Remove
+                                        // stays at the row's right edge, with
+                                        // the switch at its left, centred.
+                                        let (cell, _) = ui.allocate_exact_size(egui::vec2(room, theme::SECTION_FIELD_HEIGHT), egui::Sense::hover());
+                                        let mut at = ui.new_child(egui::UiBuilder::new().max_rect(cell).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                                        let flipped = crate::kit::controls::switch(&mut at, &mut on).changed();
+                                        if flipped {
+                                            *value = if on { "true" } else { "false" }.to_string();
+                                        }
+                                    }
+                                    // A linked field picks which of the
+                                    // item's own fields it stands for.
+                                    FieldRole::Linked => {
+                                        let ids = linked_choices(kind);
+                                        let choices: Vec<crate::kit::menu::Choice<'_>> = ids
+                                            .iter()
+                                            .map(|id| crate::kit::menu::Choice::new(detail::linked_field_name(*id).unwrap_or_default(), Some(*id) == *linked))
+                                            .collect();
+                                        let current = linked.and_then(detail::linked_field_name).unwrap_or_default();
+                                        if let Some(index) = crate::kit::menu::select(ui, "linked", room, crate::kit::menu::FIELD, current, &choices) {
+                                            *linked = Some(ids[index]);
+                                        }
+                                    }
+                                    // A hidden field is a secret and gets the
+                                    // password box -- masked, with the same
+                                    // reveal toggle.
+                                    _ if hidden => {
+                                        crate::kit::input::secret(ui, id, value, reveal, field_hidden_value_label(), room, crate::kit::input::SIGN_IN);
+                                    }
+                                    _ => {
+                                        crate::kit::input::text(ui, id, value, field_value_label(), false, room);
+                                    }
                                 }
                             }) {
                                 remove = Some(i);
@@ -6011,14 +6116,23 @@ fn custom_fields_block(
     // inflates every `available_width()` measured after it. That is
     // `aae9429`'s defect, and the generator row above carries the same fix
     // for the same reason.
+    // One Add button and Bitwarden's type menu under it: Text, Hidden,
+    // Checkbox, Linked -- the last only on a kind that has fields to link to.
     form::section_row(ui, "", |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(BUTTON_GAP, BUTTON_GAP);
-            if crate::kit::controls::row_button(ui, field_add_text_button()).clicked() {
-                fields.push(FieldDraft::new_of(FieldRole::Text));
-            }
-            if crate::kit::controls::row_button(ui, field_add_hidden_button()).clicked() {
-                fields.push(FieldDraft::new_of(FieldRole::Hidden));
+        let add = crate::kit::controls::row_button(ui, field_add_button());
+        crate::kit::menu::menu(&add, |ui| {
+            for (label, role) in [
+                (field_type_text(), FieldRole::Text),
+                (field_type_hidden(), FieldRole::Hidden),
+                (field_type_checkbox(), FieldRole::Boolean),
+                (field_type_linked(), FieldRole::Linked),
+            ] {
+                if role == FieldRole::Linked && linked_choices(kind).is_empty() {
+                    continue;
+                }
+                if crate::kit::menu::item(ui, crate::kit::menu::Item::new(label)).clicked() {
+                    fields.push(FieldDraft::new_for(role, kind));
+                }
             }
         });
     });
@@ -13199,7 +13313,7 @@ pub fn draw_detail_edit(
             // side one, so its rows line up with every other row's label and
             // value columns.
             section(ui, kind, Section::CustomFields, changed(Section::CustomFields), wanted, |ui| {
-                custom_fields_block(ui, &mut draft.fields, creating, kind == ItemKind::Card);
+                custom_fields_block(ui, &mut draft.fields, creating, kind);
             });
 
             // **8a's `Notes` card**, on every kind that is not already all
@@ -15296,28 +15410,77 @@ mod tests {
                 ("Account number", FieldRole::Text),
                 ("Recovery code", FieldRole::Hidden),
                 ("deskwarden:reserved", FieldRole::Internal),
-                ("Paid up", FieldRole::Preserved),
-                ("Linked user", FieldRole::Preserved),
+                // A checkbox and a linked field are edited as themselves.
+                ("Paid up", FieldRole::Boolean),
+                ("Linked user", FieldRole::Linked),
                 // No `type` key at all reads as text, which is what `bw` does
                 // with the field this app writes.
                 ("Legacy", FieldRole::Text),
             ]
         );
 
-        // A `Preserved` row's write ignores whatever is in its draft strings,
-        // which is what makes it safe to list it at all.
-        let mut vandal = draft.clone();
-        for field in vandal.fields.iter_mut().filter(|f| f.role() == FieldRole::Preserved) {
+        // What IS preserved: a type this build has never seen, a checkbox
+        // whose value is not `"true"`/`"false"`, and a linked field whose
+        // `linkedId` names nothing. A `Preserved` row's write ignores whatever
+        // is in its draft strings, which is what makes it safe to list at all.
+        let odd = serde_json::json!([
+            {"name":"Future","value":"x","type":9,"linkedId":null},
+            {"name":"Maybe","value":"perhaps","type":2,"linkedId":null},
+            {"name":"Dangling","value":null,"type":3,"linkedId":999}
+        ]);
+        let mut item = parse(LOGIN_WITH_EVERY_FIELD_TYPE);
+        item.fields = serde_json::from_value(odd.clone()).unwrap();
+        let mut vandal = EditDraft::from_item(&item);
+        assert!(vandal.fields.iter().all(|f| f.role() == FieldRole::Preserved), "the odd fields were offered editors");
+        for field in vandal.fields.iter_mut() {
             field.name = "clobbered".into();
             field.value = "clobbered".into();
+            field.linked = Some(100);
         }
         let saved = vandal.apply_to(&item);
-        assert_eq!(
-            serde_json::to_value(&saved).unwrap()["fields"],
-            serde_json::from_str::<serde_json::Value>(LOGIN_WITH_EVERY_FIELD_TYPE).unwrap()
-                ["fields"],
-            "a field this form cannot edit was rewritten anyway"
-        );
+        assert_eq!(serde_json::to_value(&saved).unwrap()["fields"], odd, "a field this form cannot edit was rewritten anyway");
+    }
+
+    /// A checkbox flipped in the form saves as Bitwarden's `"true"`/`"false"`
+    /// and keeps its `type: 2`; a linked field re-pointed saves its new
+    /// `linkedId`, keeps `type: 3` and its `null` value. Nothing else moves.
+    #[test]
+    fn a_checkbox_and_a_linked_field_save_as_their_own_types() {
+        let item = parse(LOGIN_WITH_EVERY_FIELD_TYPE);
+        let mut draft = EditDraft::from_item(&item);
+        let paid = draft.fields.iter_mut().find(|f| f.name == "Paid up").unwrap();
+        assert_eq!(paid.value, "true");
+        paid.value = "false".into();
+        let linked = draft.fields.iter_mut().find(|f| f.name == "Linked user").unwrap();
+        assert_eq!(linked.linked, Some(100));
+        linked.linked = Some(101);
+        let saved = serde_json::to_value(draft.apply_to(&item)).unwrap();
+        let mut expected = serde_json::from_str::<serde_json::Value>(LOGIN_WITH_EVERY_FIELD_TYPE).unwrap()["fields"].clone();
+        expected[3]["value"] = serde_json::json!("false");
+        expected[4]["linkedId"] = serde_json::json!(101);
+        assert_eq!(saved["fields"], expected);
+    }
+
+    /// New fields of the two new types carry their type from the start: a
+    /// checkbox off, a linked field on the kind's first field -- and a kind
+    /// with nothing to link to is offered no linked field at all.
+    #[test]
+    fn a_new_checkbox_and_linked_field_carry_their_types() {
+        let checkbox = FieldDraft::new_for(FieldRole::Boolean, ItemKind::Login).to_field();
+        assert_eq!(checkbox.other.get("type"), Some(&serde_json::json!(2)));
+        assert_eq!(checkbox.value.as_deref().map(|v| v.as_str()), Some("false"));
+        let linked = FieldDraft::new_for(FieldRole::Linked, ItemKind::Card).to_field();
+        assert_eq!(linked.other.get("type"), Some(&serde_json::json!(3)));
+        assert_eq!(linked.other.get("linkedId"), Some(&serde_json::json!(300)), "a card links to its cardholder first");
+        assert_eq!(linked.value, None);
+        assert!(linked_choices(ItemKind::SecureNote).is_empty());
+        assert!(linked_choices(ItemKind::SshKey).is_empty());
+        // Every choice offered has a name to show.
+        for kind in [ItemKind::Login, ItemKind::Card, ItemKind::Identity] {
+            for id in linked_choices(kind) {
+                assert!(detail::linked_field_name(*id).is_some(), "{kind:?} offers {id}, which has no name");
+            }
+        }
     }
 
     /// A field added through the form reaches the item, carries the type the
@@ -15333,7 +15496,7 @@ mod tests {
             let mut draft = EditDraft::from_item(&item);
             // What the Add button does, and nothing else -- see
             // `custom_fields_block`.
-            draft.fields.push(FieldDraft::new_of(role));
+            draft.fields.push(FieldDraft::new_for(role, ItemKind::Login));
             draft.fields.last_mut().unwrap().name = "PIN".into();
             draft.fields.last_mut().unwrap().value = "4321".into();
 
@@ -15363,7 +15526,7 @@ mod tests {
     fn a_new_field_left_empty_still_writes_a_field() {
         let item = parse(LOGIN_WITH_EVERY_FIELD_TYPE);
         let mut draft = EditDraft::from_item(&item);
-        draft.fields.push(FieldDraft::new_of(FieldRole::Text));
+        draft.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login));
         draft.fields.last_mut().unwrap().name = "Empty".into();
         let saved = draft.apply_to(&item);
         assert_eq!(saved.fields.len(), 7, "the new field was dropped");
@@ -23346,7 +23509,7 @@ mod edit_pane_layout_tests {
     #[test]
     fn a_custom_field_named_pin_on_a_card_is_refused_where_it_is_typed() {
         let mut draft = revealed_full_card_draft();
-        let mut field = FieldDraft::new_of(FieldRole::Hidden);
+        let mut field = FieldDraft::new_for(FieldRole::Hidden, ItemKind::Login);
         field.name = " pin ".to_string();
         field.value = "1111".to_string();
         draft.fields.push(field);
@@ -25887,7 +26050,7 @@ mod edit_pane_layout_tests {
             // would pass an absence check.
             expected.push(fields_create_notice());
         } else {
-            expected.extend([field_add_text_button(), field_add_hidden_button()]);
+            expected.push(field_add_button());
         }
         // Keyed off the form's OWN decision function rather than off `kind`,
         // so an SSH key -- whose boxes exist on a create and are withheld on
@@ -26118,17 +26281,24 @@ mod edit_pane_layout_tests {
     fn the_add_field_buttons_put_a_field_of_the_promised_type_on_the_draft() {
         let pane = egui::vec2(MIN_PANE_WIDTH, UNCULLED_PANE_HEIGHT);
         let mut cases = 0;
-        for (button, expected) in
-            [(field_add_text_button(), FieldRole::Text), (field_add_hidden_button(), FieldRole::Hidden)]
-        {
+        for (button, expected) in [
+            (field_type_text(), FieldRole::Text),
+            (field_type_hidden(), FieldRole::Hidden),
+            (field_type_checkbox(), FieldRole::Boolean),
+            (field_type_linked(), FieldRole::Linked),
+        ] {
             cases += 1;
             let ctx = styled_context(pane);
             let mut draft = EditDraft::empty_of(ItemKind::Login);
             assert!(draft.fields.is_empty(), "the fixture already carries a field");
 
+            // The one Add button opens the type menu; the row is the type.
             let _ = frame(&ctx, pane, &mut draft, false, &[]);
             let painted = frame(&ctx, pane, &mut draft, false, &[]);
-            let at = painted.rect_of(button).center();
+            let add = painted.rect_of(field_add_button()).center();
+            let _ = frame(&ctx, pane, &mut draft, false, &click(add));
+            let menu = frame(&ctx, pane, &mut draft, false, &[]);
+            let at = menu.rect_of(button).center();
             let _ = frame(&ctx, pane, &mut draft, false, &click(at));
 
             assert_eq!(
@@ -26143,7 +26313,7 @@ mod edit_pane_layout_tests {
                 "{button:?} made a field of the wrong type"
             );
         }
-        assert_eq!(cases, 2, "the button loop asserted about nothing");
+        assert_eq!(cases, 4, "the button loop asserted about nothing");
     }
 
     /// **The remove control is wired too, and removes the row it is on.**
@@ -26156,7 +26326,7 @@ mod edit_pane_layout_tests {
         let ctx = styled_context(pane);
         let mut draft = EditDraft::empty_of(ItemKind::Login);
         for name in ["first", "second", "third"] {
-            let mut field = FieldDraft::new_of(FieldRole::Text);
+            let mut field = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
             field.name = name.to_string();
             draft.fields.push(field);
         }
@@ -26220,7 +26390,7 @@ mod edit_pane_layout_tests {
         let ctx = styled_context(pane);
         let mut draft = EditDraft::empty_of(ItemKind::Login);
         for name in ["first", "second", "third"] {
-            let mut field = FieldDraft::new_of(FieldRole::Text);
+            let mut field = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
             field.name = name.to_string();
             draft.fields.push(field);
         }
@@ -26444,7 +26614,7 @@ mod edit_pane_layout_tests {
                 // block, so this is the worst case for reaching it.
                 let mut draft = EditDraft::empty_of(ItemKind::Login);
                 for i in 0..rows {
-                    let mut field = FieldDraft::new_of(FieldRole::Text);
+                    let mut field = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
                     field.name = format!("field {i}");
                     draft.fields.push(field);
                 }
@@ -26461,7 +26631,7 @@ mod edit_pane_layout_tests {
                 if height == TINY_PANE_HEIGHT {
                     assert!(
                         !before
-                            .rects_of(field_add_hidden_button())
+                            .rects_of(field_add_button())
                             .iter()
                             .any(|r| bounds.contains_rect(*r)),
                         "the form with {rows} custom fields already fits a {}x{} pane, so this \
@@ -26476,15 +26646,9 @@ mod edit_pane_layout_tests {
                 // takes it straight off the TOP of the viewport and would
                 // report it unreachable when it is merely passed. The user
                 // scrolls in steps too.
-                let after = scroll_to_reveal(&ctx, pane, &mut draft, field_add_hidden_button());
+                let after = scroll_to_reveal(&ctx, pane, &mut draft, field_add_button());
 
-                assert_inside("the Add a field button", field_add_text_button(), pane, &after);
-                assert_inside(
-                    "the Add a hidden field button",
-                    field_add_hidden_button(),
-                    pane,
-                    &after,
-                );
+                assert_inside("the Add field button", field_add_button(), pane, &after);
                 // The action strip did not come with it.
                 assert_inside("Save", k_save(), pane, &after);
             }
@@ -26508,12 +26672,12 @@ mod edit_pane_layout_tests {
         // shape this file keeps re-finding: correct for the case the test
         // happened to build, absent for the one the user has.
         for i in 0..4 {
-            let mut text = FieldDraft::new_of(FieldRole::Text);
+            let mut text = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
             text.name = format!("text {i}");
             draft.fields.push(text);
         }
         for i in 0..2 {
-            let mut hidden = FieldDraft::new_of(FieldRole::Hidden);
+            let mut hidden = FieldDraft::new_for(FieldRole::Hidden, ItemKind::Login);
             hidden.name = format!("hidden {i}");
             draft.fields.push(hidden);
         }
@@ -26599,7 +26763,7 @@ mod edit_pane_layout_tests {
         assert_eq!(names.len(), 6, "the fixture is not six rows");
         for (i, name) in names.iter().enumerate() {
             let mut field =
-                FieldDraft::new_of(if i < 4 { FieldRole::Text } else { FieldRole::Hidden });
+                FieldDraft::new_for(if i < 4 { FieldRole::Text } else { FieldRole::Hidden }, ItemKind::Login);
             field.name = name.clone();
             draft.fields.push(field);
         }
@@ -26702,10 +26866,10 @@ mod edit_pane_layout_tests {
         let pane = egui::vec2(MIN_PANE_WIDTH, UNCULLED_PANE_HEIGHT);
         let ctx = styled_context(pane);
         let mut draft = EditDraft::empty_of(ItemKind::Login);
-        let mut text = FieldDraft::new_of(FieldRole::Text);
+        let mut text = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
         text.name = "Account number".into();
         text.value = PLAIN.into();
-        let mut hidden = FieldDraft::new_of(FieldRole::Hidden);
+        let mut hidden = FieldDraft::new_for(FieldRole::Hidden, ItemKind::Login);
         hidden.name = "Recovery code".into();
         hidden.value = SECRET.into();
         draft.fields.push(text);
@@ -28052,7 +28216,7 @@ mod edit_pane_layout_tests {
         draft.uris = vec![UriDraft::new()];
         draft.uris[0].uri = "https://app.ledgerline.com".to_string();
         draft.note_body = "Workspace SSO is disabled.".to_string();
-        draft.fields = vec![FieldDraft::new_of(FieldRole::Text)];
+        draft.fields = vec![FieldDraft::new_for(FieldRole::Text, ItemKind::Login)];
         draft.fields[0].name = "Client ID".to_string();
         draft.fields[0].value = "LGL-4471".to_string();
         if let Some(app) = draft.app.as_mut() {
@@ -29736,7 +29900,7 @@ mod draft_dirtiness_tests {
             ("the card's code", |d| d.card.code = "919".to_string()),
             ("an identity field", |d| d.identity.first_name = "Ada".to_string()),
             ("the private key", |d| d.ssh_key.private_key = "-----BEGIN".to_string()),
-            ("a new custom field", |d| d.fields.push(FieldDraft::new_of(FieldRole::Text))),
+            ("a new custom field", |d| d.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login))),
             ("the item type", |d| d.set_kind(ItemKind::Card)),
         ];
         for (what, edit) in edits {
@@ -29807,7 +29971,7 @@ mod draft_dirtiness_tests {
             ("Card details", |d| d.card.number = "4111111111111111".to_string()),
             ("Identity", |d| d.identity.first_name = "Ada".to_string()),
             ("Key", |d| d.ssh_key.private_key = "-----BEGIN".to_string()),
-            ("Custom fields", |d| d.fields.push(FieldDraft::new_of(FieldRole::Text))),
+            ("Custom fields", |d| d.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login))),
             ("Websites", |d| d.uris.push(UriDraft::new())),
         ];
         let mut checked = 0;
@@ -30024,8 +30188,8 @@ mod draft_dirtiness_tests {
         draft.card.number = "4111111111111111".to_string();
         draft.card.code = "919".to_string();
         draft.ssh_key.private_key = "-----BEGIN OPENSSH PRIVATE KEY-----".to_string();
-        draft.fields.push(FieldDraft::new_of(FieldRole::Hidden));
-        draft.fields.push(FieldDraft::new_of(FieldRole::Text));
+        draft.fields.push(FieldDraft::new_for(FieldRole::Hidden, ItemKind::Login));
+        draft.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login));
         let hidden = draft.fields.len() - 2;
         let plain = draft.fields.len() - 1;
         draft.fields[hidden].value = "a hidden secret".to_string();
@@ -30574,7 +30738,7 @@ mod card_custom_field_tests {
         assert_eq!(draft.pin_name_fault(), None);
         assert!(draft.is_saveable());
 
-        draft.fields.push(FieldDraft::new_of(FieldRole::Text));
+        draft.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login));
         draft.fields.last_mut().unwrap().name = "Pin".into();
         assert_eq!(draft.pin_name_fault(), Some(pin_name_refusal()));
         assert!(!draft.is_saveable(), "a card saved a custom field named PIN");
@@ -30596,7 +30760,7 @@ mod card_custom_field_tests {
         let mut login = card_item();
         login.item_type = Some(1);
         let mut on_login = EditDraft::from_item(&login);
-        on_login.fields.push(FieldDraft::new_of(FieldRole::Text));
+        on_login.fields.push(FieldDraft::new_for(FieldRole::Text, ItemKind::Login));
         on_login.fields.last_mut().unwrap().name = "PIN".into();
         assert_eq!(on_login.pin_name_fault(), None);
     }
