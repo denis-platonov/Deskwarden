@@ -123,6 +123,11 @@ pub const ROW_PAD_X: f32 = 12.0;
 /// The icon column and the label, and the label and a trailing mark.
 pub const ROW_GAP: f32 = 11.0;
 pub const ICON_SIZE: f32 = 16.0;
+/// A row's picture ([`Item::tile`]): the list tile's look at a size a 42
+/// row holds with room above and below it.
+pub const TILE_SIZE: f32 = 26.0;
+/// Its corner: the list tile's 12 on 44, scaled.
+const TILE_RADIUS: u8 = 7;
 /// Between a label and its right-aligned hint.
 const HINT_GAP: f32 = 24.0;
 const SEPARATOR_HEIGHT: f32 = 9.0;
@@ -273,6 +278,9 @@ pub struct Item<'a> {
     pub label: &'a str,
     /// A glyph from [`glyph`], drawn at [`ICON_SIZE`] in the row's ink.
     pub icon: Option<&'a str>,
+    /// A picture in place of the glyph: a site's favicon, a bank's tile or a
+    /// name's initials, at [`TILE_SIZE`] -- the bank list's leading mark.
+    pub tile: Option<&'a crate::kit::avatar::Look>,
     /// A chord, right-aligned and faint ("Ctrl+L").
     pub hint: Option<&'a str>,
     /// The answer in force: blue wash, blue-deep ink, a check.
@@ -293,7 +301,7 @@ pub struct Item<'a> {
 
 impl<'a> Item<'a> {
     pub fn new(label: &'a str) -> Self {
-        Item { label, icon: None, hint: None, selected: false, danger: false, enabled: true, id: None, ink: None, min_width: 0.0 }
+        Item { label, icon: None, tile: None, hint: None, selected: false, danger: false, enabled: true, id: None, ink: None, min_width: 0.0 }
     }
     pub fn min_width(mut self, width: f32) -> Self {
         self.min_width = width;
@@ -309,6 +317,10 @@ impl<'a> Item<'a> {
     }
     pub fn icon(mut self, glyph: &'a str) -> Self {
         self.icon = Some(glyph);
+        self
+    }
+    pub fn tile(mut self, look: &'a crate::kit::avatar::Look) -> Self {
+        self.tile = Some(look);
         self
     }
     pub fn hint(mut self, hint: &'a str) -> Self {
@@ -353,7 +365,13 @@ fn paint_row(ui: &mut Ui, item: Item<'_>, trailing: Option<&str>) -> Response {
     let (ink, wash) = row_colours(&palette, &item);
     let label = galley(ui, tokens::NAV, item.label, ink);
     let hint = item.hint.map(|h| galley(ui, tokens::HINT, h, palette.text_faint));
-    let lead = if item.icon.is_some() { ICON_SIZE + ROW_GAP } else { 0.0 };
+    let lead = if item.tile.is_some() {
+        TILE_SIZE + ROW_GAP
+    } else if item.icon.is_some() {
+        ICON_SIZE + ROW_GAP
+    } else {
+        0.0
+    };
     let tail = if trailing.is_some() { ROW_GAP + ICON_SIZE } else { 0.0 };
     let hint_width = hint.as_ref().map_or(0.0, |h| HINT_GAP + h.size().x);
     let wanted = ROW_PAD_X * 2.0 + lead + label.size().x + hint_width + tail;
@@ -380,7 +398,11 @@ fn paint_row(ui: &mut Ui, item: Item<'_>, trailing: Option<&str>) -> Response {
     ui.painter().rect_filled(rect, CornerRadius::same(ROW_RADIUS), fill);
     let painter = ui.painter();
     let mut x = rect.left() + ROW_PAD_X;
-    if let Some(d) = item.icon {
+    if let Some(look) = item.tile {
+        let at = Rect::from_center_size(Pos2::new(x + TILE_SIZE / 2.0, rect.center().y), Vec2::splat(TILE_SIZE));
+        crate::kit::avatar::paint(painter, at, look, TILE_RADIUS);
+        x += TILE_SIZE + ROW_GAP;
+    } else if let Some(d) = item.icon {
         let at = Rect::from_center_size(Pos2::new(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
         icon::stroke(painter, at, d, 2.0, ink);
         x += ICON_SIZE + ROW_GAP;

@@ -6119,6 +6119,9 @@ pub fn build_frame_with_search(
                         // lazy (see `EditDraft::offer_bank_domains`), so a
                         // frame with the picker shut walks nothing.
                         draft.offer_bank_domains(&items);
+                        // ...and the list's favicons, from the cache the
+                        // item list draws its tiles from.
+                        draft.offer_bank_icons(&icons.textures);
                         // Design 8b's `already a target` chip, from the same
                         // list and for the same reason: which programs the
                         // vault's OTHER items already bind to is a fact this

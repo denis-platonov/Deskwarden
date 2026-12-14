@@ -6978,6 +6978,22 @@ fn circle_within_rounded_rect(centre: egui::Pos2, r: f32, rect: egui::Rect, radi
     points
 }
 
+/// A bank's tile: its favicon when the window's icon cache has one, else its
+/// bundled mark when the app knows the bank, else its name's initials. The
+/// card face and the edit form's bank list both draw it, so a bank wears the
+/// same tile in both.
+pub(crate) fn bank_look(domain: &str, name: &str, icon: Option<&egui::TextureHandle>) -> crate::kit::avatar::Look {
+    use crate::kit::avatar::Look;
+    match (icon, crate::kit::logos::Bank::for_domain(domain)) {
+        (Some(texture), _) => Look::Favicon(texture.clone()),
+        (None, Some(bank)) => Look::Brand { mark: crate::kit::logos::Mark::Bank(bank), chip: None },
+        (None, None) => {
+            let (bg, fg) = crate::kit::avatar::initials_colours(name);
+            Look::Initials { text: super::item_list::initials(name), bg, fg }
+        }
+    }
+}
+
 /// Spec 3.3's card hero: the card's face, 440x258 at radius 22 in its
 /// network's colour, with the number and its eye, and the holder,
 /// expiry and code with the code's own eye. Design 1e adds the bank's mark at
@@ -7041,15 +7057,7 @@ fn card_hero(
     if let Some(domain) = fields.bank.as_deref() {
         let name = bank_name(domain, vault);
         let tile = egui::Rect::from_min_size(egui::pos2(inner.left(), inner.top()), egui::Vec2::splat(30.0 * k));
-        let look = match (icon, crate::kit::logos::Bank::for_domain(domain)) {
-            (Some(texture), _) => kit::avatar::Look::Favicon(texture.clone()),
-            (None, Some(bank)) => kit::avatar::Look::Brand { mark: crate::kit::logos::Mark::Bank(bank), chip: None },
-            (None, None) => {
-                let (bg, fg) = kit::avatar::initials_colours(&name);
-                kit::avatar::Look::Initials { text: super::item_list::initials(&name), bg, fg }
-            }
-        };
-        kit::avatar::paint(ui.painter(), tile, &look, 8);
+        kit::avatar::paint(ui.painter(), tile, &bank_look(domain, &name, icon), 8);
         let room = (inner.right() - 22.0 * k - 12.0 * k) - (tile.right() + 10.0 * k);
         let mut job = tokens::job(tokens::Role { size: 17.0 * k, face: theme::EXTRABOLD, tracking_em: 0.0 }, &name, white);
         job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(24.0 * k));

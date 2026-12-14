@@ -140,6 +140,27 @@ pub struct CardDraft {
     /// View state: the stored value is [`Self::bank_domain`], and a name is
     /// only how it is drawn.
     bank_shown: Option<(String, String)>,
+    /// For each of [`Self::bank_choices`], index for index, the ids of the
+    /// vault items that resolve to it -- the items whose favicon the list's
+    /// tile shows. Filled with the list; view state like it.
+    pub bank_choice_ids: Vec<Vec<String>>,
+    /// The tiles' favicons, index for index, looked up in the window's icon
+    /// cache by [`EditDraft::offer_bank_icons`] each frame the list is open,
+    /// so an icon that arrives while it is open appears in it. View state.
+    pub bank_choice_icons: BankIcons,
+}
+
+/// The bank list's favicons, one per choice and `None` where the icon cache
+/// has none yet. A wrapper only so [`CardDraft`] keeps its `Debug`: a
+/// texture has none, so this prints how many are loaded.
+#[derive(Clone, Default)]
+pub struct BankIcons(pub Vec<Option<egui::TextureHandle>>);
+
+impl std::fmt::Debug for BankIcons {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let loaded = self.0.iter().filter(|icon| icon.is_some()).count();
+        write!(f, "BankIcons({loaded} of {})", self.0.len())
+    }
 }
 
 impl CardDraft {
@@ -2580,6 +2601,8 @@ impl EditDraft {
                     bank_choices: Vec::new(),
                     bank_choice_names: Vec::new(),
                     bank_shown: None,
+                    bank_choice_ids: Vec::new(),
+                    bank_choice_icons: BankIcons::default(),
                 }
             },
             identity: IdentityDraft {
@@ -3129,6 +3152,10 @@ impl EditDraft {
             // how it is drawn, not what is saved.
             bank_choice_names: _,
             bank_shown: _,
+            // Which items each choice came from, and their favicons: how the
+            // list is drawn.
+            bank_choice_ids: _,
+            bank_choice_icons: _,
         } = card;
         let SshKeyDraft { private_key, public_key, key_fingerprint, reveal_private_key: _ } =
             ssh_key;
@@ -3803,15 +3830,38 @@ impl EditDraft {
         if !card.bank_picking || !card.bank_choices.is_empty() {
             return;
         }
-        let mut domains: Vec<String> =
-            items.iter().filter_map(crate::favicon::icon_domain_for).collect();
-        domains.sort();
-        domains.dedup();
+        // Each domain with the items that resolve to it, sorted by domain --
+        // the ids are what the window's icon cache is keyed by.
+        let mut by_domain: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for item in items {
+            if let Some(domain) = crate::favicon::icon_domain_for(item) {
+                by_domain.entry(domain).or_default().push(item.id.clone());
+            }
+        }
+        let domains: Vec<String> = by_domain.keys().cloned().collect();
         // Every domain: ONE walk to build the names, then a lookup each. Asking
         // `bank_name` per domain walked the whole vault per domain.
         let names = detail::BankNames::of(items);
         card.bank_choice_names = domains.iter().map(|d| names.name(d)).collect();
+        card.bank_choice_ids = by_domain.into_values().collect();
         card.bank_choices = domains;
+    }
+
+    /// Looks the bank list's favicons up in the window's icon cache: for each
+    /// choice, the first of its items that has one loaded. Only while the
+    /// list is open, so a frame with it shut does nothing; every frame while
+    /// it is, because the cache fills in behind it.
+    pub fn offer_bank_icons(&mut self, textures: &std::collections::HashMap<String, egui::TextureHandle>) {
+        let card = &mut self.card;
+        if !card.bank_picking {
+            return;
+        }
+        card.bank_choice_icons = BankIcons(
+            card.bank_choice_ids
+                .iter()
+                .map(|ids| ids.iter().find_map(|id| textures.get(id.as_str())).cloned())
+                .collect(),
+        );
     }
 
     /// Hands the window picker the executables **other items already bind
@@ -8339,8 +8389,14 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
                     if !filter.is_empty() && !text.to_lowercase().contains(&filter) {
                         continue;
                     }
-                    let current = card.bank_choices[index] == card.bank_domain;
-                    let row = crate::kit::menu::Item::new(&text).selected(current).min_width(width);
+                    let domain = &card.bank_choices[index];
+                    let current = *domain == card.bank_domain;
+                    // The bank's tile, as the card face draws it: its
+                    // favicon, else its bundled mark, else its initials.
+                    let name = card.bank_choice_names.get(index).cloned().unwrap_or_else(|| detail::bank_name(domain, &[]));
+                    let icon = card.bank_choice_icons.0.get(index).and_then(Option::as_ref);
+                    let look = detail::bank_look(domain, &name, icon);
+                    let row = crate::kit::menu::Item::new(&text).tile(&look).selected(current).min_width(width);
                     if crate::kit::menu::item(ui, row).clicked() {
                         chosen = Some(index);
                     }
@@ -30357,6 +30413,22 @@ mod card_custom_field_tests {
         draft.card.bank_picking = true;
         draft.offer_bank_domains(&items);
         assert_eq!(draft.card.bank_choices, vec!["alpha.example", "zeta.example"]);
+
+        // Each choice remembers the items it came from -- what the icon cache
+        // is keyed by -- so its tile can show their favicon.
+        assert_eq!(draft.card.bank_choice_ids, vec![vec!["b".to_string(), "c".to_string()], vec!["a".to_string()]]);
+        // The favicon is the first of those items the cache has loaded: here
+        // the second login of alpha's, and none at all for zeta.
+        let ctx = egui::Context::default();
+        let texture = ctx.load_texture("bank", egui::ColorImage::new([1, 1], vec![egui::Color32::RED]), Default::default());
+        let textures = std::collections::HashMap::from([("c".to_string(), texture.clone())]);
+        draft.offer_bank_icons(&textures);
+        let ids: Vec<Option<egui::TextureId>> = draft.card.bank_choice_icons.0.iter().map(|icon| icon.as_ref().map(egui::TextureHandle::id)).collect();
+        assert_eq!(ids, vec![Some(texture.id()), None]);
+        // A shut list looks nothing up.
+        draft.card.bank_picking = false;
+        draft.offer_bank_icons(&std::collections::HashMap::new());
+        assert_eq!(draft.card.bank_choice_icons.0.len(), 2, "a shut list went to the icon cache");
     }
 
     #[test]

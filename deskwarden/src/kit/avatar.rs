@@ -26,6 +26,20 @@ pub enum Look {
     Brand { mark: Mark, chip: Option<Net> },
 }
 
+/// By hand: a texture has no `Debug`, so a picture prints as its id.
+impl std::fmt::Debug for Look {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Look::Initials { text, .. } => f.debug_struct("Initials").field("text", text).finish(),
+            Look::Favicon(texture) => f.debug_tuple("Favicon").field(&texture.id()).finish(),
+            Look::BankIcon { texture, chip } => {
+                f.debug_struct("BankIcon").field("texture", &texture.id()).field("chip", chip).finish()
+            }
+            Look::Brand { mark, chip } => f.debug_struct("Brand").field("mark", mark).field("chip", chip).finish(),
+        }
+    }
+}
+
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
