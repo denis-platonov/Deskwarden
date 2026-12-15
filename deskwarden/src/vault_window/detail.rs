@@ -7100,7 +7100,7 @@ fn card_hero(
         let sense = if reveal.card_number { crate::kit::select::sense() } else { egui::Sense::click() };
         let r = ui.interact(number_rect.expand(4.0 * k), ui.id().with("hero-number"), sense);
         number_response = Some(r.clone());
-        if hero_copy_affordance(ui, &r, ink_centred(number_rect, &digits), 6.0 * k, CopyShortcut::CardNumber) {
+        if hero_copy_affordance(ui, &r, ink_centred(number_rect, &digits), egui::vec2(6.0 * k, 2.0 * k), CopyShortcut::CardNumber) {
             *action = DetailAction::CopyCardNumber;
             note_copied(ui.ctx(), number_label());
         }
@@ -7195,7 +7195,11 @@ fn card_hero(
             let sense = if value_selectable { crate::kit::select::sense() } else { egui::Sense::click() };
             let r = ui.interact(value_rect.expand(4.0 * k), id, sense);
             value_response = Some(r.clone());
-            if hero_copy_affordance(ui, &r, ink_centred(value_rect, &v), 5.0 * k, hint) {
+            // No room above or below: the caption is 2 points over the value,
+            // and a taller plate would cover it.
+            let mut plate = ink_centred(value_rect, &v);
+            plate.min.y = plate.min.y.max(value_at.y);
+            if hero_copy_affordance(ui, &r, plate, egui::vec2(5.0 * k, 0.0), hint) {
                 *action = on_copy;
                 note_copied(ui.ctx(), name);
             }
@@ -7273,12 +7277,12 @@ fn ink_centred(text_rect: egui::Rect, galley: &egui::Galley) -> egui::Rect {
 /// What a hero value does under the pointer: the pointing hand, a faint
 /// plate behind it, and the copy rows' tooltip. Returns whether it was
 /// clicked. The plate is painted before the text so it sits behind it.
-fn hero_copy_affordance(ui: &egui::Ui, response: &egui::Response, around: egui::Rect, pad: f32, hint: CopyShortcut) -> bool {
+fn hero_copy_affordance(ui: &egui::Ui, response: &egui::Response, around: egui::Rect, pad: egui::Vec2, hint: CopyShortcut) -> bool {
     if !response.hovered() {
         return response.clicked();
     }
     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    ui.painter().rect_filled(around.expand(pad), CornerRadius::same(8), egui::Color32::from_white_alpha(30));
+    ui.painter().rect_filled(around.expand2(pad), CornerRadius::same(6), egui::Color32::from_white_alpha(30));
     copy_hint(ui, response, Some(hint));
     response.clicked()
 }
@@ -18709,6 +18713,35 @@ mod tests {
                     if rect.top() > visa.top() - 40.0 && rect.bottom() < visa.bottom() + 40.0 && text != "MIR" && rect.left() < visa.left() {
                         assert!(rect.right() <= visa.left() + 0.5, "at {width}: {text:?} runs into the network word");
                     }
+                }
+            }
+        }
+
+        /// The plate behind a hovered value on the card's face stays off the
+        /// captions: they sit 2 points over the values.
+        #[test]
+        fn a_hovered_card_value_does_not_cover_the_captions() {
+            let item = a_full_card();
+            let mut pane = Pane::new();
+            let idle = pane.idle(&item, &TotpState::NoSecret);
+            let captions = [hero_holder(), hero_expires(), hero_code()].map(|c| idle.rect_of(c));
+            // The face's number, not the row's under it: the topmost.
+            let number = idle
+                .texts
+                .iter()
+                .filter(|(t, _)| t.ends_with("4242"))
+                .map(|(_, r)| *r)
+                .min_by(|a, b| a.top().total_cmp(&b.top()))
+                .expect("the face's number");
+            let mut over: Vec<egui::Pos2> = captions.iter().map(|c| egui::pos2(c.left() + 6.0, c.bottom() + 10.0)).collect();
+            over.push(number.center());
+            for at in over {
+                let f = pane.hover_settled(&item, &TotpState::NoSecret, at);
+                let plates: Vec<egui::Rect> =
+                    f.rects.iter().filter(|(_, c)| *c == egui::Color32::from_white_alpha(30)).map(|(r, _)| *r).collect();
+                assert_eq!(plates.len(), 1, "hovering {at:?} drew {plates:?}");
+                for caption in captions {
+                    assert!(!plates[0].intersects(caption), "the plate {:?} covers the caption at {caption:?}", plates[0]);
                 }
             }
         }

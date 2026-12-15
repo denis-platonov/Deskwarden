@@ -8421,6 +8421,18 @@ fn bank_choice_text(card: &CardDraft, index: usize) -> String {
     format!("{name} \u{2014} {domain}")
 }
 
+/// How tall the bank list may be: eight rows, or what fits on the roomier side
+/// of its box in a short window, and never under two.
+fn bank_list_height(anchor: egui::Rect, screen: egui::Rect, pad: i8) -> f32 {
+    use crate::kit::menu::{ANCHOR_GAP, ROW_GAP_Y, ROW_HEIGHT};
+    let rows = |n: f32| n * ROW_HEIGHT + (n - 1.0) * ROW_GAP_Y;
+    // The search box and the space under it, the surface's own padding, and a
+    // margin at the window's edge.
+    let around = 50.0 + 4.0 + 2.0 * f32::from(pad) + 2.0 * ANCHOR_GAP;
+    let room = (anchor.top() - screen.top()).max(screen.bottom() - anchor.bottom()) - around;
+    room.clamp(rows(2.0), rows(8.0))
+}
+
 /// The card's bank row: **the picker, showing the bank by name, and Clear at
 /// the end of the line**, both centred on the row at its standard height --
 /// then the chooser itself under them while it is open. Answers whether Clear
@@ -8473,6 +8485,7 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
     // does, with a search field at its top and one menu row per site, the
     // bank in force ticked. The box closes it, and so does a click outside.
     let look = crate::kit::menu::MENU.at_least(anchor.rect.width());
+    let viewport = bank_list_height(anchor.rect, ui.ctx().content_rect(), look.pad);
     let mut chosen: Option<usize> = None;
     let mut open = true;
     crate::kit::menu::popover_held(&anchor, &mut open, look, |ui| {
@@ -8483,7 +8496,12 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
         let filter = card.bank_filter.to_lowercase();
         egui::ScrollArea::vertical()
             .id_salt("edit-card-bank-picker")
-            .max_height(220.0)
+            // Both: a popup offers its contents last frame's height, and the
+            // list is filled the frame AFTER the box opens, so with only a
+            // maximum it stayed at egui's 64-point floor -- two banks and a
+            // long scroll bar. `auto_shrink` still fits a shorter list.
+            .max_height(viewport)
+            .min_scrolled_height(viewport)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_width(width);
@@ -11306,7 +11324,6 @@ fn section<R>(
 fn history_rows(
     item: Option<&VaultItem>,
     fills: u32,
-    previous_passwords: usize,
 ) -> Vec<(&'static str, String)> {
     let mut rows = Vec::new();
     let Some(item) = item else {
@@ -11316,18 +11333,12 @@ fn history_rows(
     // `vault_bridge`'s `REVISION_DATE_KEY`, which is where this app learned
     // not to invent either of them.
     let stamp = |key: &str| item.other.get(key).and_then(|v| v.as_str()).map(str::to_string);
-    if let Some(created) = stamp("creationDate") {
-        rows.push((crate::i18n::t("edit.row_created"), detail::history_label(Some(&created))));
-    }
-    if let Some(updated) = stamp("revisionDate") {
-        rows.push((crate::i18n::t("edit.row_last_changed"), detail::history_label(Some(&updated))));
-    }
-    // 8a's `3 previous`, as a count rather than a link: the previous
-    // passwords are drawn in full on the credentials card above, so a link
-    // here would scroll to something already on screen.
-    if previous_passwords > 0 {
-        rows.push((crate::i18n::t("edit.row_password_changed"), previous_password_count(previous_passwords)));
-    }
+    // Always three, the Item card's split: a date the record does not carry is
+    // a dash under its caption, not a missing column. The previous passwords'
+    // count is the credentials card's own `Password history (3)`.
+    let dated = |key: &str| stamp(key).map_or_else(|| "\u{2014}".to_string(), |at| detail::history_label(Some(&at)));
+    rows.push((crate::i18n::t("edit.row_created"), dated("creationDate")));
+    rows.push((crate::i18n::t("edit.row_last_changed"), dated("revisionDate")));
     rows.push((crate::i18n::t("edit.row_filled"), fill_count_label(fills)));
     rows
 }
@@ -11335,11 +11346,6 @@ fn history_rows(
 /// The gap between two rows of the `History` card: 8a's `gap: 8px 16px` on
 /// its facts grid, in the vertical.
 const HISTORY_ROW_GAP: f32 = 8.0;
-
-/// 8a's `3 previous`, with the word agreeing with the number.
-fn previous_password_count(previous: usize) -> String {
-    crate::i18n::tn("edit.previous_passwords", previous as u64, &[])
-}
 
 /// 8a's `41 times`, with the word agreeing with the number and saying so
 /// plainly when there are none -- `0 times` reads as a broken counter.
@@ -11673,12 +11679,6 @@ pub(crate) fn fills_in_add_id() -> egui::Id {
 pub(crate) fn website_remove_id(row: u64) -> egui::Id {
     egui::Id::new(("edit-website-remove", row))
 }
-
-/// The narrowest an About fact's column may be: a caption like `Password
-/// changed` over a value like `3 previous passwords`. Below it the facts go
-/// back to one row each.
-const ABOUT_CELL_FLOOR: f32 = 120.0;
-const ABOUT_CELL_GAP: f32 = 12.0;
 
 /// What 8a's `Type` row says: the kind's own noun, in the case the row draws
 /// it in.
@@ -13336,7 +13336,7 @@ pub fn draw_detail_edit(
             // is.
             // The foot: Sharing, About, then Move to trash on its own line.
             let trashable = !creating && item.is_some();
-            let facts = history_rows(item, fills, history.len());
+            let facts = history_rows(item, fills);
             if let Some(line) = sharing_line(audience) {
                 section(ui, kind, Section::Sharing, false, wanted, |ui| {
                     // 8a's own last line on this card -- `Also visible to 14
@@ -13349,17 +13349,15 @@ pub fn draw_detail_edit(
             }
             if !facts.is_empty() {
                 section(ui, kind, Section::History, false, wanted, |ui| {
-                    // One line, a column per fact, each caption over its
-                    // value and both centred -- the Item card's grid.
-                    let count = facts.len() as f32;
-                    if ui.available_width() >= count * ABOUT_CELL_FLOOR + (count - 1.0) * ABOUT_CELL_GAP {
-                        ui.spacing_mut().item_spacing.x = ABOUT_CELL_GAP;
+                    // The Item card's own grid, so Created, Last changed and
+                    // Filled line up with Folder, Owner and Type; each value
+                    // is plain text under its caption.
+                    if form::section_grid_fits_at(ui.available_width()) {
+                        ui.spacing_mut().item_spacing.x = theme::SECTION_GRID_GAP;
                         ui.columns(facts.len(), |cols| {
                             for (col, (label, value)) in cols.iter_mut().zip(&facts) {
-                                col.vertical_centered(|ui| {
-                                    form::section_grid_cell(ui, label, |ui| {
-                                        ui.label(RichText::new(value).size(14.0).color(p.ink));
-                                    });
+                                form::section_grid_cell(col, label, |ui| {
+                                    ui.label(RichText::new(value).size(14.0).color(p.ink));
                                 });
                             }
                         });
@@ -28264,11 +28262,10 @@ mod edit_pane_layout_tests {
         )
         .expect("fixture");
 
-        let rows = history_rows(Some(&item), 41, 3);
+        let rows = history_rows(Some(&item), 41);
         let labels: Vec<&str> = rows.iter().map(|(l, _)| *l).collect();
-        assert_eq!(labels, ["Created", "Last changed", "Password changed", "Filled"]);
-        assert_eq!(rows[3].1, "41 times");
-        assert_eq!(rows[2].1, "3 previous passwords");
+        assert_eq!(labels, ["Created", "Last changed", "Filled"]);
+        assert_eq!(rows[2].1, "41 times");
 
         // **The count, and nothing after it.** §8a reads `41 times · last 2 h
         // ago in ledgerline.exe`; `FillStats` keeps a tally and no instant and
@@ -28282,19 +28279,17 @@ mod edit_pane_layout_tests {
         // has used.
         assert_eq!(fill_count_label(0), "Never");
         assert_eq!(fill_count_label(1), "Once");
-        assert_eq!(previous_password_count(1), "1 previous password");
 
-        // A record with no previous passwords gets no row about them, rather
-        // than a row reading `0`.
-        let none = history_rows(Some(&item), 0, 0);
-        assert!(
-            !none.iter().any(|(l, _)| *l == "Password changed"),
-            "a record whose password has never changed was given a row about it"
-        );
+        // A record with no dates keeps its three columns, with a dash where a
+        // date would have to be invented.
+        let mut bare = item.clone();
+        bare.other.clear();
+        let bare = history_rows(Some(&bare), 0);
+        assert_eq!(bare.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["\u{2014}", "\u{2014}", "Never"]);
 
         // And a CREATE has no item, so the card does not exist -- which is
         // what stops it drawing an empty box on the new-item form.
-        assert!(history_rows(None, 0, 0).is_empty());
+        assert!(history_rows(None, 0).is_empty());
     }
 
     /// **The sharing line counts people, and says nothing when it cannot.**
@@ -32005,7 +32000,46 @@ mod v2_editor_tests {
         assert_eq!(crate::kit::toast::current(&ctx).as_deref(), Some(avatar_app_first_toast()));
     }
 
-    /// About (with the password history's count) and Move to trash are the
+    /// The bank list opens tall enough to choose from. It is filled the frame
+    /// after the box opens, and the popup kept the height it had empty: two
+    /// banks over a long scroll bar. Searching and clearing must not do it
+    /// either.
+    #[test]
+    fn the_bank_list_shows_its_rows_however_it_was_filled() {
+        let mut item = an_item(Some(3));
+        item.card = Some(crate::vault_bridge::CardData::default());
+        // A saved bank, which is what puts the Bank row on the form.
+        let item = crate::vault_bridge::with_custom_field(&item, crate::favicon::BANK_DOMAIN_FIELD, "bank-00.example");
+        let ctx = testing::ctx();
+        let mut draft = EditDraft::from_item(&item);
+        draft.card.bank_picking = true;
+        let screen = egui::vec2(900.0, 1000.0);
+        let mut now = 0.0;
+        let mut seen = |draft: &mut EditDraft| {
+            let mut count = 0;
+            for _ in 0..4 {
+                now += 0.1;
+                let (_, p) = draw_saved(&ctx, now, screen, draft, &item, false, vec![]);
+                count = p
+                    .texts
+                    .iter()
+                    .zip(&p.text_clips)
+                    .filter(|((t, _, r), clip)| t.starts_with("Bank ") && t.contains(".example") && clip.contains_rect(*r))
+                    .count();
+            }
+            count
+        };
+        assert_eq!(seen(&mut draft), 0, "the list has nothing in it yet");
+        draft.card.bank_choices = (0..20).map(|n| format!("bank-{n:02}.example")).collect();
+        draft.card.bank_choice_names = (0..20).map(|n| format!("Bank {n:02}")).collect();
+        assert!(seen(&mut draft) >= 7, "only {} banks can be seen", seen(&mut draft));
+        draft.card.bank_filter = "bank-07".into();
+        assert_eq!(seen(&mut draft), 1);
+        draft.card.bank_filter.clear();
+        assert!(seen(&mut draft) >= 7, "clearing the search left {} banks in view", seen(&mut draft));
+    }
+
+    /// About and Move to trash are the
     /// form's foot, under Notes: About's facts as columns on one line, the
     /// trash button on the next. Custom fields is just above Notes.
     #[test]
@@ -32021,20 +32055,21 @@ mod v2_editor_tests {
         let trash = exact(&p, move_to_trash()).expect("Move to trash");
         assert!(about.top() > notes.bottom(), "About is not under Notes");
         assert!((about.left() - notes.left()).abs() < 3.0, "About does not start at the column's left");
-        // The facts are one line of columns, caption over value, centred.
-        let changed = exact(&p, "Last changed").expect("Last changed");
-        let password = exact(&p, "Password changed").expect("Password changed");
-        let count = exact(&p, "1 previous password").expect("the history's count");
-        assert!((changed.center().y - password.center().y).abs() < 1.0 && password.left() > changed.right(), "the facts are not columns");
-        assert!((count.center().x - password.center().x).abs() < 2.0 && count.top() >= password.bottom() - 1.0, "a value is not centred under its caption");
-        assert!(trash.top() > count.bottom(), "Move to trash is not on its own line under About");
+        // Three facts on one line, in the Item card's three columns.
+        let facts = ["Created", "Last changed", "Filled"].map(|f| exact(&p, f).unwrap_or_else(|| panic!("no {f}")));
+        let item_card = [item_folder_label(), item_owner_label(), item_type_label()]
+            .map(|f| exact(&p, f).unwrap_or_else(|| panic!("no {f}")));
+        for (fact, heading) in facts.iter().zip(&item_card) {
+            assert!((fact.top() - facts[0].top()).abs() < 1.0, "the facts are not on one line: {facts:?}");
+            // Within a glyph's side bearing.
+            assert!((fact.left() - heading.left()).abs() < 2.0, "{fact:?} is not in the column of {heading:?}");
+        }
+        assert!(trash.top() > facts[2].bottom(), "Move to trash is not on its own line under About");
         let fields = exact(&p, Section::CustomFields.title(ItemKind::Login)).expect("Custom fields");
         assert!(
             (fields.left() - notes.left()).abs() < 3.0 && fields.bottom() < notes.top(),
             "Custom fields is not above Notes in the main column ({fields:?} vs {notes:?})"
         );
-        assert!(exact(&p, "Last changed").is_some());
-        assert!(exact(&p, "1 previous password").is_some(), "the history's count");
     }
 
     #[test]

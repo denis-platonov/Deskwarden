@@ -2372,8 +2372,10 @@ pub fn initials(name: &str) -> String {
     text.to_uppercase()
 }
 
-/// What a row's 44pt tile shows: a card's network tile, else the site's
-/// favicon, else initials on the name's colour.
+/// What a row's 44pt tile shows: the website's own icon, else the app's mark
+/// for a bank it knows, else a card's network tile, else initials on the
+/// name's colour. The same order as `detail::bank_look`, so one bank wears one
+/// icon in the list, the header, the card face and the bank list.
 pub(crate) fn row_look(item: &VaultItem, icon: Option<&egui::TextureHandle>) -> kit::avatar::Look {
     // Spec B 1.2: a chosen colour wins over everything automatic -- the
     // card's network tile and the website's icon -- as it does in the editor.
@@ -2383,19 +2385,22 @@ pub(crate) fn row_look(item: &VaultItem, icon: Option<&egui::TextureHandle>) -> 
     // Design 1e: a bank is the main badge and the card's network a chip on
     // it; with no bank the network is the badge.
     let net = card_net(item);
+    if let Some(texture) = icon {
+        match net {
+            None => return kit::avatar::Look::Favicon(texture.clone()),
+            // A card with a bank; one without keeps its network's tile.
+            Some(_) if crate::favicon::icon_domain_for(item).is_some() => {
+                return kit::avatar::Look::BankIcon { texture: texture.clone(), chip: net };
+            }
+            Some(_) => {}
+        }
+    }
+    // The stand-in until the bank's own icon has loaded, or when it has none.
     if let Some(bank) = item_bank(item) {
         return kit::avatar::Look::Brand { mark: Mark::Bank(bank), chip: net };
     }
-    // A bank without a bundled mark is still the card's logo when its own
-    // icon has loaded: it beats the network tile, which stays as the chip.
-    if let (Some(texture), Some(_)) = (icon, crate::favicon::icon_domain_for(item).filter(|_| card_net(item).is_some())) {
-        return kit::avatar::Look::BankIcon { texture: texture.clone(), chip: net };
-    }
     if let Some(net) = net {
         return kit::avatar::Look::Brand { mark: Mark::Net(net), chip: None };
-    }
-    if let Some(texture) = icon {
-        return kit::avatar::Look::Favicon(texture.clone());
     }
     let (bg, fg) = kit::avatar::initials_colours(&item.name);
     kit::avatar::Look::Initials { text: initials(&item.name), bg, fg }
@@ -4821,6 +4826,21 @@ mod row_tile_tests {
         assert!(matches!(row_look(&card, None), Look::Brand { mark: Mark::Net(Net::Mastercard), .. }));
         // The card with no bank never wears an icon over its network.
         assert!(matches!(row_look(&card_branded("Plain", "Mastercard"), Some(&texture)), Look::Brand { .. }));
+    }
+
+    /// A bank the app has a mark for wears its website's icon too: the list
+    /// drew Chase's built-in blue tile while the card face drew the real one.
+    #[test]
+    fn a_known_banks_own_icon_beats_the_built_in_mark() {
+        use crate::kit::avatar::Look;
+        let ctx = crate::kit::testing::ctx();
+        let texture = ctx.load_texture("chase", egui::ColorImage::filled([4, 4], egui::Color32::RED), Default::default());
+        let site = with_site(login("Chase Business", "me"), "https://secure.chase.com/login");
+        assert!(matches!(row_look(&site, Some(&texture)), Look::Favicon(_)));
+        assert!(matches!(row_look(&site, None), Look::Brand { mark: Mark::Bank(Bank::Chase), chip: None }));
+        let card = crate::vault_bridge::with_custom_field(&card_branded("Corp", "Visa"), crate::favicon::BANK_DOMAIN_FIELD, "chase.com");
+        assert!(matches!(row_look(&card, Some(&texture)), Look::BankIcon { chip: Some(Net::Visa), .. }));
+        assert!(matches!(row_look(&card, None), Look::Brand { mark: Mark::Bank(Bank::Chase), chip: Some(Net::Visa) }));
     }
 
     #[test]
