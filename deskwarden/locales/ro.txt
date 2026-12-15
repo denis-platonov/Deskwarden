@@ -1083,6 +1083,7 @@ edit.field_preserved_notice = Deskwarden nu poate edita acest tip de câmp și �
 edit.fields_create_notice = Câmpurile personalizate pot fi adăugate după ce acest element a fost salvat.
 edit.slot_add_button = Adaugă…
 edit.slot_add_hint = Alege un câmp de completat. Unul lăsat gol nu se salvează și dispare din nou.
+edit.field_move = Trageți pentru a muta
 edit.slot_remove_button = Elimină
 edit.app_block_heading = Aplicație asociată
 edit.app_path_label = Fișier program

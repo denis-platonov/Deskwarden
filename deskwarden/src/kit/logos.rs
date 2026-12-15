@@ -119,7 +119,9 @@ impl Net {
 
     pub fn colour(self) -> Color32 {
         rgb(match self {
-            Net::Amex => 0x2e77bc,
+            // Its own published blue, so the lettering on a card's face stands
+            // on the colour it was drawn for.
+            Net::Amex => 0x016fd0,
             Net::Diners => 0x0079be,
             Net::Jcb => 0x0b4ea2,
             Net::Visa => 0x1a1f71,
@@ -155,13 +157,14 @@ impl Net {
 
     fn path(self) -> Option<&'static str> {
         match self {
-            Net::Amex => Some(paths::AMERICAN_EXPRESS),
             Net::Diners => Some(paths::DINERS_CLUB),
             Net::Jcb => Some(paths::JCB),
             Net::Visa => Some(paths::VISA),
             Net::Mastercard => Some(paths::MASTERCARD),
             Net::Discover => Some(paths::DISCOVER),
-            Net::Mir | Net::Maestro | Net::UnionPay | Net::RuPay => None,
+            // Its bundled glyph is a white square with the name cut out of it,
+            // which in a tile is a small white box nobody can read.
+            Net::Amex | Net::Mir | Net::Maestro | Net::UnionPay | Net::RuPay => None,
         }
     }
 
@@ -534,8 +537,7 @@ mod tests {
     use super::*;
     use crate::kit::testing::{self, Painted};
 
-    const ALL_PATHS: [(&str, &str); 13] = [
-        ("amex", paths::AMERICAN_EXPRESS),
+    const ALL_PATHS: [(&str, &str); 12] = [
         ("diners", paths::DINERS_CLUB),
         ("jcb", paths::JCB),
         ("visa", paths::VISA),
@@ -562,10 +564,10 @@ mod tests {
     }
 
     #[test]
-    fn the_marks_with_glyphs_are_exactly_the_thirteen() {
+    fn the_marks_with_glyphs_are_exactly_the_twelve() {
         let nets = NETS.iter().filter(|n| n.path().is_some()).count();
         let banks = BANKS.iter().filter(|b| b.path().is_some()).count();
-        assert_eq!((nets, banks), (6, 7));
+        assert_eq!((nets, banks), (5, 7));
         for mark in NETS.map(Mark::Net).into_iter().chain(BANKS.map(Mark::Bank)) {
             assert_eq!(mark.path().is_some(), parsed(mark).is_some(), "{mark:?}");
         }

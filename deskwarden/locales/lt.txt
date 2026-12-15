@@ -1088,6 +1088,7 @@ edit.field_preserved_notice = Deskwarden negali redaguoti šio tipo lauko ir pal
 edit.fields_create_notice = Pasirinktinius laukus galima pridėti, kai šis elementas bus išsaugotas.
 edit.slot_add_button = Pridėti…
 edit.slot_add_hint = Pasirinkite lauką, kurį užpildyti. Tuščias paliktas laukas neišsaugomas ir vėl išnyksta.
+edit.field_move = Vilkite, kad perkeltumėte
 edit.slot_remove_button = Pašalinti
 edit.app_block_heading = Susieta programa
 edit.app_path_label = Programos failas

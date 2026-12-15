@@ -1050,6 +1050,7 @@ edit.field_preserved_notice = Deskwarden bu tür bir alanı düzenleyemez ve old
 edit.fields_create_notice = Özel alanlar, bu öğe kaydedildikten sonra eklenebilir.
 edit.slot_add_button = Ekle…
 edit.slot_add_hint = Doldurulacak bir alan seçin. Boş bırakılan kaydedilmez ve yeniden kaybolur.
+edit.field_move = Taşımak için sürükleyin
 edit.slot_remove_button = Kaldır
 edit.app_block_heading = Eşleşen uygulama
 edit.app_path_label = Program dosyası

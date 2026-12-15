@@ -1109,6 +1109,7 @@ edit.field_preserved_notice = O Deskwarden não consegue editar este tipo de cam
 edit.fields_create_notice = Campos personalizados podem ser adicionados depois que este item for salvo.
 edit.slot_add_button = Adicionar…
 edit.slot_add_hint = Escolha um campo para preencher. Um campo deixado vazio não é salvo e some de novo.
+edit.field_move = Arraste para mover
 edit.slot_remove_button = Remover
 edit.app_block_heading = App associado
 edit.app_path_label = Arquivo de programa

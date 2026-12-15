@@ -1050,6 +1050,7 @@ edit.field_preserved_notice = Deskwarden не може да редактира �
 edit.fields_create_notice = Персонализирани полета могат да се добавят, след като този елемент бъде запазен.
 edit.slot_add_button = Добавяне…
 edit.slot_add_hint = Изберете поле за попълване. Останало празно, то не се запазва и отново изчезва.
+edit.field_move = Преместване с плъзгане
 edit.slot_remove_button = Премахване
 edit.app_block_heading = Свързано приложение
 edit.app_path_label = Програмен файл

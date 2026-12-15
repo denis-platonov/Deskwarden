@@ -1953,7 +1953,9 @@ pub struct EditDraft {
     /// would show up as a diff on every save -- which is exactly what
     /// `vault_bridge::with_app_match` replaces its field in place to avoid.
     /// This vector is built by walking the item once and written back by
-    /// walking itself once; nothing sorts, filters or partitions it.
+    /// walking itself once; nothing sorts, filters or partitions it, and the
+    /// one thing that reorders it is the user, dragging a row -- see
+    /// [`move_field`].
     ///
     /// It holds the roles this form does not draw as well as the two it does
     /// -- see [`FieldRole`]. That is what makes the walk order-preserving:
@@ -5882,7 +5884,117 @@ fn field_name_caption(ui: &mut egui::Ui, name: &mut String) {
     }
 }
 
-/// The custom fields, as rows of name, value and Remove.
+/// The handle a custom field's row is dragged by.
+fn field_move() -> &'static str {
+    crate::i18n::t("edit.field_move")
+}
+
+/// The id of the handle of the row identified by `row_id`.
+fn field_grip_id(row_id: u64) -> egui::Id {
+    egui::Id::new(("custom-field", row_id, "grip"))
+}
+
+/// Where a custom field's row was drawn this frame.
+struct FieldRow {
+    /// Its place in the vector, which counts the rows nobody sees.
+    index: usize,
+    row_id: u64,
+    /// The row's own content, without the rule above it.
+    rect: egui::Rect,
+    /// Behind the row: filled while it is the one being moved.
+    wash: egui::layers::ShapeIdx,
+}
+
+/// The handles, and the move one of them asks for: `(from, to)` in the
+/// vector.
+///
+/// A row trades places with its neighbour as the pointer passes that
+/// neighbour's middle, so the list is always the order a drop would leave. The
+/// middle, because it cannot flicker: whatever the two heights, the pointer is
+/// then still on the far side of the neighbour's new middle. The arrow keys do
+/// the same from the keyboard.
+///
+/// In the margin left of the names, so no row is laid out differently for it,
+/// and not at all for a single row, which has nowhere to go.
+fn field_grips(ui: &mut egui::Ui, rows: &[FieldRow]) -> Option<(usize, usize)> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let p = crate::kit::tokens::palette(ui.ctx());
+    let mut moved = None;
+    for (at, row) in rows.iter().enumerate() {
+        let line = theme::SECTION_FIELD_HEIGHT.min(row.rect.height());
+        let hit = egui::Rect::from_min_size(
+            egui::pos2(row.rect.left() - 14.0, row.rect.top()),
+            egui::vec2(14.0, line),
+        );
+        let id = field_grip_id(row.row_id);
+        let grip = ui.interact(hit, id, egui::Sense::drag());
+        let held = grip.dragged() || grip.is_pointer_button_down_on();
+        let lit = held || grip.hovered() || grip.has_focus();
+        let glyph = egui::Rect::from_center_size(hit.center() - egui::vec2(1.0, 0.0), egui::Vec2::splat(15.0));
+        crate::kit::icon::stroke(ui.painter(), glyph, crate::kit::icon::glyph::GRIP, 2.6, if lit { p.ink } else { p.text_faint });
+        let (above, below) = (at.checked_sub(1).map(|i| &rows[i]), rows.get(at + 1));
+        if held {
+            let band = row.rect.expand2(egui::vec2(0.0, 5.0));
+            let band = egui::Rect::from_min_max(egui::pos2(hit.left() + 2.0, band.top()), egui::pos2(band.right() + 6.0, band.bottom()));
+            ui.painter().set(row.wash, egui::epaint::RectShape::filled(band, egui::CornerRadius::same(10), p.blue_wash));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if let Some(pointer) = grip.interact_pointer_pos().filter(|_| grip.dragged()) {
+            if let Some(next) = below.filter(|next| pointer.y > next.rect.center().y) {
+                moved = Some((row.index, next.index));
+            } else if let Some(previous) = above.filter(|previous| pointer.y < previous.rect.center().y) {
+                moved = Some((row.index, previous.index));
+            }
+            // A long list follows the pointer past its edge.
+            ui.scroll_to_rect(egui::Rect::from_center_size(egui::pos2(row.rect.left(), pointer.y), egui::vec2(1.0, 90.0)), None);
+        }
+        if grip.has_focus() {
+            // The arrows move the row here, not the focus.
+            let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+            let pressed = |key| ui.input(|i| i.key_pressed(key));
+            let to = if pressed(egui::Key::ArrowDown) {
+                below
+            } else if pressed(egui::Key::ArrowUp) {
+                above
+            } else {
+                None
+            };
+            moved = to.map(|to| (row.index, to.index)).or(moved);
+        }
+        if !held {
+            grip.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text(field_move());
+        }
+    }
+    if moved.is_some() {
+        // The rows below were drawn in the old order.
+        ui.ctx().request_repaint();
+    }
+    moved
+}
+
+/// Moves the field at `from` to `to`, the others keeping their order.
+///
+/// **A card's PIN stays the first field so named**: that is how
+/// `vault_bridge::card_pin_index` knows it, and its row is not shown here, so
+/// a second `PIN` dragged above it would become the card's PIN unseen.
+fn move_field(fields: &mut Vec<FieldDraft>, from: usize, to: usize) {
+    let field = fields.remove(from);
+    fields.insert(to, field);
+    let named_pin = |f: &FieldDraft| f.name.trim().eq_ignore_ascii_case(crate::vault_bridge::CARD_PIN_FIELD);
+    let pin = fields.iter().position(|f| f.role == FieldRole::CardPin);
+    if let (Some(pin), Some(first)) = (pin, fields.iter().position(named_pin)) {
+        if first < pin {
+            let pin = fields.remove(pin);
+            fields.insert(first, pin);
+        }
+    }
+}
+
+/// The custom fields, as rows of name, value and Remove, each dragged into
+/// place by the handle at its left (see [`field_grips`]).
 ///
 /// # What 8a draws here that this does not
 ///
@@ -5951,7 +6063,12 @@ fn custom_fields_block(
     // answered to its predecessor's id. What actually protects the widget
     // state is that the `id_salt` below is [`FieldDraft::row_id`] and not `i`.
     let mut remove: Option<usize> = None;
+    let mut rows: Vec<FieldRow> = Vec::new();
     for (i, field) in fields.iter_mut().enumerate() {
+        let wash = ui.painter().add(egui::Shape::Noop);
+        let row_id = field.row_id();
+        // Where the row's own first line starts, below its rule.
+        let mut top = f32::INFINITY;
         match field.role {
             FieldRole::Internal | FieldRole::CardPin => continue,
             FieldRole::Preserved => {
@@ -5960,6 +6077,7 @@ fn custom_fields_block(
                 // blank label.
                 let name = if field.name.is_empty() { crate::i18n::t("detail.unnamed_field") } else { field.name.as_str() };
                 form::section_row(ui, name, |ui| {
+                    top = ui.max_rect().top();
                     ui.label(RichText::new(field_preserved_notice()).size(13.0).color(p.text_muted));
                 });
             }
@@ -5972,7 +6090,6 @@ fn custom_fields_block(
                 // Save is held until it changes -- see
                 // `EditDraft::pin_name_fault`.
                 let pin_fault = card && field.claims_card_pin();
-                let row_id = field.row_id();
                 let FieldDraft { name, value, reveal, linked, .. } = field;
                 // A scope of its own, because every row draws the same
                 // widgets: two boxes and a button. Without one egui gives all
@@ -6001,6 +6118,7 @@ fn custom_fields_block(
                 form::section_row_keyed(
                     ui,
                     |ui| {
+                        top = ui.cursor().top();
                         ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("custom-field", row_id, "name"))), |ui| {
                             field_name_caption(ui, name);
                         });
@@ -6060,9 +6178,19 @@ fn custom_fields_block(
                 );
             }
         }
+        let across = ui.max_rect().x_range();
+        rows.push(FieldRow {
+            index: i,
+            row_id,
+            rect: egui::Rect::from_x_y_ranges(across, top..=ui.min_rect().bottom().max(top)),
+            wash,
+        });
     }
+    let moved = field_grips(ui, &rows);
     if let Some(i) = remove {
         fields.remove(i);
+    } else if let Some((from, to)) = moved {
+        move_field(fields, from, to);
     }
 
     // **Wrapped, not `horizontal`.** The two captions plus their padding are
@@ -26292,6 +26420,98 @@ mod edit_pane_layout_tests {
 
         let names: Vec<&str> = draft.fields.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["first", "third"], "the wrong row was removed");
+    }
+
+    fn named_fields(names: &[&str]) -> EditDraft {
+        let mut draft = EditDraft::empty_of(ItemKind::Login);
+        for name in names {
+            let mut field = FieldDraft::new_for(FieldRole::Text, ItemKind::Login);
+            field.name = (*name).to_string();
+            draft.fields.push(field);
+        }
+        draft
+    }
+
+    fn names_of(draft: &EditDraft) -> Vec<&str> {
+        draft.fields.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    /// **A custom field is dragged to a new place**, the list showing the
+    /// order a drop would leave at every step, and the form knows it changed.
+    #[test]
+    fn a_custom_field_is_dragged_to_a_new_place() {
+        for pane in [egui::vec2(MIN_PANE_WIDTH, UNCULLED_PANE_HEIGHT), egui::vec2(900.0, UNCULLED_PANE_HEIGHT)] {
+            let ctx = styled_context(pane);
+            let mut draft = named_fields(&["first", "second", "third"]).seal();
+            let _ = frame(&ctx, pane, &mut draft, false, &[]);
+            let painted = frame(&ctx, pane, &mut draft, false, &[]);
+            let grip = |draft: &EditDraft, i: usize| {
+                ctx.read_response(field_grip_id(draft.fields[i].row_id())).expect("the row has no handle").rect
+            };
+            let start = grip(&draft, 0);
+            assert!(start.right() <= painted.rect_of("first").left() + 0.5, "the handle covers the name");
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let from = start.center();
+            let mut at = from;
+            let _ = frame(&ctx, pane, &mut draft, false, &[egui::Event::PointerMoved(from), button(from, true)]);
+            let half = egui::pos2(from.x, (from.y + grip(&draft, 1).center().y) / 2.0);
+            let _ = frame(&ctx, pane, &mut draft, false, &[egui::Event::PointerMoved(half)]);
+            assert_eq!(names_of(&draft), ["first", "second", "third"], "a row moved before it passed another");
+            let end = grip(&draft, 2).bottom() + 40.0;
+            while at.y < end {
+                at.y += 6.0;
+                let _ = frame(&ctx, pane, &mut draft, false, &[egui::Event::PointerMoved(at)]);
+            }
+            assert_eq!(names_of(&draft), ["second", "third", "first"]);
+            let still = frame(&ctx, pane, &mut draft, false, &[]);
+            assert_eq!(names_of(&draft), ["second", "third", "first"], "the order flickers under a still pointer");
+            assert!(still.rect_of("first").top() > still.rect_of("third").top());
+            let _ = frame(&ctx, pane, &mut draft, false, &[button(at, false)]);
+            assert!(draft.is_dirty(), "a new order is not offered for saving");
+            // And back up by the keyboard, the handle still holding the row.
+            ctx.memory_mut(|m| m.request_focus(field_grip_id(draft.fields[2].row_id())));
+            let up = egui::Event::Key {
+                key: egui::Key::ArrowUp,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for _ in 0..2 {
+                let _ = frame(&ctx, pane, &mut draft, false, &[]);
+                let _ = frame(&ctx, pane, &mut draft, false, std::slice::from_ref(&up));
+            }
+            assert_eq!(names_of(&draft), ["first", "second", "third"]);
+            assert!(!draft.is_dirty(), "the order it opened with is not a change");
+        }
+    }
+
+    /// One field has nowhere to go and gets no handle.
+    #[test]
+    fn a_single_custom_field_has_no_handle() {
+        let pane = egui::vec2(MIN_PANE_WIDTH, UNCULLED_PANE_HEIGHT);
+        let ctx = styled_context(pane);
+        let mut draft = named_fields(&["only"]);
+        let _ = frame(&ctx, pane, &mut draft, false, &[]);
+        assert!(ctx.read_response(field_grip_id(draft.fields[0].row_id())).is_none());
+    }
+
+    /// Moving a field past ones nobody sees keeps them, and a card's PIN stays
+    /// the first field of that name.
+    #[test]
+    fn a_moved_field_never_takes_the_cards_pin_place() {
+        let mut draft = named_fields(&["a", "PIN", "b", "pin"]);
+        draft.fields[1].role = FieldRole::CardPin;
+        move_field(&mut draft.fields, 2, 0);
+        assert_eq!(names_of(&draft), ["b", "a", "PIN", "pin"]);
+        move_field(&mut draft.fields, 3, 0);
+        assert_eq!(draft.fields[0].role, FieldRole::CardPin, "a second PIN became the card's");
+        assert_eq!(names_of(&draft), ["PIN", "pin", "b", "a"]);
     }
 
     /// **A removal does not hand the rows below it the removed row's widget

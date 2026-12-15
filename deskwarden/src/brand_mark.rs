@@ -218,15 +218,20 @@ impl Mark {
     /// reversed version. Only the dark pixels turn, so Discover's orange ball,
     /// Diners Club's blue emblem and RuPay's arrows keep their colours.
     ///
-    /// **A mark that brings its own ground is left alone** -- American
-    /// Express, JCB, UnionPay: its lettering is already light on that ground,
-    /// and turning the dark parts would lose it.
+    /// **A mark that brings its own ground keeps its colours** -- JCB,
+    /// UnionPay: its lettering is already light on that ground, and turning
+    /// the dark parts would lose it. One that is only white on a single flat
+    /// colour, American Express's, drops the ground instead, so the lettering
+    /// stands on the card itself rather than in a box.
     pub fn for_a_dark_face(&self) -> Option<Mark> {
         let captionless = self.without_caption();
         let mark = captionless.as_ref().unwrap_or(self);
         let inked = mark.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 127).count();
         let has_ground = inked as f32 > (mark.width * mark.height) as f32 * GROUND_COVERAGE;
-        if has_ground || !mark.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 127 && too_dark_for_a_card(*p)) {
+        if has_ground {
+            return mark.white_off_its_ground().or(captionless);
+        }
+        if !mark.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 127 && too_dark_for_a_card(*p)) {
             return captionless;
         }
         let mut turned = mark.clone();
@@ -236,6 +241,43 @@ impl Mark {
             }
         }
         Some(turned)
+    }
+
+    /// The white artwork of a mark that is white on one flat colour, with that
+    /// colour made clear; `None` for a mark with any third colour in it.
+    ///
+    /// How white a pixel is becomes how opaque it is, so the soft edges the
+    /// file blends towards its ground blend towards the card instead.
+    fn white_off_its_ground(&self) -> Option<Mark> {
+        let pixels = self.rgba.as_chunks::<4>().0;
+        // The ground is the commonest colour that is not white.
+        let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
+        for &[r, g, b, a] in pixels {
+            if a > 127 && r.min(g).min(b) < 200 {
+                *counts.entry([r, g, b]).or_default() += 1;
+            }
+        }
+        let ground = counts.into_iter().max_by_key(|(colour, n)| (*n, *colour))?.0.map(f32::from);
+        let to_white = ground.map(|c| 255.0 - c);
+        let length = to_white.iter().map(|d| d * d).sum::<f32>();
+        let (mut strays, mut white) = (0usize, 0usize);
+        let mut rgba = Vec::with_capacity(self.rgba.len());
+        for &[r, g, b, a] in pixels {
+            let from_ground = [f32::from(r) - ground[0], f32::from(g) - ground[1], f32::from(b) - ground[2]];
+            let dot = from_ground.iter().zip(&to_white).map(|(x, d)| x * d).sum::<f32>();
+            let share = (dot / length).clamp(0.0, 1.0);
+            let off: f32 = from_ground.iter().zip(&to_white).map(|(x, d)| (x - share * d).powi(2)).sum();
+            strays += usize::from(a > 127 && off.sqrt() > GROUND_TOLERANCE as f32);
+            white += usize::from(a > 127 && share > 0.5);
+            // A trace of white is the ground's own noise, not lettering.
+            let alpha = if share > 0.04 { (f32::from(a) * share).round() as u8 } else { 0 };
+            rgba.extend_from_slice(&[255, 255, 255, alpha]);
+        }
+        if strays * 100 > pixels.len() || white * 20 < pixels.len() {
+            return None;
+        }
+        let (width, height, rgba) = trim_to_ink(self.width, self.height, rgba);
+        Some(Mark { width, height, rgba, kind: MarkKind::Isolated, ink_top: 0.0, ink_bottom: height as f32 })
     }
 
     /// This mark resampled to exactly `width` x `height` pixels, as
@@ -831,6 +873,39 @@ pub(crate) mod tests {
         // Beside dark lettering, the colour still stays.
         let mixed = bars(&[[31, 28, 28], [169, 42, 32]]).for_a_dark_face().expect("dark lettering");
         assert_eq!(mixed.rgba[20 * 4..][..4], [169, 42, 32, 255]);
+    }
+
+    /// **American Express is its white lettering alone**, with no blue box: the
+    /// ground is clear, the soft edge between is half clear, and the letters
+    /// are whole. A third colour on the tile, JCB's and UnionPay's case, keeps
+    /// the tile.
+    #[test]
+    fn white_lettering_comes_off_its_flat_ground() {
+        let (blue, white, edge) = ([1, 111, 208, 255], [255, 255, 255, 255], [128, 183, 232, 255]);
+        let mut rgba = Vec::new();
+        for _ in 0..20 {
+            for x in 0..40 {
+                rgba.extend_from_slice(&match x {
+                    10 => edge,
+                    11..=20 | 30 => white,
+                    _ => blue,
+                });
+            }
+        }
+        let mut tile =
+            Mark { width: 40, height: 20, rgba, kind: MarkKind::OnGround, ink_top: 0.0, ink_bottom: 20.0 };
+        let face = tile.for_a_dark_face().expect("the blue box is still drawn");
+        // Trimmed to the lettering: the edge at 10 to the stroke at 30.
+        assert_eq!((face.width, face.height), (21, 20));
+        assert!((120..=136).contains(&face.rgba[3]), "the edge is {} opaque", face.rgba[3]);
+        assert_eq!(face.rgba[5 * 4..][..4], [255, 255, 255, 255]);
+        assert_eq!(face.rgba[15 * 4 + 3], 0, "the ground between the letters is not clear");
+        for row in 0..20 {
+            for x in 0..4 {
+                tile.rgba[(row * 40 + x) * 4..][..4].copy_from_slice(&[200, 20, 40, 255]);
+            }
+        }
+        assert!(tile.for_a_dark_face().is_none(), "a tile of several colours lost its ground");
     }
 
     /// A tile with its own ground keeps it, though the ground is dark: white

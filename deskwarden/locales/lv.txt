@@ -1088,6 +1088,7 @@ edit.field_preserved_notice = Deskwarden nevar rediģēt šāda veida lauku un a
 edit.fields_create_notice = Pielāgotos laukus var pievienot pēc šī vienuma saglabāšanas.
 edit.slot_add_button = Pievienot…
 edit.slot_add_hint = Izvēlieties aizpildāmo lauku. Tukšs atstāts lauks netiek saglabāts un pazūd atkal.
+edit.field_move = Velciet, lai pārvietotu
 edit.slot_remove_button = Noņemt
 edit.app_block_heading = Saistītā lietotne
 edit.app_path_label = Programmas fails

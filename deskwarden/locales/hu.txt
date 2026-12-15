@@ -1050,6 +1050,7 @@ edit.field_preserved_notice = A Deskwarden ezt a fajta mezőt nem tudja szerkesz
 edit.fields_create_notice = Egyéni mezők az elem mentése után adhatók hozzá.
 edit.slot_add_button = Hozzáadás…
 edit.slot_add_hint = Válasszon kitöltendő mezőt. Az üresen hagyott nem kerül mentésre, és újra eltűnik.
+edit.field_move = Húzza az áthelyezéshez
 edit.slot_remove_button = Eltávolítás
 edit.app_block_heading = Párosított alkalmazás
 edit.app_path_label = Programfájl

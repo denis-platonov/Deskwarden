@@ -1015,6 +1015,7 @@ edit.field_preserved_notice = Deskwarden tidak dapat menyunting jenis medan ini 
 edit.fields_create_notice = Medan tersuai boleh ditambah selepas item ini disimpan.
 edit.slot_add_button = Tambah…
 edit.slot_add_hint = Pilih medan untuk diisi. Yang dibiarkan kosong tidak disimpan, dan hilang semula.
+edit.field_move = Seret untuk mengalihkan
 edit.slot_remove_button = Alih keluar
 edit.app_block_heading = Apl dipadankan
 edit.app_path_label = Fail program

@@ -387,6 +387,8 @@ pub mod glyph {
     pub const SCAN: &str = "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10";
     pub const WEB: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18";
     pub const CHEVRON_RIGHT: &str = "M9 18l6-6-6-6";
+    /// Six dots in two columns: the handle a row is dragged by.
+    pub const GRIP: &str = "M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01";
     /// Three dots, each a round-capped stroke a hundredth long.
     pub const MORE: &str = "M5 12h.01M12 12h.01M19 12h.01";
     pub const WIFI_OFF: &str = "M1 1l22 22M16.7 11.1A10.9 10.9 0 0 1 19 12.6M5 12.6a10.9 10.9 0 0 1 5.2-2.5M10.7 5A16 16 0 0 1 22.6 9M1.4 9a15.9 15.9 0 0 1 4.7-2.9M8.5 16.1a5 5 0 0 1 7 0M12 20h.01";
@@ -405,7 +407,7 @@ pub mod glyph {
     /// The lock screen's Windows Hello button (Lucide `fingerprint`, ISC).
     pub const FINGERPRINT: &str = "M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2";
     /// Every glyph, named, for tests and the kit sheet.
-    pub const ALL_GLYPHS: [(&str, &str); 47] = [
+    pub const ALL_GLYPHS: [(&str, &str); 48] = [
         ("all", ALL),
         ("fav", FAV),
         ("login", LOGIN),
@@ -441,6 +443,7 @@ pub mod glyph {
         ("web", WEB),
         ("chevron-right", CHEVRON_RIGHT),
         ("more", MORE),
+        ("grip", GRIP),
         ("wifi-off", WIFI_OFF),
         ("contactless", CONTACTLESS),
         ("camera", CAMERA),

@@ -1084,6 +1084,7 @@ edit.field_preserved_notice = Deskwarden не може да уређује ов�
 edit.fields_create_notice = Прилагођена поља могу да се додају када се ова ставка сачува.
 edit.slot_add_button = Додај…
 edit.slot_add_hint = Изаберите поље за попуњавање. Оно које остане празно не чува се и поново нестаје.
+edit.field_move = Превуците за премештање
 edit.slot_remove_button = Уклони
 edit.app_block_heading = Повезана апликација
 edit.app_path_label = Програмска датотека

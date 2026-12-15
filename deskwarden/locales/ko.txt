@@ -1020,6 +1020,7 @@ edit.field_preserved_notice = Deskwarden은 이 유형의 필드를 편집할 �
 edit.fields_create_notice = 사용자 지정 필드는 이 항목을 저장한 후에 추가할 수 있습니다.
 edit.slot_add_button = 추가…
 edit.slot_add_hint = 채울 필드를 선택하세요. 비워 둔 필드는 저장되지 않고 다시 사라집니다.
+edit.field_move = 끌어서 이동
 edit.slot_remove_button = 제거
 edit.app_block_heading = 연결된 앱
 edit.app_path_label = 프로그램 파일

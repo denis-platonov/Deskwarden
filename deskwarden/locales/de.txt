@@ -1075,6 +1075,7 @@ edit.field_preserved_notice = Deskwarden kann diese Art von Feld nicht bearbeite
 edit.fields_create_notice = Benutzerdefinierte Felder können hinzugefügt werden, sobald dieser Eintrag gespeichert wurde.
 edit.slot_add_button = Hinzufügen…
 edit.slot_add_hint = Wähle ein Feld zum Ausfüllen. Ein leer gelassenes wird nicht gespeichert und verschwindet wieder.
+edit.field_move = Zum Verschieben ziehen
 edit.slot_remove_button = Entfernen
 edit.app_block_heading = Zugeordnete App
 edit.app_path_label = Programmdatei

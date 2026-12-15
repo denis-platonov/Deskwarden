@@ -1054,6 +1054,7 @@ edit.field_preserved_notice = Deskwarden kan ikke redigere denne slags felt og l
 edit.fields_create_notice = Brugerdefinerede felter kan tilføjes, når dette emne er gemt.
 edit.slot_add_button = Tilføj…
 edit.slot_add_hint = Vælg et felt at udfylde. Et, der er tomt, gemmes ikke og forsvinder igen.
+edit.field_move = Træk for at flytte
 edit.slot_remove_button = Fjern
 edit.app_block_heading = Matchet app
 edit.app_path_label = Programfil

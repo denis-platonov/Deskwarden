@@ -1118,6 +1118,7 @@ edit.field_preserved_notice = Deskwarden не вміє змінювати пол
 edit.fields_create_notice = Користувацькі поля можна додати після збереження цього запису.
 edit.slot_add_button = Додати…
 edit.slot_add_hint = Виберіть поле для заповнення. Залишене порожнім не зберігається й знову зникає.
+edit.field_move = Перетягніть, щоб перемістити
 edit.slot_remove_button = Видалити
 edit.app_block_heading = Прив’язана програма
 edit.app_path_label = Файл програми

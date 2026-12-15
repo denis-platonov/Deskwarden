@@ -1109,6 +1109,7 @@ edit.field_preserved_notice = Deskwarden ne peut pas modifier ce type de champ e
 edit.fields_create_notice = Les champs personnalisés peuvent être ajoutés une fois cet élément enregistré.
 edit.slot_add_button = Ajouter…
 edit.slot_add_hint = Choisissez un champ à remplir. Un champ laissé vide n'est pas enregistré et disparaît de nouveau.
+edit.field_move = Faire glisser pour déplacer
 edit.slot_remove_button = Retirer
 edit.app_block_heading = Appli associée
 edit.app_path_label = Fichier programme

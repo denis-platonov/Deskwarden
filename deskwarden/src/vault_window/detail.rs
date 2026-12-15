@@ -7292,17 +7292,18 @@ fn card_hero(
     if let Some(net) = net {
         let middle = egui::pos2(inner.right(), inner.bottom() - 17.0 * k);
         if !network.is_some_and(|brand| crate::card_mark::paint_face_mark(ui, brand, 26.0 * k, middle)) {
-            use crate::kit::logos::{paint_aligned, Label, Mark};
+            use crate::kit::logos::{paint_aligned, Label, Mark, Net};
+            let short = matches!(net, Net::Mir | Net::Amex);
             paint_aligned(
                 ui.painter(),
                 middle,
                 egui::Align::Max,
                 egui::vec2(76.0 * k * 0.86, 30.0 * k),
-                // Mir has no picture and is three letters: at the size the long
-                // names take it was half as big as every other network.
-                if net == crate::kit::logos::Net::Mir { 28.0 } else { 20.0 } * k,
+                // Three or four letters, larger than the long names are set:
+                // at their size Mir was half as big as every other network.
+                if short { 28.0 } else { 20.0 } * k,
                 Mark::Net(net),
-                Label::Long,
+                if short { Label::Short } else { Label::Long },
             );
         }
     }

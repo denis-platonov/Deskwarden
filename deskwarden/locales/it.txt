@@ -1109,6 +1109,7 @@ edit.field_preserved_notice = Deskwarden non può modificare questo tipo di camp
 edit.fields_create_notice = I campi personalizzati si possono aggiungere dopo aver salvato questo elemento.
 edit.slot_add_button = Aggiungi…
 edit.slot_add_hint = Scegli un campo da compilare. Se lo lasci vuoto non viene salvato e sparisce di nuovo.
+edit.field_move = Trascina per spostare
 edit.slot_remove_button = Rimuovi
 edit.app_block_heading = App associata
 edit.app_path_label = File di programma

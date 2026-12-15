@@ -1015,6 +1015,7 @@ edit.field_preserved_notice = Deskwarden không sửa được loại trường 
 edit.fields_create_notice = Có thể thêm trường tùy chỉnh sau khi mục này được lưu.
 edit.slot_add_button = Thêm…
 edit.slot_add_hint = Chọn một trường để điền. Trường để trống sẽ không được lưu và sẽ biến mất.
+edit.field_move = Kéo để di chuyển
 edit.slot_remove_button = Xóa
 edit.app_block_heading = Ứng dụng đã liên kết
 edit.app_path_label = Tệp chương trình

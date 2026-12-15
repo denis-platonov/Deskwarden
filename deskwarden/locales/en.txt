@@ -1106,6 +1106,7 @@ edit.field_preserved_notice = Deskwarden cannot edit this kind of field and leav
 edit.fields_create_notice = Custom fields can be added once this item has been saved.
 edit.slot_add_button = Add…
 edit.slot_add_hint = Pick a field to fill in. One left empty is not saved, and goes away again.
+edit.field_move = Drag to move
 edit.slot_remove_button = Remove
 edit.app_block_heading = Matched app
 edit.app_path_label = Program file

@@ -695,7 +695,8 @@ const FACE_MAX_STRETCH: f32 = 1.35;
 /// runs wider.
 ///
 /// The face is always dark towards this corner, so dark lettering is drawn
-/// white and the black word under Mastercard's circles is left off; see
+/// white, the black word under Mastercard's circles is left off and American
+/// Express's lettering stands on the card without its blue box; see
 /// [`brand_mark::Mark::for_a_dark_face`].
 pub fn paint_face_mark(ui: &egui::Ui, brand: CardBrand, height: f32, right_middle: egui::Pos2) -> bool {
     let Some(logo) = logo(ui, brand) else { return false };
@@ -1203,11 +1204,15 @@ mod tests {
             }
         }
         let captioned = crate::brand_mark::tests::png_of(256, 199, &rgba);
+        // Visa's: navy letters cropped tight, clear between them.
+        let letters: Vec<u8> = (0..256 * 83)
+            .flat_map(|i| if (i % 256) / 16 % 2 == 0 || i % 256 == 255 { [20, 52, 203, 255] } else { [0; 4] })
+            .collect();
+        let wordmark = crate::brand_mark::tests::png_of(256, 83, &letters);
         let (ctx, _marks) = ctx_with_marks(
             true,
-            &[(CardBrand::Visa, on_ground_png(256, 83, 40)), (CardBrand::Mastercard, captioned)],
+            &[(CardBrand::Visa, wordmark), (CardBrand::Mastercard, captioned)],
         );
-        assert!(logo_of(&ctx, CardBrand::Visa).face.is_none(), "a mark on its own ground is drawn as it is");
         let face = |brand| {
             let output = ctx.run_ui(raw(), |ui| {
                 assert!(paint_face_mark(ui, brand, height, egui::pos2(200.0, 100.0)));

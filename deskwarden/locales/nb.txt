@@ -1080,6 +1080,7 @@ edit.field_preserved_notice = Deskwarden kan ikke redigere denne typen felt og l
 edit.fields_create_notice = Egendefinerte felt kan legges til når dette elementet er lagret.
 edit.slot_add_button = Legg til…
 edit.slot_add_hint = Velg et felt å fylle ut. Et som står tomt, lagres ikke og forsvinner igjen.
+edit.field_move = Dra for å flytte
 edit.slot_remove_button = Fjern
 edit.app_block_heading = Koblet app
 edit.app_path_label = Programfil

@@ -201,7 +201,7 @@ mod tests {
     fn a_brand_tile_is_the_networks_colour_with_its_label() {
         let (label, bg, italic) = network(CardBrand::Visa).expect("visa has a tile");
         assert_eq!((label, bg, italic), ("VISA", rgb(0x1a1f71), true));
-        assert_eq!(network(CardBrand::AmericanExpress).unwrap().1, rgb(0x2e77bc));
+        assert_eq!(network(CardBrand::AmericanExpress).unwrap().1, rgb(0x016fd0));
         assert!(network(CardBrand::Other).is_none());
         // Mir has no bundled glyph, so its tile is its label.
         let look = Look::Brand { mark: Mark::Net(Net::Mir), chip: None };

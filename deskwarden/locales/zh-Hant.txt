@@ -1020,6 +1020,7 @@ edit.field_preserved_notice = Deskwarden 無法編輯此類欄位，會原樣保
 edit.fields_create_notice = 儲存此項目後即可新增自訂欄位。
 edit.slot_add_button = 新增…
 edit.slot_add_hint = 選擇要填寫的欄位。留空的欄位不會被儲存，並會再次消失。
+edit.field_move = 拖曳以移動
 edit.slot_remove_button = 移除
 edit.app_block_heading = 關聯的應用程式
 edit.app_path_label = 程式檔案

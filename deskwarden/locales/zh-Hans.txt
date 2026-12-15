@@ -1020,6 +1020,7 @@ edit.field_preserved_notice = Deskwarden 无法编辑此类字段，会原样保
 edit.fields_create_notice = 保存此项目后即可添加自定义字段。
 edit.slot_add_button = 添加…
 edit.slot_add_hint = 选择要填写的字段。留空的字段不会被保存，并会再次消失。
+edit.field_move = 拖动以移动
 edit.slot_remove_button = 移除
 edit.app_block_heading = 关联的应用
 edit.app_path_label = 程序文件

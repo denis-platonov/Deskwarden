@@ -1050,6 +1050,7 @@ edit.field_preserved_notice = Το Deskwarden δεν μπορεί να επεξ�
 edit.fields_create_notice = Τα προσαρμοσμένα πεδία μπορούν να προστεθούν αφού αποθηκευτεί αυτό το στοιχείο.
 edit.slot_add_button = Προσθήκη…
 edit.slot_add_hint = Επιλέξτε ένα πεδίο για συμπλήρωση. Ένα που μένει κενό δεν αποθηκεύεται και εξαφανίζεται ξανά.
+edit.field_move = Σύρετε για μετακίνηση
 edit.slot_remove_button = Αφαίρεση
 edit.app_block_heading = Αντιστοιχισμένη εφαρμογή
 edit.app_path_label = Αρχείο προγράμματος

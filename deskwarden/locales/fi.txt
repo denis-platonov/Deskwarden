@@ -1054,6 +1054,7 @@ edit.field_preserved_notice = Deskwarden ei voi muokata tämän tyyppistä kentt
 edit.fields_create_notice = Mukautettuja kenttiä voi lisätä, kun tämä kohde on tallennettu.
 edit.slot_add_button = Lisää…
 edit.slot_add_hint = Valitse täytettävä kenttä. Tyhjäksi jätettyä ei tallenneta, ja se katoaa taas.
+edit.field_move = Siirrä vetämällä
 edit.slot_remove_button = Poista
 edit.app_block_heading = Yhdistetty sovellus
 edit.app_path_label = Ohjelmatiedosto

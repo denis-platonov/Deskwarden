@@ -1118,6 +1118,7 @@ edit.field_preserved_notice = Deskwarden nie potrafi edytować tego rodzaju pola
 edit.fields_create_notice = Pola niestandardowe można dodać po zapisaniu tego elementu.
 edit.slot_add_button = Dodaj…
 edit.slot_add_hint = Wybierz pole do wypełnienia. Pole pozostawione puste nie jest zapisywane i znów znika.
+edit.field_move = Przeciągnij, aby przenieść
 edit.slot_remove_button = Usuń
 edit.app_block_heading = Dopasowana aplikacja
 edit.app_path_label = Plik programu

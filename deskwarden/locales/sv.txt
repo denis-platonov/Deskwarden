@@ -1054,6 +1054,7 @@ edit.field_preserved_notice = Deskwarden kan inte redigera den här typen av fä
 edit.fields_create_notice = Egna fält kan läggas till när objektet har sparats.
 edit.slot_add_button = Lägg till…
 edit.slot_add_hint = Välj ett fält att fylla i. Ett som lämnas tomt sparas inte och försvinner igen.
+edit.field_move = Dra för att flytta
 edit.slot_remove_button = Ta bort
 edit.app_block_heading = Matchad app
 edit.app_path_label = Programfil

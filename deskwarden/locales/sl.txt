@@ -1118,6 +1118,7 @@ edit.field_preserved_notice = Deskwarden te vrste polja ne more urejati in jo pu
 edit.fields_create_notice = Polja po meri je mogoče dodati, ko bo ta element shranjen.
 edit.slot_add_button = Dodaj…
 edit.slot_add_hint = Izberite polje za izpolnitev. Prazno polje se ne shrani in spet izgine.
+edit.field_move = Povlecite za premik
 edit.slot_remove_button = Odstrani
 edit.app_block_heading = Povezana aplikacija
 edit.app_path_label = Programska datoteka

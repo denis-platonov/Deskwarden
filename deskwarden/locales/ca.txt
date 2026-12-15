@@ -1083,6 +1083,7 @@ edit.field_preserved_notice = Deskwarden no pot editar aquest tipus de camp i el
 edit.fields_create_notice = Els camps personalitzats es poden afegir un cop desat aquest element.
 edit.slot_add_button = Afegeix…
 edit.slot_add_hint = Tria un camp per omplir. Si en deixes un de buit no es desa i torna a desaparèixer.
+edit.field_move = Arrossega per moure
 edit.slot_remove_button = Elimina
 edit.app_block_heading = Aplicació vinculada
 edit.app_path_label = Fitxer de programa

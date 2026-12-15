@@ -1075,6 +1075,7 @@ edit.field_preserved_notice = Deskwarden kan dit soort veld niet bewerken en laa
 edit.fields_create_notice = Aangepaste velden kunnen worden toegevoegd zodra dit item is opgeslagen.
 edit.slot_add_button = Toevoegen…
 edit.slot_add_hint = Kies een veld om in te vullen. Een leeg gelaten veld wordt niet opgeslagen en verdwijnt weer.
+edit.field_move = Sleep om te verplaatsen
 edit.slot_remove_button = Verwijderen
 edit.app_block_heading = Gekoppelde app
 edit.app_path_label = Programmabestand

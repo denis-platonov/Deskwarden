@@ -1020,6 +1020,7 @@ edit.field_preserved_notice = Deskwarden はこの種類のフィールドを編
 edit.fields_create_notice = カスタムフィールドは、このアイテムを保存した後に追加できます。
 edit.slot_add_button = 追加…
 edit.slot_add_hint = 入力するフィールドを選択してください。空のままのフィールドは保存されず、消えます。
+edit.field_move = ドラッグして移動
 edit.slot_remove_button = 削除
 edit.app_block_heading = 関連付けたアプリ
 edit.app_path_label = プログラムファイル

@@ -1015,6 +1015,7 @@ edit.field_preserved_notice = Deskwarden tidak dapat mengedit jenis kolom ini da
 edit.fields_create_notice = Kolom kustom dapat ditambahkan setelah item ini disimpan.
 edit.slot_add_button = Tambah…
 edit.slot_add_hint = Pilih kolom untuk diisi. Kolom yang dibiarkan kosong tidak disimpan, dan hilang lagi.
+edit.field_move = Seret untuk memindahkan
 edit.slot_remove_button = Hapus
 edit.app_block_heading = Aplikasi tercocok
 edit.app_path_label = Berkas program

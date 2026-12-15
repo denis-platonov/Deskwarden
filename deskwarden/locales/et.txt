@@ -1054,6 +1054,7 @@ edit.field_preserved_notice = Deskwarden ei oska seda tüüpi välja muuta ja j�
 edit.fields_create_notice = Kohandatud välju saab lisada pärast selle kirje salvestamist.
 edit.slot_add_button = Lisa…
 edit.slot_add_hint = Vali täidetav väli. Tühjaks jäetud välja ei salvestata ja see kaob uuesti.
+edit.field_move = Lohista teisaldamiseks
 edit.slot_remove_button = Eemalda
 edit.app_block_heading = Seotud rakendus
 edit.app_path_label = Programmifail

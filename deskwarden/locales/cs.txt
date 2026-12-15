@@ -1084,6 +1084,7 @@ edit.field_preserved_notice = Deskwarden tento druh pole upravit neumí a nechá
 edit.fields_create_notice = Vlastní pole lze přidat po uložení této položky.
 edit.slot_add_button = Přidat…
 edit.slot_add_hint = Vyberte pole k vyplnění. Pole ponechané prázdné se neuloží a zase zmizí.
+edit.field_move = Přesunout tažením
 edit.slot_remove_button = Odebrat
 edit.app_block_heading = Spárovaná aplikace
 edit.app_path_label = Soubor programu
