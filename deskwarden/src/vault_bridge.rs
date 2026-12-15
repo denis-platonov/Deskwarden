@@ -1184,6 +1184,26 @@ pub fn has_app_match_field(item: &VaultItem) -> bool {
         .any(|f| f.name.as_deref() == Some(APP_MATCH_FIELD_NAME))
 }
 
+/// Eligibility for an opt-in binding, checked again on the backend's own read.
+pub fn can_bind_login(item: &VaultItem) -> bool {
+    ItemKind::of(item) == ItemKind::Login
+        && item.login.is_some()
+        && may_edit(item)
+        && !has_app_match_field(item)
+        && ["deletedDate", "archivedDate"].iter().all(|key| {
+            item.other.get(*key).is_none_or(serde_json::Value::is_null)
+        })
+}
+
+/// Never fall back to an unconditional PUT when the read lacks a revision.
+pub(crate) fn checked_binding(id: &str, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
+    let revision = item.other.get(REVISION_DATE_KEY).and_then(serde_json::Value::as_str);
+    if item.id != id || !can_bind_login(item) || revision.is_none_or(|s| s.trim().is_empty()) {
+        return Err(VaultError::Http("cannot safely bind this login".into()));
+    }
+    Ok(with_app_match(item, m))
+}
+
 pub fn extract_app_match(item: &VaultItem) -> Option<AppMatch> {
     item.fields
         .iter()
@@ -2244,6 +2264,12 @@ impl VaultBridge {
     /// this is [`Self::update_item`] with the body built for it.
     pub fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         self.update_item(&with_app_match(item, m))
+    }
+
+    pub fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        let current = self.get_item(id)?;
+        let bound = checked_binding(id, &current, m)?;
+        self.update_item(&with_revision_date_from(&bound, &current))
     }
 
     pub fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
@@ -4821,6 +4847,20 @@ mod tests {
         let bridge = VaultBridge::new(server.url());
         let new_item = NewItem::ssh_key("deploy", "PRIV", "PUB", "FP", None);
         assert_eq!(bridge.create_item(&new_item).unwrap().id, "9");
+    }
+
+    #[test]
+    fn conditional_bind_never_puts_without_a_revision() {
+        let mut server = crate::test_http::server();
+        let get = server.mock("GET", "/object/item/1")
+            .with_body(r#"{"success":true,"data":{"id":"1","name":"A","type":1,"login":{}}}"#)
+            .create();
+        let put = server.mock("PUT", "/object/item/1").expect(0).create();
+        let bridge = VaultBridge::new(server.url());
+        let m = AppMatch::for_process("new.exe", TriggerMode::Prompt);
+        assert!(matches!(bridge.bind_if_unbound("1", &m), Err(VaultError::Http(_))));
+        get.assert();
+        put.assert();
     }
 
     #[test]

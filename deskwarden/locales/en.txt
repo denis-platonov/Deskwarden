@@ -402,6 +402,9 @@ scratch.caption = scratch window
 # ---- main.rs (message boxes the daemon raises) ----
 main.second_lock_exit = Your vault is locked and Deskwarden has closed.\n\nStart Deskwarden again to sign back in.
 main.remove_account_warning = Remove {label} from Deskwarden?\n\nThis signs that account out and DELETES its local Bitwarden profile from this computer, including its saved session and its Windows Hello quick unlock. Your vault on the server is not touched, and you can sign in to this account again afterwards.\n\nThis cannot be undone.
+main.link_app_title = Remember this login?
+main.link_app_body = Link the login you just used to {app}? This saves a rule in your vault for all windows with that process name.
+main.link_app_failed = Could not save the app link. Check the login and try again.
 main.remove_account_title = Deskwarden: remove account
 main.cannot_start_title = Deskwarden cannot start
 main.vault_window_failed = Could not open the vault window.\n\nDeskwarden could not start the process that draws it. Please try Open Vault again.

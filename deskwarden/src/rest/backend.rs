@@ -1010,6 +1010,15 @@ impl VaultBackend for RestBackend {
         self.update_item(&with_app_match(item, m))
     }
 
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        // update_item would fetch again and rebase onto an unchecked revision.
+        let (record, keys) = self.one_record(id)?;
+        let bound = crate::vault_bridge::checked_binding(id, &record.item, m)?;
+        self.write_through(&record, bound, &keys, |client, state, cipher| {
+            client.update_cipher(&mut state.session, id, cipher)
+        })
+    }
+
     /// **Cost: one full sync, then one `POST /api/folders`.**
     ///
     /// The sync is for the keys and nothing else -- a folder name is
@@ -3489,6 +3498,55 @@ pub mod tests {
         let item = backend.get_item("live-1").expect("the item");
         assert_eq!(item.folder_id.as_deref(), Some("f1"), "the fixture starts filed");
         backend.move_item_to_folder(&item, None).expect("the move lands");
+        put.assert();
+    }
+
+    #[test]
+    fn conditional_bind_rejects_a_match_added_after_the_offer() {
+        let (mut server, backend) = logged_in();
+        let offered = backend.get_item("live-1").unwrap();
+        assert!(crate::vault_bridge::can_bind_login(&offered));
+        let get = server
+            .mock("GET", "/api/ciphers/live-1")
+            .with_body(fixture_cipher_with_field(
+                "live-1", "Changed", crate::app_match::APP_MATCH_FIELD_NAME, "malformed",
+            ))
+            .create();
+        let put = server.mock("PUT", "/api/ciphers/live-1").create();
+        let m = AppMatch::for_process("new.exe", crate::app_match::TriggerMode::Prompt);
+        assert!(backend.bind_if_unbound(&offered.id, &m).is_err());
+        get.assert();
+        assert!(!put.matched());
+    }
+
+    #[test]
+    fn conditional_bind_rejects_trash_and_archive_before_put() {
+        let (mut server, backend) = logged_in();
+        let m = AppMatch::for_process("new.exe", crate::app_match::TriggerMode::Prompt);
+        for id in ["trash-1", "arch-1"] {
+            let path = format!("/api/ciphers/{id}");
+            let put = server.mock("PUT", path.as_str()).create();
+            assert!(backend.bind_if_unbound(id, &m).is_err());
+            assert!(!put.matched());
+        }
+    }
+
+    #[test]
+    fn conditional_bind_quotes_the_checked_revision_without_a_second_get() {
+        let (mut server, backend) = logged_in();
+        let revision = "2025-05-05T00:00:00.000000Z";
+        let current = cipher("live-1", "Changed", &serde_json::json!({"revisionDate": revision}));
+        let get = server.mock("GET", "/api/ciphers/live-1")
+            .with_body(current.to_string()).expect(1).create();
+        let put = server.mock("PUT", "/api/ciphers/live-1")
+            .match_request(move |request| {
+                let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+                body["lastKnownRevisionDate"] == revision && body["fields"][0].is_object()
+            })
+            .with_body(current.to_string()).create();
+        let m = AppMatch::for_process("new.exe", crate::app_match::TriggerMode::Prompt);
+        backend.bind_if_unbound("live-1", &m).unwrap();
+        get.assert();
         put.assert();
     }
 

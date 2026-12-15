@@ -110,6 +110,10 @@ pub trait VaultBackend: Send + Sync {
     /// never arrived at -- and it would be invisible.
     fn list_vault(&self) -> Result<crate::vault_cache::VaultSnapshot, VaultError>;
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError>;
+    /// A backend without a revision-checked write must not emulate it with set_app_match.
+    fn bind_if_unbound(&self, _id: &str, _m: &AppMatch) -> Result<VaultItem, VaultError> {
+        Err(VaultError::Http("conditional app binding is unsupported".into()))
+    }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError>;
     fn update_folder(&self, id: &str, name: &str) -> Result<Folder, VaultError>;
     fn delete_folder(&self, id: &str) -> Result<(), VaultError>;
@@ -214,6 +218,9 @@ impl VaultBackend for VaultBridge {
     }
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         VaultBridge::set_app_match(self, item, m)
+    }
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        VaultBridge::bind_if_unbound(self, id, m)
     }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
         VaultBridge::create_folder(self, name)
@@ -394,6 +401,9 @@ impl VaultBackend for CachingBackend {
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         self.inner.set_app_match(item, m)
     }
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        self.inner.bind_if_unbound(id, m)
+    }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
         self.inner.create_folder(name)
     }
@@ -476,6 +486,9 @@ impl VaultBackend for Box<dyn VaultBackend> {
     }
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         (**self).set_app_match(item, m)
+    }
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        (**self).bind_if_unbound(id, m)
     }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
         (**self).create_folder(name)
@@ -675,6 +688,9 @@ impl VaultBackend for LateBoundBackend {
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         self.with(|b| b.set_app_match(item, m))
     }
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        self.with(|b| b.bind_if_unbound(id, m))
+    }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
         self.with(|b| b.create_folder(name))
     }
@@ -771,6 +787,9 @@ impl VaultBackend for SharedLateBoundBackend {
     }
     fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<VaultItem, VaultError> {
         (**self).set_app_match(item, m)
+    }
+    fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<VaultItem, VaultError> {
+        (**self).bind_if_unbound(id, m)
     }
     fn create_folder(&self, name: &str) -> Result<Folder, VaultError> {
         (**self).create_folder(name)

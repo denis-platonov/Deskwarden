@@ -372,6 +372,9 @@ scratch.caption = Testfenster
 
 main.second_lock_exit = Dein Tresor ist gesperrt und Deskwarden wurde geschlossen.\n\nStarte Deskwarden erneut, um dich wieder anzumelden.
 main.remove_account_warning = {label} aus Deskwarden entfernen?\n\nDadurch wird das Konto abgemeldet und sein lokales Bitwarden-Profil von diesem Computer GELÖSCHT, einschließlich der gespeicherten Sitzung und der schnellen Entsperrung mit Windows Hello. Dein Tresor auf dem Server bleibt unberührt, und du kannst dich danach wieder an diesem Konto anmelden.\n\nDies kann nicht rückgängig gemacht werden.
+main.link_app_title = Anmeldung merken?
+main.link_app_body = Die gerade verwendete Anmeldung mit {app} verknüpfen? Die Regel gilt für alle Fenster mit diesem Prozessnamen und wird im Tresor gespeichert.
+main.link_app_failed = Die Zuordnung konnte nicht gespeichert werden. Prüfe den Eintrag und versuche es erneut.
 main.remove_account_title = Deskwarden: Konto entfernen
 main.cannot_start_title = Deskwarden kann nicht starten
 main.vault_window_failed = Das Tresorfenster konnte nicht geöffnet werden.\n\nDeskwarden konnte den Prozess, der es zeichnet, nicht starten. Bitte versuche „Tresor öffnen“ erneut.

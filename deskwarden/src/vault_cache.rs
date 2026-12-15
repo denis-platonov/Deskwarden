@@ -1369,25 +1369,28 @@ impl VaultCache {
     ///    call sites live in `vault_window/`, which neither pass owned;
     ///    changing their return types stays a recorded follow-up.
     pub fn set_app_match(&self, item: &VaultItem, m: &AppMatch) -> Result<AppMatchWrite, VaultError> {
-        self.persisting(|| self.set_app_match_writing(item, m))
+        self.persisting(|| {
+            let saved = self.bridge.set_app_match(item, m)?;
+            self.write_through_app_match(&item.id, saved)
+        })
     }
 
-    /// [`Self::set_app_match`]'s body. Separated only so that the disk
-    /// rewrite happens after this returns and therefore after the
-    /// snapshot guard below is released -- see [`Self::persisting`].
-    fn set_app_match_writing(&self, item: &VaultItem, m: &AppMatch) -> Result<AppMatchWrite, VaultError> {
-        // The SERVER's copy, not `with_app_match(item, m)`. The two agree on
-        // every field the app cares about, and differ on the one that decides
-        // whether the NEXT write of this item is accepted at all -- see
-        // `vault_bridge`'s `REVISION_DATE_KEY`.
-        let saved = self.bridge.set_app_match(item, m)?;
+    /// Only the backend may decide whether the login is still unbound.
+    pub fn bind_if_unbound(&self, id: &str, m: &AppMatch) -> Result<AppMatchWrite, VaultError> {
+        self.persisting(|| {
+            let saved = self.bridge.bind_if_unbound(id, m)?;
+            self.write_through_app_match(id, saved)
+        })
+    }
+
+    fn write_through_app_match(&self, id: &str, saved: VaultItem) -> Result<AppMatchWrite, VaultError> {
         let mut snapshot = self.lock();
         if !snapshot.populated {
             drop(snapshot);
             log::warn!(
                 "saved an app match onto vault item {} but the cache holds no snapshot to write \
                  it through to; the vault has it and any populate will bring it in",
-                item.id
+                id
             );
             return Ok(AppMatchWrite::ServerOnly);
         }
@@ -1397,10 +1400,10 @@ impl VaultCache {
         // fact shared, and that the variant had been justified on it.
         // The distinction that IS genuinely useful between them is
         // diagnostic, so it lives in these two log lines, not in the type.
-        match snapshot.items.iter().position(|i| i.id == item.id) {
+        match snapshot.items.iter().position(|i| i.id == id) {
             Some(at) => {
                 snapshot.items[at] = saved;
-                snapshot.note_item_write(&item.id, false);
+                snapshot.note_item_write(id, false);
                 Ok(AppMatchWrite::WroteThrough)
             }
             None => {
@@ -1410,7 +1413,7 @@ impl VaultCache {
                      id -- a populate's fetch dropped it, which needs the item to have stopped \
                      existing AFTER the server accepted this write, so a later sync will NOT \
                      bring the match back. Nothing rebuilt from the cache alone will have it",
-                    item.id
+                    id
                 );
                 Ok(AppMatchWrite::ServerOnly)
             }
