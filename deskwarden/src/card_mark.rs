@@ -303,8 +303,9 @@ struct Logo {
     /// size is found while painting.
     textures: Mutex<Vec<egui::TextureHandle>>,
     /// The symbol without the caption under it, for a mark that has one: what
-    /// a card's face draws. See [`brand_mark::Mark::without_caption`].
-    symbol: Option<Arc<Logo>>,
+    /// a card's face draws, in colours that show on a dark card. `None` when
+    /// the mark is that already. See [`brand_mark::Mark::for_a_dark_face`].
+    face: Option<Arc<Logo>>,
 }
 
 impl Logo {
@@ -314,7 +315,7 @@ impl Logo {
             size: egui::vec2(mark.width as f32, mark.height as f32),
             ink_top: mark.ink_top,
             ink_bottom: mark.ink_bottom,
-            symbol: mark.without_caption().map(|symbol| Arc::new(Logo::new(brand, symbol))),
+            face: mark.for_a_dark_face().map(|face| Arc::new(Logo::new(brand, face))),
             mark,
             textures: Mutex::new(Vec::new()),
         }
@@ -679,32 +680,48 @@ fn draw_logo(ui: &egui::Ui, logo: &Logo, at: egui::Rect) {
 /// face, before it crowds the number above it.
 const FACE_MAX_GROWTH: f32 = 1.6;
 
+/// The most a long wordmark may stand past Visa's width on a card's face.
+/// Discover's is twice as long for its height, and held to Visa's width it had
+/// half of Visa's area.
+const FACE_MAX_STRETCH: f32 = 1.35;
+
 /// The network's mark on a card's FACE, its right edge at `right_middle`.
 /// `false`, and nothing drawn, when the brand has no picture.
 ///
 /// [`paint_mark`] gives every logo one height, which a line of text needs; on
 /// the face, where the mark stands alone, it left Mastercard with under half
-/// of wide Visa's area. Here a logo covers the AREA a `height`-tall Visa does:
-/// Visa is as it was, a compact mark stands taller, and none is wider than
-/// Visa. A caption under a symbol is left off: the word under Mastercard's
-/// circles is black, unreadable on a dark card, and only shrank the circles.
+/// of wide Visa's area. Here every logo covers the AREA a `height`-tall Visa
+/// does, as near as its shape allows: a compact one stands taller, a long one
+/// runs wider.
+///
+/// The face is always dark towards this corner, so dark lettering is drawn
+/// white and the black word under Mastercard's circles is left off; see
+/// [`brand_mark::Mark::for_a_dark_face`].
 pub fn paint_face_mark(ui: &egui::Ui, brand: CardBrand, height: f32, right_middle: egui::Pos2) -> bool {
     let Some(logo) = logo(ui, brand) else { return false };
-    let logo = logo.symbol.as_ref().unwrap_or(&logo);
-    let size = face_size(logo.size, height);
-    let size = whole_pixels(size, ui.ctx().pixels_per_point());
+    let logo = logo.face.as_ref().unwrap_or(&logo);
+    let size = whole_pixels(face_size(logo.size, height), ui.ctx().pixels_per_point());
     let right = right_middle - egui::vec2(pad_x(height), 0.0);
     draw_logo(ui, logo, egui::Align2::RIGHT_CENTER.anchor_size(right, size));
     true
+}
+
+/// How much width [`paint_face_mark`] takes left of `right_middle`, its
+/// padding included, so the text beside it can stop short. `None` when the
+/// brand has no picture.
+pub fn face_mark_width(ui: &egui::Ui, brand: CardBrand, height: f32) -> Option<f32> {
+    let logo = logo(ui, brand)?;
+    let logo = logo.face.as_ref().unwrap_or(&logo);
+    Some(whole_pixels(face_size(logo.size, height), ui.ctx().pixels_per_point()).x + pad_x(height))
 }
 
 /// How large a picture `source` pixels in size is on the face; see
 /// [`paint_face_mark`].
 fn face_size(source: egui::Vec2, height: f32) -> egui::Vec2 {
     let inner = (height - 2.0 * LOGO_INSET).max(1.0);
-    let widest = LOGO_BOX_ASPECT * inner;
+    let visa = LOGO_BOX_ASPECT * inner;
     let aspect = source.x.max(1.0) / source.y.max(1.0);
-    let tall = (widest * inner / aspect).sqrt().min(inner * FACE_MAX_GROWTH).min(widest / aspect);
+    let tall = (visa * inner / aspect).sqrt().min(inner * FACE_MAX_GROWTH).min(visa * FACE_MAX_STRETCH / aspect);
     egui::vec2(tall * aspect, tall)
 }
 
@@ -1190,7 +1207,7 @@ mod tests {
             true,
             &[(CardBrand::Visa, on_ground_png(256, 83, 40)), (CardBrand::Mastercard, captioned)],
         );
-        assert!(logo_of(&ctx, CardBrand::Visa).symbol.is_none(), "Visa has no caption to leave off");
+        assert!(logo_of(&ctx, CardBrand::Visa).face.is_none(), "a mark on its own ground is drawn as it is");
         let face = |brand| {
             let output = ctx.run_ui(raw(), |ui| {
                 assert!(paint_face_mark(ui, brand, height, egui::pos2(200.0, 100.0)));
@@ -1206,8 +1223,33 @@ mod tests {
         assert!((shape - 256.0 / 159.0).abs() < 0.06, "the circles are drawn {shape} wide to tall: {mastercard:?}");
         assert!((visa.height() - (height - 2.0 * LOGO_INSET)).abs() < 1.1, "Visa changed size: {visa:?}");
         assert!((visa.right() - mastercard.right()).abs() < 1.1, "the right edges differ: {visa:?}, {mastercard:?}");
-        // And a long wordmark is still no wider than Visa's room.
-        assert!(face_size(egui::vec2(256.0, 42.0), height).x <= LOGO_BOX_ASPECT * height);
+    }
+
+    /// **Every network's picture is one size on a card's face.** The shapes
+    /// are the published artwork's. Discover's, six times as wide as it is
+    /// tall, is the one that cannot reach Visa's area without running across
+    /// the card; it had half of it.
+    #[test]
+    fn every_network_is_as_big_as_visa_on_a_cards_face() {
+        let area = |w: f32, h: f32| {
+            let size = face_size(egui::vec2(w, h), 26.0);
+            size.x * size.y
+        };
+        let visa = area(256.0, 83.0);
+        for (name, w, h, least) in [
+            ("American Express", 256.0, 116.0, 0.97),
+            ("Diners Club", 256.0, 66.0, 0.97),
+            ("Discover", 256.0, 42.0, 0.9),
+            ("JCB", 256.0, 197.0, 0.97),
+            ("Maestro and Mastercard", 256.0, 159.0, 0.97),
+            ("RuPay", 256.0, 67.0, 0.97),
+            ("UnionPay", 256.0, 160.0, 0.97),
+        ] {
+            let share = area(w, h) / visa;
+            assert!((least..1.03).contains(&share), "{name} covers {share} of Visa's area");
+        }
+        // However long the file, the width stays bounded.
+        assert!(face_size(egui::vec2(2000.0, 50.0), 26.0).x < 26.0 * LOGO_BOX_ASPECT * FACE_MAX_STRETCH);
     }
 
     /// **No logo may cost the item name more room than the widest word

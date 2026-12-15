@@ -123,6 +123,20 @@
 //! window that closed *without* a new one arriving would be alarming; this is
 //! a relaunch, and it looks like one.
 //!
+//! # The outgoing copy's vault window is closed by the INCOMING one
+//!
+//! The vault window is a process of its own (`--ui vault`) and outlives its
+//! daemon on purpose, so an outgoing copy that only exits leaves its window on
+//! screen, vault and all, behind the new copy's. [`close_leftover_windows`]
+//! ends it, run by `main` once this launch is the one Deskwarden.
+//!
+//! Not by the outgoing copy as it stands down, which looks like the natural
+//! place: [`stand_down_for_install`] sends that same signal from INSIDE the
+//! vault window when the user updates from Preferences, and an answer that
+//! closed the window would end the update along with it. The incoming side
+//! also covers what the outgoing one cannot: a window left by a crash, or by
+//! a version too old to know this rule.
+//!
 //! # The self-update handover is untouched
 //!
 //! `updater::launch_installer` releases the mutex immediately before spawning
@@ -778,7 +792,50 @@ fn image_name_of(path: &str) -> String {
 /// showed up later only as a process that was no longer there is the kind of
 /// thing that costs somebody an afternoon.
 fn end_other_deskwardens() -> usize {
-    end_others_with(&ForceEnv::production(), crate::app_profile::active())
+    end_others_with(&ForceEnv::production(), crate::app_profile::active(), Ending::EveryCopy)
+}
+
+/// Ends every vault window an earlier Deskwarden left behind, returning how
+/// many. **One copy, and the latest one launched**: see the module docs.
+///
+/// For `main` alone, after [`resolve`] has made this process the one
+/// Deskwarden and before it opens a window of its own. Every window found then
+/// is therefore somebody else's, and none has a daemon left to save through.
+///
+/// All of [`end_other_deskwardens`]' checks apply, and one more: the process
+/// must BE a window ([`is_a_window`]). A third copy launched in the same
+/// second is waiting for this one to leave, and the latest launch wins.
+pub fn close_leftover_windows() -> usize {
+    end_others_with(&ForceEnv::production(), crate::app_profile::active(), Ending::WindowsOnly)
+}
+
+/// Which of the processes it finds [`end_others_with`] may end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// Any copy: the running one would not stand down.
+    EveryCopy,
+    /// Only vault windows whose daemon has gone.
+    WindowsOnly,
+}
+
+/// Whether `pid` is a vault window: it holds its "on screen" name, or, while
+/// hidden, the event it is shown again through. See [`crate::ui_show`].
+fn is_a_window(pid: u32) -> bool {
+    (crate::vault_service::windows_env().is_held)(&crate::ui_show::visible_name(pid))
+        || event_exists(&crate::ui_show::signal_name(pid))
+}
+
+/// Whether a named event exists, without signalling it or keeping a handle.
+fn event_exists(name: &str) -> bool {
+    unsafe {
+        match OpenEventW(EVENT_MODIFY_STATE, false, &HSTRING::from(name)) {
+            Ok(handle) => {
+                let _ = CloseHandle(handle);
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 /// Everything [`end_other_deskwardens`] asks of the system, as `fn` pointers,
@@ -804,6 +861,8 @@ struct ForceEnv<H> {
     image_path_of: fn(&H) -> Option<String>,
     /// Which test profile a pid runs under, given this process's.
     profile_of: fn(u32, Option<&crate::app_profile::Profile>) -> crate::app_profile::CandidateProfile,
+    /// Whether a pid is a vault window; see [`is_a_window`].
+    is_a_window: fn(u32) -> bool,
     /// `TerminateProcess` on the opened process, reporting whether it worked.
     terminate: fn(&H) -> bool,
 }
@@ -819,6 +878,7 @@ impl ForceEnv<ProcessHandle> {
             open: ProcessHandle::open,
             image_path_of: ProcessHandle::image_path,
             profile_of,
+            is_a_window,
             terminate: ProcessHandle::terminate,
         }
     }
@@ -826,7 +886,11 @@ impl ForceEnv<ProcessHandle> {
 
 /// [`end_other_deskwardens`] over `env`, as the process running under
 /// `my_profile`.
-fn end_others_with<H>(env: &ForceEnv<H>, my_profile: Option<&crate::app_profile::Profile>) -> usize {
+fn end_others_with<H>(
+    env: &ForceEnv<H>,
+    my_profile: Option<&crate::app_profile::Profile>,
+    ending: Ending,
+) -> usize {
     let Some(mine) = (env.my_image_name)() else {
         log::warn!(
             "cannot end the running Deskwarden: this process's own executable name could not \
@@ -894,19 +958,32 @@ fn end_others_with<H>(env: &ForceEnv<H>, my_profile: Option<&crate::app_profile:
             );
             continue;
         }
-        log::warn!(
-            "ending Deskwarden pid {pid} ({path}) with TerminateProcess, because it could not \
-             be asked to stand down and this launch is the one the user just started. It runs \
-             NO shutdown: its `bw serve` dies with it (kill-on-close job object, so no \
-             decrypted vault is left served on localhost), but a password it had copied stays \
-             on the clipboard until that copy's own clipboard timer clears it -- and this \
-             process cannot clear a clipboard it cannot show is its own"
-        );
+        match ending {
+            Ending::WindowsOnly if !(env.is_a_window)(pid) => {
+                log::debug!("pid {pid} is named {mine} but is not a vault window; leaving it alone");
+                continue;
+            }
+            Ending::WindowsOnly => log::info!(
+                "closing vault window pid {pid}, left open by a Deskwarden that is no longer running"
+            ),
+            Ending::EveryCopy => log::warn!(
+                "ending Deskwarden pid {pid} ({path}) with TerminateProcess, because it could not \
+                 be asked to stand down and this launch is the one the user just started. It runs \
+                 NO shutdown: its `bw serve` dies with it (kill-on-close job object, so no \
+                 decrypted vault is left served on localhost), but a password it had copied stays \
+                 on the clipboard until that copy's own clipboard timer clears it -- and this \
+                 process cannot clear a clipboard it cannot show is its own"
+            ),
+        }
         if (env.terminate)(&process) {
             ended += 1;
         }
     }
 
+    if ending == Ending::WindowsOnly {
+        // No window left over is the ordinary launch, and not worth a line.
+        return ended;
+    }
     if seen == 0 {
         log::warn!(
             "the app mutex is held but no other process named {mine} is running in this logon \
@@ -1724,7 +1801,7 @@ mod tests {
             Some(1)
         }
         pub fn listed(_: &str, _: u32) -> Vec<u32> {
-            vec![10, 11, 12, 13, 14]
+            vec![10, 11, 12, 13, 14, 15]
         }
         pub fn open(pid: u32) -> Option<u32> {
             (pid != 14).then_some(1000 + pid)
@@ -1735,7 +1812,7 @@ mod tests {
         /// The real classification, over invented markers.
         pub fn profile(pid: u32, mine: Option<&Profile>) -> CandidateProfile {
             let any = match pid {
-                10 => Probe::Absent,
+                10 | 15 => Probe::Absent,
                 13 => Probe::Unknown,
                 _ => Probe::Present,
             };
@@ -1766,6 +1843,8 @@ mod tests {
             open: invented::open,
             image_path_of: invented::path,
             profile_of,
+            // The test profile's window and the default copy's.
+            is_a_window: |pid| matches!(pid, 11 | 15),
             terminate: invented::end,
         }
     }
@@ -1773,12 +1852,17 @@ mod tests {
     /// The handles ending by force ended through, as the process running
     /// under `profile`.
     fn ended_as(profile: Option<&str>, profile_of: ProfileOf) -> Vec<u32> {
+        ended_by(profile, profile_of, Ending::EveryCopy)
+    }
+
+    /// [`ended_as`], ending only what `ending` says.
+    fn ended_by(profile: Option<&str>, profile_of: ProfileOf, ending: Ending) -> Vec<u32> {
         let _serial = invented::SERIALISE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         invented::ENDED.lock().unwrap().clear();
         let profile = profile.map(|name| {
             crate::app_profile::parse(Some(std::ffi::OsStr::new(name))).unwrap().unwrap()
         });
-        let count = end_others_with(&invented_env(profile_of), profile.as_ref());
+        let count = end_others_with(&invented_env(profile_of), profile.as_ref(), ending);
         let ended = std::mem::take(&mut *invented::ENDED.lock().unwrap());
         assert_eq!(count, ended.len(), "the count does not match what was ended");
         ended
@@ -1797,7 +1881,48 @@ mod tests {
     /// copy that will not stand down -- what it always did.
     #[test]
     fn the_default_copy_ends_only_default_copies() {
-        assert_eq!(ended_as(None, invented::profile), vec![1010]);
+        assert_eq!(ended_as(None, invented::profile), vec![1010, 1015]);
+    }
+
+    /// **A new copy closes the windows the last one left, and only those.**
+    /// Not another copy still starting (10): launched later than this one, it
+    /// is the one that stays. Not another profile's window, and nothing whose
+    /// profile cannot be read.
+    #[test]
+    fn only_leftover_windows_of_this_profile_are_closed() {
+        assert_eq!(ended_by(None, invented::profile, Ending::WindowsOnly), vec![1015]);
+        assert_eq!(ended_by(Some("rc"), invented::profile, Ending::WindowsOnly), vec![1011]);
+        assert_eq!(ended_by(None, invented::unreadable, Ending::WindowsOnly), Vec::<u32>::new());
+    }
+
+    /// A window is known by the names it really holds, on screen or hidden,
+    /// and a process holding neither is not one.
+    #[test]
+    fn a_window_is_known_on_screen_and_hidden() {
+        let (shown, hidden, neither) = (fake_pid(3), fake_pid(4), fake_pid(5));
+        let on_screen = (crate::vault_service::windows_env().hold)(&crate::ui_show::visible_name(shown))
+            .expect("control: could not hold the name");
+        let signal = (crate::ui_show::ShowEnv::production().create)(&crate::ui_show::signal_name(hidden))
+            .expect("control: could not create the event");
+        assert!(is_a_window(shown), "a window on screen was not recognised");
+        assert!(is_a_window(hidden), "a hidden window was not recognised");
+        assert!(!is_a_window(neither));
+        assert!(!signal.wait(0), "asking whether a hidden window exists showed it");
+        drop((on_screen, signal));
+        assert!(!is_a_window(shown) && !is_a_window(hidden), "asking kept the name alive");
+    }
+
+    /// `main` closes them once it is the one Deskwarden and before it can have
+    /// a window of its own, and never in a window's own process.
+    #[test]
+    fn main_closes_leftover_windows_before_it_opens_one() {
+        let source = include_str!("main.rs");
+        let body = &source[source.find("fn main() {").expect("control: no `main`")..];
+        let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("`main` has no {needle:?}"));
+        let close = at(concat!("single_instance::", "close_leftover_windows();"));
+        assert!(at("run_as_a_ui_process(") < close, "a vault window would close itself");
+        assert!(at(concat!("single_instance::", "resolve(")) < close);
+        assert!(close < at(concat!("single_instance::", "listen_for_takeover()")));
     }
 
     /// When no process's profile can be read, a test copy ends nothing.
@@ -1817,7 +1942,7 @@ mod tests {
         let body = &source[at..];
         let body = &body[..body.find("\n}\n").expect("control: the function never closes")];
         assert!(
-            body.contains(concat!("end_others_with(&ForceEnv::production(), ", "crate::app_profile::active())")),
+            body.contains(concat!("end_others_with(&ForceEnv::production(), ", "crate::app_profile::active(), Ending::EveryCopy)")),
             "ending by force is no longer run over the real system as this process's profile"
         );
         let production = &source[source
@@ -1828,6 +1953,7 @@ mod tests {
             "            open: ProcessHandle::open,",
             "            image_path_of: ProcessHandle::image_path,",
             "            profile_of,",
+            "            is_a_window,",
             "            terminate: ProcessHandle::terminate,",
         ] {
             assert!(production.contains(field), "the real seam lost {field:?}");

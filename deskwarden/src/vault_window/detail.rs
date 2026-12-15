@@ -7209,7 +7209,8 @@ fn card_hero(
     // The columns share the room left of the network's box. Expires and the
     // code keep their natural widths; the holder takes what is left, and an
     // overlong name ends in an ellipsis rather than pushing them off.
-    let limit = if net.is_some() { inner.right() - 76.0 * k - 8.0 * k } else { inner.right() };
+    let mark_width = network.and_then(|brand| crate::card_mark::face_mark_width(ui, brand, 26.0 * k)).unwrap_or(76.0 * k);
+    let limit = if net.is_some() { inner.right() - mark_width.max(76.0 * k) - 8.0 * k } else { inner.right() };
     let natural = |label: &str, value: &str| galley(label_role, label, faint).size().x.max(galley(value_role, value, white).size().x);
     let others = natural(hero_expires(), &columns[1].1) + natural(hero_code(), &columns[2].1) + (16.0 * 2.0 + 32.0) * k;
     let holder_room = (limit - inner.left() - others).max(24.0 * k);
@@ -7297,7 +7298,9 @@ fn card_hero(
                 middle,
                 egui::Align::Max,
                 egui::vec2(76.0 * k * 0.86, 30.0 * k),
-                20.0 * k,
+                // Mir has no picture and is three letters: at the size the long
+                // names take it was half as big as every other network.
+                if net == crate::kit::logos::Net::Mir { 28.0 } else { 20.0 } * k,
                 Mark::Net(net),
                 Label::Long,
             );

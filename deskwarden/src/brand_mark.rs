@@ -208,6 +208,36 @@ impl Mark {
         Some(Mark { width, height, rgba, kind: MarkKind::Isolated, ink_top: 0.0, ink_bottom: height as f32 })
     }
 
+    /// This mark as a dark card's face draws it, or `None` when that is how it
+    /// is already: no caption (the word under Mastercard's circles is black,
+    /// and only shrank them), and dark lettering in white.
+    ///
+    /// The published artwork is drawn for white paper: Visa's and RuPay's
+    /// words are navy, Discover's and Diners Club's black, and on a card they
+    /// all but vanish. White lettering on a dark ground is each network's own
+    /// reversed version. Only the dark pixels turn, so Discover's orange ball,
+    /// Diners Club's blue emblem and RuPay's arrows keep their colours.
+    ///
+    /// **A mark that brings its own ground is left alone** -- American
+    /// Express, JCB, UnionPay: its lettering is already light on that ground,
+    /// and turning the dark parts would lose it.
+    pub fn for_a_dark_face(&self) -> Option<Mark> {
+        let captionless = self.without_caption();
+        let mark = captionless.as_ref().unwrap_or(self);
+        let inked = mark.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 127).count();
+        let has_ground = inked as f32 > (mark.width * mark.height) as f32 * GROUND_COVERAGE;
+        if has_ground || !mark.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 127 && too_dark_for_a_card(*p)) {
+            return captionless;
+        }
+        let mut turned = mark.clone();
+        for pixel in turned.rgba.as_chunks_mut::<4>().0 {
+            if too_dark_for_a_card(*pixel) {
+                pixel[..3].fill(255);
+            }
+        }
+        Some(turned)
+    }
+
     /// This mark resampled to exactly `width` x `height` pixels, as
     /// PREMULTIPLIED RGBA ready for `egui::ColorImage::from_rgba_premultiplied`.
     ///
@@ -261,6 +291,22 @@ impl Mark {
         }
         out
     }
+}
+
+/// How much of its rectangle a mark covers before it is read as bringing its
+/// own ground. [`MarkKind`] cannot say: a wordmark cropped tight, as the
+/// published ones are, has no clear border and reads as `OnGround`. The published wordmarks cover about
+/// half, Mastercard's circles 80%, UnionPay's slanted tile 87%.
+const GROUND_COVERAGE: f32 = 0.84;
+
+/// Whether a colour disappears into a dark card: the navies and near-blacks.
+/// Reds are never asked, because they stand out by hue, and the shaded edge of
+/// Discover's ball is as dark as Visa's blue.
+fn too_dark_for_a_card(pixel: [u8; 4]) -> bool {
+    let linear = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+    let [r, g, b, _] = pixel;
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    luminance < 0.12 && i32::from(r) <= i32::from(g.max(b)) + 24
 }
 
 /// The directories a mark is looked for in, **in the order they are
@@ -748,6 +794,58 @@ pub(crate) mod tests {
         let mark = normalise(&png_of(32, 16, &rgba)).expect("decodes");
         assert_eq!(mark.kind, MarkKind::OnGround);
         assert_eq!((mark.ink_top, mark.ink_bottom), (0.0, 16.0));
+    }
+
+    /// A mark of `colours` in equal upright bars with clear gaps between.
+    fn bars(colours: &[[u8; 3]]) -> Mark {
+        let width = colours.len() * 20;
+        let mut rgba = vec![0u8; width * 20 * 4];
+        for y in 0..20 {
+            for (i, c) in colours.iter().enumerate() {
+                for x in 0..10 {
+                    rgba[(y * width + i * 20 + x) * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                }
+            }
+        }
+        Mark { width, height: 20, rgba, kind: MarkKind::Isolated, ink_top: 0.0, ink_bottom: 20.0 }
+    }
+
+    /// **Dark lettering is white on a card, and nothing else changes colour.**
+    /// The colours are the published artwork's own.
+    #[test]
+    fn dark_lettering_turns_white_on_a_card_and_colours_stay() {
+        for (name, dark) in [
+            ("Visa", [20, 52, 203]),
+            ("RuPay", [27, 50, 129]),
+            ("Discover", [31, 28, 28]),
+            ("Diners Club", [35, 31, 32]),
+        ] {
+            let mut mark = bars(&[dark]);
+            // Cropped tight, as the published files are; see `GROUND_COVERAGE`.
+            mark.kind = MarkKind::OnGround;
+            let face = mark.for_a_dark_face().unwrap_or_else(|| panic!("{name} stays dark"));
+            assert_eq!(face.rgba[..4], [255, 255, 255, 255], "{name}");
+        }
+        let kept = [[0, 121, 190], [246, 130, 31], [169, 42, 32], [0, 140, 68], [235, 0, 27], [0, 162, 233]];
+        assert!(bars(&kept).for_a_dark_face().is_none(), "a colour that shows on a card was changed");
+        // Beside dark lettering, the colour still stays.
+        let mixed = bars(&[[31, 28, 28], [169, 42, 32]]).for_a_dark_face().expect("dark lettering");
+        assert_eq!(mixed.rgba[20 * 4..][..4], [169, 42, 32, 255]);
+    }
+
+    /// A tile with its own ground keeps it, though the ground is dark: white
+    /// letters on JCB's blue or a navy Visa tile would be lost on white.
+    #[test]
+    fn a_mark_on_its_own_ground_keeps_its_colours_on_a_card() {
+        let mut tile = bars(&[[26, 31, 113]]);
+        for pixel in tile.rgba.as_chunks_mut::<4>().0 {
+            *pixel = [26, 31, 113, 255];
+        }
+        // Rounded corners: transparent at the edges, so still `Isolated`.
+        tile.rgba[..4].fill(0);
+        assert!(tile.for_a_dark_face().is_none());
+        tile.kind = MarkKind::OnGround;
+        assert!(tile.for_a_dark_face().is_none());
     }
 
     #[test]

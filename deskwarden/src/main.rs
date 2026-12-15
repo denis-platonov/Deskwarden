@@ -361,6 +361,11 @@ fn main() {
             std::process::exit(1);
         }
     }
+    // **And the earlier copy's window goes with it.** The vault window is its
+    // own process and outlives its daemon, so without this it stays on screen
+    // showing the vault behind the new copy's. Here, before this process can
+    // have opened a window of its own.
+    deskwarden::single_instance::close_leftover_windows();
 
     // **A test profile's `bw serve` port is its own, or this launch stops.**
     // Two profile names can derive one port; the second daemon is refused
