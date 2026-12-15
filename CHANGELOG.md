@@ -15,6 +15,39 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.2 - 2026-12-14
+
+> Passkeys on the login they belong to, banks with their own icons, and a
+> tidier edit form.
+
+### Added
+
+- A login's passkeys are listed on the detail pane with the date and time
+  each was created, and a login with one wears a Passkey tag in the list and
+  in its header.
+
+### Changed
+
+- The edit form is one column. About shows Created, Last changed and Filled
+  in the same three columns as Folder, Owner and Type, and Move to trash is a
+  regular button under it.
+- Row labels, custom field names and the notes on the edit form are larger.
+- Matched app offers Pick a window and Enter a path as buttons.
+- A bank shows its website's icon everywhere. The built-in logo is only used
+  when the website has none or it has not loaded yet.
+- On a card's face, Mastercard and other compact network logos are as big as
+  Visa, without the small word under the symbol.
+
+### Fixed
+
+- The taskbar button no longer sometimes shows a blank window picture
+  instead of the Deskwarden shield.
+- The bank list opens up to eight banks tall instead of two, and its search
+  box is as wide as the list.
+- Pointing at a value on a card no longer covers the Card holder, Expires
+  and Code captions.
+- An item's type, folder and tags stand on one line under its title.
+
 ## 1.1.1 - 2026-12-14
 
 > A security update for serde_json, a cleaner window frame, and cards that
