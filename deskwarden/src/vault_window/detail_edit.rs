@@ -5806,26 +5806,17 @@ fn avatar_menu(
 
 /// Spec B 1.4 I's button: 50 high, radius 14, a red outline and red type,
 /// the whole column wide.
-fn move_to_trash_button(ui: &mut egui::Ui, height: f32) -> bool {
-    let p = crate::kit::tokens::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height.max(50.0)), egui::Sense::click());
-    let _ = ui.interact(rect, move_to_trash_id(), egui::Sense::hover());
-    let fill = if response.hovered() { p.danger_wash } else { p.card };
-    ui.painter().rect(
-        rect,
-        egui::CornerRadius::same(14),
-        fill,
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(0xf0, 0xcf, 0xca)),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        move_to_trash(),
-        egui::FontId::new(16.0, egui::FontFamily::Name(theme::BOLD.into())),
-        p.error,
-    );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+fn move_to_trash_button(ui: &mut egui::Ui) -> bool {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 40.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let response = crate::kit::controls::row_button_danger(ui, move_to_trash());
+            let _ = ui.interact(response.rect, move_to_trash_id(), egui::Sense::hover());
+            response.clicked()
+        },
+    )
+    .inner
 }
 
 /// Spec B 1.4 C: the live code, grouped, and its 34pt ring.
@@ -11229,21 +11220,6 @@ fn section<R>(
     wanted: Option<Section>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    section_padded(ui, kind, section, changed, wanted, None, add)
-}
-
-/// [`section`], with the card's side padding given rather than read off its
-/// own width: the foot's About card is narrower than the cards above it but
-/// keeps their inset, so its title lines up with theirs.
-fn section_padded<R>(
-    ui: &mut egui::Ui,
-    kind: ItemKind,
-    section: Section,
-    changed: bool,
-    wanted: Option<Section>,
-    pad: Option<i8>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
     let (rect, inner) = form::section_card(ui, |ui| {
         // The card takes the full width it is offered. Without this each card
         // shrinks to its own widest row, so a card holding one short row would
@@ -11256,7 +11232,7 @@ fn section_padded<R>(
         // frame -- 16 in the shipped pane, 12 at the window's floor -- for the
         // reason that function's doc gives. Both bands read the same width so
         // the title and the rows under it start on one vertical line.
-        let pad_x = pad.unwrap_or_else(|| form::section_card_pad_x(ui.available_width()));
+        let pad_x = form::section_card_pad_x(ui.available_width());
         let title =
             form::section_card_header_at(
                 ui,
@@ -11698,13 +11674,11 @@ pub(crate) fn website_remove_id(row: u64) -> egui::Id {
     egui::Id::new(("edit-website-remove", row))
 }
 
-/// The foot of the form: About on the left, Move to trash beside it on the
-/// same line, this wide, with this gap between them.
-const FOOT_TRASH_WIDTH: f32 = 240.0;
-const COLUMN_GAP: f32 = 20.0;
-/// Below this the foot stacks: About needs its label column and a value,
-/// which is about 260 beside the trash button's 240.
-const FOOT_ONE_LINE_FLOOR: f32 = 520.0;
+/// The narrowest an About fact's column may be: a caption like `Password
+/// changed` over a value like `3 previous passwords`. Below it the facts go
+/// back to one row each.
+const ABOUT_CELL_FLOOR: f32 = 120.0;
+const ABOUT_CELL_GAP: f32 = 12.0;
 
 /// What 8a's `Type` row says: the kind's own noun, in the case the row draws
 /// it in.
@@ -13360,32 +13334,11 @@ pub fn draw_detail_edit(
             // -- which is this form's rule everywhere else and the reason
             // `Section::ALL` is a list of what MAY be drawn rather than what
             // is.
-            // The foot: About (and Sharing) on the left, Move to trash on
-            // the right, one line; one column when the form is too narrow.
+            // The foot: Sharing, About, then Move to trash on its own line.
             let trashable = !creating && item.is_some();
             let facts = history_rows(item, fills, history.len());
-            let has_about = sharing_line(audience).is_some() || !facts.is_empty();
-            let one_line = trashable && has_about && ui.available_width() >= FOOT_ONE_LINE_FLOOR;
-            let full = ui.available_width();
-            let origin = ui.cursor().min;
-            let column = |ui: &mut egui::Ui, at: egui::Pos2, width: f32| {
-                ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt(("edit_foot", at.x as i32))
-                        .max_rect(egui::Rect::from_min_size(at, egui::vec2(width, 1.0e6)))
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                )
-            };
-            let left_w = if one_line { full - FOOT_TRASH_WIDTH - COLUMN_GAP } else { full };
-            let mut left_ui = one_line.then(|| column(ui, origin, left_w));
-            let mut right_ui = one_line.then(|| column(ui, origin + egui::vec2(left_w + COLUMN_GAP, 0.0), FOOT_TRASH_WIDTH));
-            let outer_ui: &mut egui::Ui = ui;
-            let ui: &mut egui::Ui = match left_ui.as_mut() {
-                Some(left) => left,
-                None => &mut *outer_ui,
-            };
             if let Some(line) = sharing_line(audience) {
-                section_padded(ui, kind, Section::Sharing, false, wanted, Some(form::section_card_pad_x(full)), |ui| {
+                section(ui, kind, Section::Sharing, false, wanted, |ui| {
                     // 8a's own last line on this card -- `Also visible to 14
                     // people in Engineering.` -- is `font-size: 12px; color:
                     // #7d7979`, which is `TEXT_FAINT`. It was `TEXT_SECONDARY`,
@@ -13395,7 +13348,23 @@ pub fn draw_detail_edit(
                 });
             }
             if !facts.is_empty() {
-                section_padded(ui, kind, Section::History, false, wanted, Some(form::section_card_pad_x(full)), |ui| {
+                section(ui, kind, Section::History, false, wanted, |ui| {
+                    // One line, a column per fact, each caption over its
+                    // value and both centred -- the Item card's grid.
+                    let count = facts.len() as f32;
+                    if ui.available_width() >= count * ABOUT_CELL_FLOOR + (count - 1.0) * ABOUT_CELL_GAP {
+                        ui.spacing_mut().item_spacing.x = ABOUT_CELL_GAP;
+                        ui.columns(facts.len(), |cols| {
+                            for (col, (label, value)) in cols.iter_mut().zip(&facts) {
+                                col.vertical_centered(|ui| {
+                                    form::section_grid_cell(ui, label, |ui| {
+                                        ui.label(RichText::new(value).size(14.0).color(p.ink));
+                                    });
+                                });
+                            }
+                        });
+                        return;
+                    }
                     for (index, (label, value)) in facts.iter().enumerate() {
                         if index > 0 {
                             // 8a's `gap: 8px 16px` on the facts grid: eight
@@ -13420,31 +13389,15 @@ pub fn draw_detail_edit(
                     }
                 });
             }
-            // The About column's cards, less the gap the last one left under
-            // itself for a card that is not coming.
-            // (Only read on one line, where `ui` IS the About column.)
-            let about_height = ui.min_rect().height() - theme::SECTION_COLUMN_GAP;
-            // Spec B 1.4 I: Move to trash ends the form, beside About when
-            // there is room; a new item has nothing to move.
+            // Move to trash ends the form; a new item has nothing to move.
             if trashable {
-                let column: &mut egui::Ui = match right_ui.as_mut() { Some(right) => right, None => &mut *ui };
-                if !one_line {
-                    column.add_space(12.0);
-                }
-                // Beside About it is About's height, so the line ends level;
-                // alone it is the button's own 50.
-                let height = if one_line { about_height } else { 50.0 };
-                if move_to_trash_button(column, height) {
+                if move_to_trash_button(ui) {
                     action = EditAction::Delete;
                 }
+                // The gap every card leaves under itself, so the form ends
+                // with the same space it has everywhere else.
+                ui.add_space(theme::SECTION_COLUMN_GAP - ui.spacing().item_spacing.y);
             }
-            if let (Some(left), Some(right)) = (left_ui.as_ref(), right_ui.as_ref()) {
-                let used = left.min_rect().union(right.min_rect());
-                outer_ui.allocate_rect(used, egui::Sense::hover());
-            }
-            // Room under the foot, so the last card or the trash button is
-            // not pressed against the bottom of the scroll area.
-            outer_ui.add_space(24.0);
         });
                 })
         })
@@ -32053,10 +32006,10 @@ mod v2_editor_tests {
     }
 
     /// About (with the password history's count) and Move to trash are the
-    /// form's foot, side by side on one line under Notes; Custom fields is in
-    /// the one column, just above Notes.
+    /// form's foot, under Notes: About's facts as columns on one line, the
+    /// trash button on the next. Custom fields is just above Notes.
     #[test]
-    fn about_and_trash_are_the_foot_on_one_line() {
+    fn about_is_one_line_of_columns_with_trash_under_it() {
         let item = a_saved_login();
         let ctx = testing::ctx();
         let mut draft = EditDraft::from_item(&item);
@@ -32064,17 +32017,17 @@ mod v2_editor_tests {
         let _ = draw_saved(&ctx, 0.0, wide, &mut draft, &item, false, vec![]);
         let (_, p) = draw_saved(&ctx, 0.1, wide, &mut draft, &item, false, vec![]);
         let notes = exact(&p, Section::Notes.title(ItemKind::Login)).expect("Notes");
-        // One column: About and Move to trash are the foot, under Notes, on
-        // one line -- About at the column's left, the trash button beside it.
         let about = exact(&p, "About").expect("About");
         let trash = exact(&p, move_to_trash()).expect("Move to trash");
         assert!(about.top() > notes.bottom(), "About is not under Notes");
         assert!((about.left() - notes.left()).abs() < 3.0, "About does not start at the column's left");
-        assert!(trash.left() > about.right(), "Move to trash is not beside About");
-        // The button is About's height with its label centred, so the label
-        // sits between About's title and its last fact.
-        let last = exact(&p, "1 previous password").expect("the history's count");
-        assert!(trash.top() > about.top() && trash.bottom() < last.bottom() + 20.0, "Move to trash is not on About's line");
+        // The facts are one line of columns, caption over value, centred.
+        let changed = exact(&p, "Last changed").expect("Last changed");
+        let password = exact(&p, "Password changed").expect("Password changed");
+        let count = exact(&p, "1 previous password").expect("the history's count");
+        assert!((changed.center().y - password.center().y).abs() < 1.0 && password.left() > changed.right(), "the facts are not columns");
+        assert!((count.center().x - password.center().x).abs() < 2.0 && count.top() >= password.bottom() - 1.0, "a value is not centred under its caption");
+        assert!(trash.top() > count.bottom(), "Move to trash is not on its own line under About");
         let fields = exact(&p, Section::CustomFields.title(ItemKind::Login)).expect("Custom fields");
         assert!(
             (fields.left() - notes.left()).abs() < 3.0 && fields.bottom() < notes.top(),
