@@ -6934,9 +6934,8 @@ fn hero_colour(b: egui::Color32, ink: egui::Color32, t: f32) -> egui::Color32 {
     egui::Color32::from_rgb(mix(b.r(), ink.r()), mix(b.g(), ink.g()), mix(b.b(), ink.b()))
 }
 
-/// The face of a card with neither a known bank nor a known network: the navy
-/// sidebar's own `bg`.
-const HERO_NAVY: egui::Color32 = egui::Color32::from_rgb(0x14, 0x30, 0x7a);
+/// The face of a card whose network is not known: no network's colour.
+const HERO_PLAIN: egui::Color32 = egui::Color32::from_rgb(0x46, 0x50, 0x5e);
 
 /// Points per quarter-circle corner. Eight left a radius-22 corner visibly
 /// faceted at 150%; this many keeps every segment under a pixel and a half.
@@ -7059,7 +7058,8 @@ pub(crate) fn bank_look(domain: &str, name: &str, icon: Option<&egui::TextureHan
 /// network's colour, with the number and its eye, and the holder,
 /// expiry and code with the code's own eye. Design 1e adds the bank's mark at
 /// the top left and the network's mark at the bottom right, and the face's
-/// colour is the bank's, else the network's, else the navy.
+/// colour is the network's alone ([`crate::kit::logos::Net::face`]): under a
+/// bank's colour a logo could meet any ground, red on red among them.
 // Draw entry point: its arguments are the state it paints; a bundle would only move them.
 #[allow(clippy::too_many_arguments)]
 fn card_hero(
@@ -7085,8 +7085,7 @@ fn card_hero(
         egui::Shadow { offset: [0, 18], blur: 40, spread: 0, color: egui::Color32::from_rgba_unmultiplied(20, 26, 48, 71) }
             .as_shape(rect, CornerRadius::same(22)),
     );
-    let bank = fields.bank.as_deref().and_then(crate::kit::logos::Bank::for_domain);
-    let b = bank.map(|bank| bank.colour()).or_else(|| net.map(|n| n.colour())).unwrap_or(HERO_NAVY);
+    let b = net.map_or(HERO_PLAIN, |n| n.face());
     let feather = 1.0 / ui.ctx().pixels_per_point();
     ui.painter().add(gradient_rounded_rect(rect, 22.0, b, egui::Color32::from_rgb(0x20, 0x1e, 0x1d), feather));
     // The two circles, cut by the face's own rounded edge -- not by a rect
@@ -7186,7 +7185,8 @@ fn card_hero(
     // The bottom row: holder, expiry, code; the network's box at the right.
     let label_role = tokens::Role { size: 11.0 * k, face: theme::BOLD, tracking_em: 0.12 };
     let value_role = tokens::Role { size: 16.0 * k, face: theme::BOLD, tracking_em: 0.0 };
-    let faint = egui::Color32::from_white_alpha(166);
+    // Light enough to read on American Express's blue, the lightest face.
+    let faint = egui::Color32::from_white_alpha(210);
     let mut x = inner.left();
     let code = fields.code.as_deref().unwrap_or("");
     let columns = [
@@ -18493,7 +18493,7 @@ mod tests {
         #[test]
         fn the_card_face_has_a_soft_edge_and_fine_corners() {
             let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(440.0, 258.0));
-            let mesh = gradient_rounded_rect(rect, 22.0, HERO_NAVY, HERO_NAVY, 0.5);
+            let mesh = gradient_rounded_rect(rect, 22.0, HERO_PLAIN, HERO_PLAIN, 0.5);
             let clear = mesh.vertices.iter().filter(|v| v.color.a() == 0).count();
             let solid = mesh.vertices.iter().filter(|v| v.color.a() == 255).count();
             assert_eq!(clear, solid - 1, "every outline point has a transparent twin outside it (the centre has none)");

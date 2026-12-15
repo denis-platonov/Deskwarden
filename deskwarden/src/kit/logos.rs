@@ -134,6 +134,23 @@ impl Net {
         })
     }
 
+    /// The colour of a card's face on this network: its own colour where its
+    /// logo and white text both show on it, else one that sets them off.
+    /// Discover's orange hides its orange ball and is too light for white text,
+    /// Diners Club's blue is its own emblem's, UnionPay's red is a third of its
+    /// tile, and RuPay's navy is Maestro's. Mastercard's slate and Diners
+    /// Club's charcoal are the owner's choice.
+    pub fn face(self) -> Color32 {
+        match self {
+            Net::Discover => rgb(0x4a2314),
+            Net::Diners => rgb(0x201e1d),
+            Net::Mastercard => rgb(0x3d4f5c),
+            Net::UnionPay => rgb(0x064a52),
+            Net::RuPay => rgb(0x3d2f7a),
+            _ => self.colour(),
+        }
+    }
+
     /// Only Visa's wordmark is set italic.
     pub fn italic(self) -> bool {
         self == Net::Visa
@@ -560,6 +577,24 @@ mod tests {
             for p in subpaths.iter().flat_map(|s| s.points.iter()) {
                 assert!((-0.01..=24.01).contains(&p.x) && (-0.01..=24.01).contains(&p.y), "{name}: {p:?}");
             }
+        }
+    }
+
+    /// White text reads on every card face, and no two networks share one.
+    #[test]
+    fn every_card_face_is_its_own_and_dark_enough_for_white_text() {
+        let linear = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.039_28 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let mut seen = Vec::new();
+        for net in NETS {
+            let face = net.face();
+            let luminance = 0.2126 * linear(face.r()) + 0.7152 * linear(face.g()) + 0.0722 * linear(face.b());
+            let contrast = 1.05 / (luminance + 0.05);
+            assert!(contrast >= 4.5, "white on {net:?} is {contrast}");
+            assert!(!seen.contains(&face), "{net:?} shares its face");
+            seen.push(face);
         }
     }
 
