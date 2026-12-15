@@ -5057,6 +5057,7 @@ fn draw_kit_sheet(root: &mut egui::Ui) {
                 for size in [card::TagSize::List, card::TagSize::Detail] {
                     card::tag(ui, card::TagKind::App, size);
                     card::tag(ui, card::TagKind::TwoFa, size);
+                    card::tag(ui, card::TagKind::Passkey, size);
                     card::tag(ui, card::TagKind::Shared, size);
                 }
             });

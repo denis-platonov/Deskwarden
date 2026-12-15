@@ -8477,7 +8477,11 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
     });
 
     let Some(anchor) = anchor else { return cleared };
+    // The widest the list has been since it opened: a search that leaves only
+    // short names must not pull the box in under the user's typing.
+    let widest = egui::Id::new("edit-card-bank-width");
     if !card.bank_picking {
+        ui.ctx().data_mut(|d| d.remove::<f32>(widest));
         return cleared;
     }
     // **Open, it is the app's dropdown menu**: a popup under the box at the
@@ -8489,8 +8493,14 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
     let mut chosen: Option<usize> = None;
     let mut open = true;
     crate::kit::menu::popover_held(&anchor, &mut open, look, |ui| {
-        ui.set_max_width(look.content_width());
-        let width = look.content_width();
+        // As wide as the rows: a long bank's name widens them past the box.
+        let width = ui.data_mut(|d| {
+            let kept = d.get_temp::<f32>(widest).unwrap_or(0.0);
+            kept.max(look.content_width())
+        });
+        let width = width.max(crate::kit::menu::rows_width(ui));
+        ui.data_mut(|d| d.insert_temp(widest, width));
+        ui.set_max_width(width);
         crate::kit::input::text(ui, ui.id().with("edit-card-bank-filter"), &mut card.bank_filter, crate::i18n::t("tray_popup.search"), false, width);
         ui.add_space(4.0);
         let filter = card.bank_filter.to_lowercase();
@@ -32037,6 +32047,58 @@ mod v2_editor_tests {
         assert_eq!(seen(&mut draft), 1);
         draft.card.bank_filter.clear();
         assert!(seen(&mut draft) >= 7, "clearing the search left {} banks in view", seen(&mut draft));
+    }
+
+    /// The search box over the bank list is as wide as its rows: a long name
+    /// widened the rows and left the box short of their right edge.
+    #[test]
+    fn the_bank_search_box_is_as_wide_as_the_rows() {
+        let mut item = an_item(Some(3));
+        item.card = Some(crate::vault_bridge::CardData::default());
+        let item = crate::vault_bridge::with_custom_field(&item, crate::favicon::BANK_DOMAIN_FIELD, "bank-00.example");
+        let ctx = testing::ctx();
+        let mut draft = EditDraft::from_item(&item);
+        draft.card.bank_picking = true;
+        draft.card.bank_choices = vec!["bank-00.example".into(), "bank-01.example".into()];
+        draft.card.bank_choice_names = vec![
+            "Bank 00".into(),
+            "Bank 01, the Savings and Loan Association of the Northern Counties".into(),
+        ];
+        let screen = egui::vec2(900.0, 1000.0);
+        let edges = |draft: &mut EditDraft, now: f64| {
+            for step in 0..4 {
+                let _ = draw_saved(&ctx, now + 0.1 * f64::from(step), screen, draft, &item, false, vec![]);
+            }
+            let (_, p) = draw_saved(&ctx, now + 0.5, screen, draft, &item, false, vec![]);
+            let row_text = p.texts.iter().find(|(t, _, _)| t.starts_with("Bank 0") && t.contains(".example")).expect("a bank's row").2;
+            let row = p
+                .rects
+                .iter()
+                .filter(|r| (r.rect.height() - crate::kit::menu::ROW_HEIGHT).abs() < 0.5 && r.rect.contains(row_text.left_center()))
+                .map(|r| r.rect)
+                .next_back()
+                .expect("the row");
+            let typed = match draft.card.bank_filter.as_str() {
+                "" => crate::i18n::t("tray_popup.search"),
+                typed => typed,
+            };
+            let hint = p.texts.iter().rfind(|(t, _, _)| t == typed).expect("the search box").2;
+            let search = p
+                .rects
+                .iter()
+                .filter(|r| r.rect.contains(hint.left_center()) && r.rect.height() > 30.0 && r.rect.height() < 60.0)
+                .map(|r| r.rect)
+                // The frame, not the text's own box inset in it.
+                .max_by(|a, b| a.width().total_cmp(&b.width()))
+                .expect("the search box's frame");
+            (search, row)
+        };
+        let (search, row) = edges(&mut draft, 0.0);
+        assert!(row.width() > 440.0, "the premise: the long name widened the rows ({row:?})");
+        assert!((search.right() - row.right()).abs() < 1.0 && (search.left() - row.left()).abs() < 1.0, "{search:?} vs {row:?}");
+        draft.card.bank_filter = "00".into();
+        let (narrowed, _) = edges(&mut draft, 1.0);
+        assert_eq!(narrowed.width(), search.width(), "searching changed the box's width");
     }
 
     /// About and Move to trash are the

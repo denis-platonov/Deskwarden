@@ -2428,15 +2428,29 @@ pub(crate) fn row_subtitle(item: &VaultItem) -> String {
     item.login.as_ref().and_then(|l| l.username.clone()).unwrap_or_default()
 }
 
-/// A row's tags, in spec 3.1's order: App, 2FA, then View only and Shared.
+/// Whether `item` is a login with a passkey saved on it: what the Passkeys
+/// filter holds and the Passkey tag marks.
+pub(crate) fn has_passkey(item: &VaultItem) -> bool {
+    item.login
+        .as_ref()
+        .and_then(|login| login.other.get("fido2Credentials"))
+        .and_then(|value| value.as_array())
+        .is_some_and(|credentials| !credentials.is_empty())
+}
+
+/// A row's tags, in spec 3.1's order: App, 2FA, Passkey, then View only and
+/// Shared.
 pub(crate) fn row_tags(item: &VaultItem, marks: RowMarks<'_>) -> Vec<kit::card::TagKind> {
     use kit::card::TagKind;
-    let mut tags = Vec::with_capacity(4);
+    let mut tags = Vec::with_capacity(5);
     if crate::vault_bridge::extract_app_match(item).is_some() {
         tags.push(TagKind::App);
     }
     if item.login.as_ref().and_then(|l| l.totp.as_ref()).is_some() {
         tags.push(TagKind::TwoFa);
+    }
+    if has_passkey(item) {
+        tags.push(TagKind::Passkey);
     }
     if marks.from.is_some() {
         tags.push(TagKind::ViewOnly);
@@ -4841,6 +4855,22 @@ mod row_tile_tests {
         let card = crate::vault_bridge::with_custom_field(&card_branded("Corp", "Visa"), crate::favicon::BANK_DOMAIN_FIELD, "chase.com");
         assert!(matches!(row_look(&card, Some(&texture)), Look::BankIcon { chip: Some(Net::Visa), .. }));
         assert!(matches!(row_look(&card, None), Look::Brand { mark: Mark::Bank(Bank::Chase), chip: Some(Net::Visa) }));
+    }
+
+    /// A login with a passkey says so in the list, after App and 2FA; an
+    /// empty array, which the server sends for a login with none, does not.
+    #[test]
+    fn a_login_with_a_passkey_wears_the_passkey_tag() {
+        use crate::kit::card::TagKind;
+        let mut item = login("Ledgerline", "me");
+        let set = |item: &mut VaultItem, all: serde_json::Value| {
+            item.login.as_mut().unwrap().other.insert("fido2Credentials".into(), all);
+        };
+        set(&mut item, serde_json::json!([]));
+        assert!(!row_tags(&item, RowMarks::default()).contains(&TagKind::Passkey));
+        set(&mut item, serde_json::json!([{ "creationDate": "2026-03-04T15:06:07.000Z" }]));
+        item.login.as_mut().unwrap().totp = Some("JBSWY3DPEHPK3PXP".to_string().into());
+        assert_eq!(row_tags(&item, RowMarks::default()), [TagKind::TwoFa, TagKind::Passkey]);
     }
 
     #[test]

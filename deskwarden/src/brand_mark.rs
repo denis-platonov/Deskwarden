@@ -187,6 +187,27 @@ impl Mark {
         (self.ink_top + self.ink_bottom) / 2.0
     }
 
+    /// The symbol alone, when this is a symbol with a caption under it --
+    /// Mastercard's two circles over the word `mastercard` -- and `None` for
+    /// every other mark.
+    ///
+    /// The two must be told apart by a fully clear band of rows, with the
+    /// caption no more than a third as tall as the symbol: lettering split by
+    /// a gap of its own, or two lines of equal weight, is one mark.
+    pub fn without_caption(&self) -> Option<Mark> {
+        let clear = |y: usize| (0..self.width).all(|x| self.rgba[(y * self.width + x) * 4 + 3] <= ALPHA_INK);
+        let first = (0..self.height).find(|&y| !clear(y))?;
+        let end = (first..self.height).find(|&y| clear(y))?;
+        let caption = (end..self.height).find(|&y| !clear(y))?;
+        let bottom = (caption..self.height).rev().find(|&y| !clear(y))? + 1;
+        if (bottom - caption) * 3 > end - first {
+            return None;
+        }
+        let (width, height, rgba) =
+            trim_to_ink(self.width, end, crop(&self.rgba, self.width, 0, 0, self.width, end));
+        Some(Mark { width, height, rgba, kind: MarkKind::Isolated, ink_top: 0.0, ink_bottom: height as f32 })
+    }
+
     /// This mark resampled to exactly `width` x `height` pixels, as
     /// PREMULTIPLIED RGBA ready for `egui::ColorImage::from_rgba_premultiplied`.
     ///

@@ -302,9 +302,24 @@ struct Logo {
     /// `Logo` is shared through the context's data map as an `Arc`, and a new
     /// size is found while painting.
     textures: Mutex<Vec<egui::TextureHandle>>,
+    /// The symbol without the caption under it, for a mark that has one: what
+    /// a card's face draws. See [`brand_mark::Mark::without_caption`].
+    symbol: Option<Arc<Logo>>,
 }
 
 impl Logo {
+    fn new(brand: CardBrand, mark: brand_mark::Mark) -> Self {
+        Logo {
+            brand,
+            size: egui::vec2(mark.width as f32, mark.height as f32),
+            ink_top: mark.ink_top,
+            ink_bottom: mark.ink_bottom,
+            symbol: mark.without_caption().map(|symbol| Arc::new(Logo::new(brand, symbol))),
+            mark,
+            textures: Mutex::new(Vec::new()),
+        }
+    }
+
     /// Where the ink is centred, in the source's own pixels.
     fn ink_center(&self) -> f32 {
         (self.ink_top + self.ink_bottom) / 2.0
@@ -438,14 +453,7 @@ fn logo(ui: &egui::Ui, brand: CardBrand) -> Option<Arc<Logo>> {
             log::debug!("brand mark for {brand:?} refused ({why:?}); drawing the wordmark");
             Slot::Refused
         }
-        MarkLoad::Loaded(mark) => Slot::Ready(Arc::new(Logo {
-            brand,
-            size: egui::vec2(mark.width as f32, mark.height as f32),
-            ink_top: mark.ink_top,
-            ink_bottom: mark.ink_bottom,
-            mark,
-            textures: Mutex::new(Vec::new()),
-        })),
+        MarkLoad::Loaded(mark) => Slot::Ready(Arc::new(Logo::new(brand, mark))),
     };
     let ready = match &slot {
         Slot::Ready(logo) => Some(logo.clone()),
@@ -582,13 +590,6 @@ fn size_px(size: egui::Vec2, pixels_per_point: f32) -> [usize; 2] {
     [axis(size.x), axis(size.y)]
 }
 
-/// Whether the user has supplied a picture for `brand` that will be drawn (the
-/// preference is on and a usable file is in a `brand-marks` folder). The card
-/// face asks, so that their image wins over the bundled mark.
-pub fn has_logo(ui: &egui::Ui, brand: CardBrand) -> bool {
-    logo(ui, brand).is_some()
-}
-
 /// How wide the mark for `brand` is when drawn `height` tall.
 ///
 /// Measured off the same galley -- or, when there is one, the same logo --
@@ -635,28 +636,11 @@ pub fn paint_mark(
 ) -> egui::Rect {
     let galley = galley(ui, brand, height);
     if let Some(logo) = logo(ui, brand) {
-        let pixels_per_point = ui.ctx().pixels_per_point();
-        let (image, width) = logo_fit(&logo, height, &galley, pixels_per_point);
+        let (image, width) = logo_fit(&logo, height, &galley, ui.ctx().pixels_per_point());
         let rect = anchor.anchor_size(pos, egui::vec2(width, height));
         // `logo_fit` answers in the box's own coordinates, so the box can be
-        // anchored anywhere and the image follows it -- and then its corner
-        // goes onto the device-pixel grid, so that with its whole-pixel size
-        // every texel lands on exactly one pixel.
-        let at = image.translate(rect.min.to_vec2());
-        let at = egui::Rect::from_min_size(theme::snapped_min(at.min, pixels_per_point), at.size());
-        let texture = logo.texture(ui.ctx(), size_px(at.size(), pixels_per_point));
-        // A textured RECT, as `egui::Image` paints, rather than
-        // `Painter::image`'s mesh: it is the shape every caller's tests
-        // recognise an image by. On a whole-pixel rect its anti-aliasing
-        // feather falls exactly between pixels, so every texel still draws
-        // at full strength.
-        ui.painter().add(
-            egui::epaint::RectShape::filled(at, egui::CornerRadius::ZERO, egui::Color32::WHITE)
-                .with_texture(
-                    texture.id(),
-                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                ),
-        );
+        // anchored anywhere and the image follows it.
+        draw_logo(ui, &logo, image.translate(rect.min.to_vec2()));
         return rect;
     }
     let size = egui::vec2(galley.size().x + 2.0 * pad_x(height), height);
@@ -670,6 +654,58 @@ pub fn paint_mark(
     let at = rect.center() - galley.size() / 2.0;
     ui.painter().galley(at, galley, theme::CARD);
     rect
+}
+
+/// Draws `logo` at `at`, whose size is whole physical pixels: its corner goes
+/// onto the device-pixel grid, so every texel lands on exactly one pixel.
+fn draw_logo(ui: &egui::Ui, logo: &Logo, at: egui::Rect) {
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let at = egui::Rect::from_min_size(theme::snapped_min(at.min, pixels_per_point), at.size());
+    let texture = logo.texture(ui.ctx(), size_px(at.size(), pixels_per_point));
+    // A textured RECT, as `egui::Image` paints, rather than
+    // `Painter::image`'s mesh: it is the shape every caller's tests
+    // recognise an image by. On a whole-pixel rect its anti-aliasing
+    // feather falls exactly between pixels, so every texel still draws
+    // at full strength.
+    ui.painter().add(
+        egui::epaint::RectShape::filled(at, egui::CornerRadius::ZERO, egui::Color32::WHITE).with_texture(
+            texture.id(),
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+        ),
+    );
+}
+
+/// The most a compact mark may stand over a wordmark's height on a card's
+/// face, before it crowds the number above it.
+const FACE_MAX_GROWTH: f32 = 1.6;
+
+/// The network's mark on a card's FACE, its right edge at `right_middle`.
+/// `false`, and nothing drawn, when the brand has no picture.
+///
+/// [`paint_mark`] gives every logo one height, which a line of text needs; on
+/// the face, where the mark stands alone, it left Mastercard with under half
+/// of wide Visa's area. Here a logo covers the AREA a `height`-tall Visa does:
+/// Visa is as it was, a compact mark stands taller, and none is wider than
+/// Visa. A caption under a symbol is left off: the word under Mastercard's
+/// circles is black, unreadable on a dark card, and only shrank the circles.
+pub fn paint_face_mark(ui: &egui::Ui, brand: CardBrand, height: f32, right_middle: egui::Pos2) -> bool {
+    let Some(logo) = logo(ui, brand) else { return false };
+    let logo = logo.symbol.as_ref().unwrap_or(&logo);
+    let size = face_size(logo.size, height);
+    let size = whole_pixels(size, ui.ctx().pixels_per_point());
+    let right = right_middle - egui::vec2(pad_x(height), 0.0);
+    draw_logo(ui, logo, egui::Align2::RIGHT_CENTER.anchor_size(right, size));
+    true
+}
+
+/// How large a picture `source` pixels in size is on the face; see
+/// [`paint_face_mark`].
+fn face_size(source: egui::Vec2, height: f32) -> egui::Vec2 {
+    let inner = (height - 2.0 * LOGO_INSET).max(1.0);
+    let widest = LOGO_BOX_ASPECT * inner;
+    let aspect = source.x.max(1.0) / source.y.max(1.0);
+    let tall = (widest * inner / aspect).sqrt().min(inner * FACE_MAX_GROWTH).min(widest / aspect);
+    egui::vec2(tall * aspect, tall)
 }
 
 #[cfg(test)]
@@ -1133,6 +1169,45 @@ mod tests {
             fitted.top() >= -0.01 && fitted.bottom() <= MARK_ROW_HEIGHT + 0.01,
             "the logo at {fitted:?} overhangs its {MARK_ROW_HEIGHT}pt box"
         );
+    }
+
+    /// On a card's face Mastercard is as big as Visa: the same area, rather
+    /// than the same height, which left it under half the size. Its size is the
+    /// circles' own; the word under them is not drawn.
+    #[test]
+    fn mastercard_is_as_big_as_visa_on_a_cards_face() {
+        let height = 26.0;
+        // The shape of the published artwork: circles 256 by 159, a clear
+        // band, then the word.
+        let mut rgba = vec![0u8; 256 * 199 * 4];
+        for y in (0..159).chain(168..199) {
+            for x in 0..256 {
+                rgba[(y * 256 + x) * 4..][..4].copy_from_slice(&[0xEB, 0x00, 0x1B, 0xFF]);
+            }
+        }
+        let captioned = crate::brand_mark::tests::png_of(256, 199, &rgba);
+        let (ctx, _marks) = ctx_with_marks(
+            true,
+            &[(CardBrand::Visa, on_ground_png(256, 83, 40)), (CardBrand::Mastercard, captioned)],
+        );
+        assert!(logo_of(&ctx, CardBrand::Visa).symbol.is_none(), "Visa has no caption to leave off");
+        let face = |brand| {
+            let output = ctx.run_ui(raw(), |ui| {
+                assert!(paint_face_mark(ui, brand, height, egui::pos2(200.0, 100.0)));
+            });
+            let drawn = images(&output.shapes);
+            assert_eq!(drawn.len(), 1);
+            drawn[0]
+        };
+        let (visa, mastercard) = (face(CardBrand::Visa), face(CardBrand::Mastercard));
+        let (a, b) = (visa.area(), mastercard.area());
+        assert!((a - b).abs() < a * 0.08, "Visa covers {a} and Mastercard {b}: {visa:?}, {mastercard:?}");
+        let shape = mastercard.width() / mastercard.height();
+        assert!((shape - 256.0 / 159.0).abs() < 0.06, "the circles are drawn {shape} wide to tall: {mastercard:?}");
+        assert!((visa.height() - (height - 2.0 * LOGO_INSET)).abs() < 1.1, "Visa changed size: {visa:?}");
+        assert!((visa.right() - mastercard.right()).abs() < 1.1, "the right edges differ: {visa:?}, {mastercard:?}");
+        // And a long wordmark is still no wider than Visa's room.
+        assert!(face_size(egui::vec2(256.0, 42.0), height).x <= LOGO_BOX_ASPECT * height);
     }
 
     /// **No logo may cost the item name more room than the widest word

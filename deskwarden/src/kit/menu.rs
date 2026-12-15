@@ -250,6 +250,12 @@ fn width_key(layer: egui::LayerId) -> egui::Id {
     egui::Id::new(("kit-menu-width", layer))
 }
 
+/// The widest row's width last frame: what a box above the rows is drawn at to
+/// be as wide as they are.
+pub fn rows_width(ui: &Ui) -> f32 {
+    ui.data(|d| d.get_temp::<f32>(width_key(ui.layer_id()))).unwrap_or(0.0)
+}
+
 /// A row's width: its own, or the widest row's of the last frame.
 fn row_width(ui: &Ui, wanted: f32) -> f32 {
     let key = width_key(ui.layer_id());

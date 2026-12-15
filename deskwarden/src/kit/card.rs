@@ -44,6 +44,8 @@ pub enum TagKind {
     App,
     /// The login carries a one-time code.
     TwoFa,
+    /// The login has a passkey saved on it.
+    Passkey,
     /// The item is shared.
     Shared,
     /// Someone shares the item with this account and it cannot be changed
@@ -71,6 +73,7 @@ fn tag_look(p: &tokens::Palette, kind: TagKind) -> (&'static str, Color32, Color
     match kind {
         TagKind::App => (crate::i18n::t("detail.row_app"), p.tag_neutral_bg, p.tag_neutral_ink),
         TagKind::TwoFa => ("2FA", p.tag_2fa_bg, p.done_ink),
+        TagKind::Passkey => (crate::i18n::t("list.passkey_pill"), p.tag_neutral_bg, p.tag_neutral_ink),
         TagKind::Shared => (crate::i18n::t("list.shared_pill"), p.blue, Color32::WHITE),
         TagKind::ViewOnly => (crate::i18n::t("list.view_only"), p.tag_neutral_bg, p.tag_neutral_ink),
     }
@@ -92,6 +95,12 @@ fn tag_galley(ctx: &eframe::egui::Context, kind: TagKind, size: TagSize) -> std:
 /// How big a tag of `kind` at `size` is, for laying one out by hand.
 pub fn tag_size(ctx: &eframe::egui::Context, kind: TagKind, size: TagSize) -> Vec2 {
     tag_galley(ctx, kind, size).size() + tag_box(size).0 * 2.0
+}
+
+/// How far under its top edge a tag's word stands, for putting it on the same
+/// line as text beside it.
+pub fn tag_baseline(ctx: &eframe::egui::Context, kind: TagKind, size: TagSize) -> f32 {
+    tag_box(size).0.y + tokens::baseline(&tag_galley(ctx, kind, size))
 }
 
 /// Paints a tag with its top-left at `at`, allocating nothing: for rows that
@@ -144,6 +153,7 @@ mod tests {
         for (kind, label, bg, ink) in [
             (TagKind::App, "App", P.tag_neutral_bg, P.tag_neutral_ink),
             (TagKind::TwoFa, "2FA", P.tag_2fa_bg, P.done_ink),
+            (TagKind::Passkey, "Passkey", P.tag_neutral_bg, P.tag_neutral_ink),
             (TagKind::Shared, "Shared", P.blue, Color32::WHITE),
             (TagKind::ViewOnly, "View only", P.tag_neutral_bg, P.tag_neutral_ink),
         ] {

@@ -2949,12 +2949,20 @@ fn header_top(ui: &mut egui::Ui, top: &HeaderTop<'_>) -> HeaderTopOutcome {
     let line_top = y + title_h + 8.0;
     let mut x = left;
     let centred = |h: f32| line_top + (line_h - h) / 2.0;
+    // One baseline for the whole line: the chip's own when there is one, else
+    // the first tag's, else the kind's -- each centred in the line.
+    let first_tag = top.tags.first().zip(tag_sizes.first());
+    let tag_baseline = |tag| kit::card::tag_baseline(&ctx, tag, kit::card::TagSize::Detail);
+    let baseline = match (&chip_galley, chip_size, first_tag) {
+        (Some(galley), Some(size), _) => centred(size.y) + 3.0 + tokens::baseline(galley),
+        (_, _, Some((tag, size))) => centred(size.y) + tag_baseline(*tag),
+        _ => centred(kind_galley.size().y) + tokens::baseline(&kind_galley),
+    };
     let kind_w = kind_galley.size().x;
-    let kind_h = kind_galley.size().y;
-    ui.painter().galley(egui::pos2(x, centred(kind_h)), kind_galley, p.text_faint);
+    ui.painter().galley(egui::pos2(x, baseline - tokens::baseline(&kind_galley)), kind_galley, p.text_faint);
     x += kind_w + 8.0;
     if let Some(galley) = shared_galley {
-        let at = egui::Rect::from_min_size(egui::pos2(x, centred(galley.size().y)), galley.size());
+        let at = egui::Rect::from_min_size(egui::pos2(x, baseline - tokens::baseline(&galley)), galley.size());
         x += galley.size().x + 8.0;
         let _ = crate::kit::select::galley(ui, egui::Id::new(("detail-shared-text", &top.item.id)), at.min, galley, p.text_faint, true);
         if top.shared_by.is_some_and(|(_, unverified)| unverified) {
@@ -2992,7 +3000,7 @@ fn header_top(ui: &mut egui::Ui, top: &HeaderTop<'_>) -> HeaderTopOutcome {
         if x + size.x > left + width {
             break;
         }
-        kit::card::paint_tag(ui.painter(), egui::pos2(x, centred(size.y)), *tag, kit::card::TagSize::Detail);
+        kit::card::paint_tag(ui.painter(), egui::pos2(x, baseline - tag_baseline(*tag)), *tag, kit::card::TagSize::Detail);
         x += size.x + 8.0;
     }
     out
@@ -3045,8 +3053,8 @@ fn square_button_as(
     response
 }
 
-/// The header's tags: App, 2FA (spec 3.3, the list's own colours), then the
-/// view-only tag for a received record.
+/// The header's tags: App, 2FA, Passkey (spec 3.3, the list's own colours),
+/// then the view-only tag for a received record.
 fn header_tags(item: &VaultItem, view_only: bool) -> Vec<crate::kit::card::TagKind> {
     use crate::kit::card::TagKind;
     let mut tags = Vec::new();
@@ -3055,6 +3063,9 @@ fn header_tags(item: &VaultItem, view_only: bool) -> Vec<crate::kit::card::TagKi
     }
     if item.login.as_ref().and_then(|l| l.totp.as_ref()).is_some() {
         tags.push(TagKind::TwoFa);
+    }
+    if super::item_list::has_passkey(item) {
+        tags.push(TagKind::Passkey);
     }
     if view_only {
         tags.push(TagKind::ViewOnly);
@@ -3738,6 +3749,7 @@ pub fn draw_detail_read(
         DetailBody::LoginCredentials => {
             login_field_card(ui, username, password, &mut reveal.password, &mut action);
             ui.add_space(CARD_GAP);
+            passkey_card(ui, item);
 
             // **8a's `One-time code` card, which this pane used to draw as
             // two more rows of the one above.**
@@ -6680,6 +6692,51 @@ fn credential_row(
 /// the mask says nothing about it.
 pub const MASKED_PASSWORD: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
 
+/// When each passkey saved on this login was created, as a day and a time in
+/// the user's own zone; empty when it has none.
+///
+/// The date is the one part of a passkey Bitwarden stores unencrypted, and
+/// what its own apps show for one. Read out of `LoginData::other`, where the
+/// whole array rides untouched -- see `SidebarFilter::Passkeys`. A passkey
+/// whose date is missing or unreadable is still listed, as a dash.
+fn passkey_dates(item: &VaultItem, zone: &dyn crate::local_time::LocalOffset) -> Vec<String> {
+    let passkeys = item.login.as_ref().and_then(|login| login.other.get("fido2Credentials")).and_then(|all| all.as_array());
+    passkeys
+        .into_iter()
+        .flatten()
+        .map(|passkey| {
+            passkey
+                .get("creationDate")
+                .and_then(|at| at.as_str())
+                .and_then(crate::send::parse_iso_utc_millis)
+                .map_or_else(
+                    || "\u{2014}".to_string(),
+                    |at| crate::local_time::format_day_time(crate::local_time::local_parts(at, zone)),
+                )
+        })
+        .collect()
+}
+
+/// The login's passkeys, one `Created` row each; no card when it has none.
+fn passkey_card(ui: &mut egui::Ui, item: &VaultItem) {
+    let dates = passkey_dates(item, &crate::local_time::SystemZone);
+    if dates.is_empty() {
+        return;
+    }
+    card(ui, crate::i18n::t("detail.passkeys_heading"), |ui| {
+        for (index, created) in dates.iter().enumerate() {
+            if index > 0 {
+                crate::kit::card::row_rule(ui);
+            }
+            // The rows share a label, and a row's id is made from it.
+            ui.push_id(("passkey", index), |ui| {
+                crate::kit::field::plain(ui, crate::i18n::t("edit.row_created"), created);
+            });
+        }
+    });
+    ui.add_space(CARD_GAP);
+}
+
 /// Spec 3.3's login field card: Username over its value with copy, then
 /// Password, masked, with the eye and copy. Empty fields are left out, as
 /// 0.15's rows were.
@@ -7233,22 +7290,17 @@ fn card_hero(
     // 86% of the box), else the name at 20/900.
     if let Some(net) = net {
         let middle = egui::pos2(inner.right(), inner.bottom() - 17.0 * k);
-        match network.filter(|brand| crate::card_mark::has_logo(ui, *brand)) {
-            Some(brand) => {
-                crate::card_mark::paint_mark(ui, brand, 26.0 * k, egui::Align2::RIGHT_CENTER, middle);
-            }
-            None => {
-                use crate::kit::logos::{paint_aligned, Label, Mark};
-                paint_aligned(
-                    ui.painter(),
-                    middle,
-                    egui::Align::Max,
-                    egui::vec2(76.0 * k * 0.86, 30.0 * k),
-                    20.0 * k,
-                    Mark::Net(net),
-                    Label::Long,
-                );
-            }
+        if !network.is_some_and(|brand| crate::card_mark::paint_face_mark(ui, brand, 26.0 * k, middle)) {
+            use crate::kit::logos::{paint_aligned, Label, Mark};
+            paint_aligned(
+                ui.painter(),
+                middle,
+                egui::Align::Max,
+                egui::vec2(76.0 * k * 0.86, 30.0 * k),
+                20.0 * k,
+                Mark::Net(net),
+                Label::Long,
+            );
         }
     }
     let _ = p;
@@ -11450,8 +11502,9 @@ mod tests {
     /// card. `the_card_heading_list_is_complete` counts the `card(` call sites
     /// in this file against it, so a ninth card fails the build's own suite
     /// rather than quietly narrowing the ordering claim.
-    fn every_card_heading() -> [&'static str; 10] {
+    fn every_card_heading() -> [&'static str; 11] {
     [
+        crate::i18n::t("detail.passkeys_heading"),
         totp_card_heading(),
         "CARD DETAILS",
         "IDENTITY",
@@ -11473,7 +11526,7 @@ mod tests {
     #[test]
     fn the_card_heading_list_is_complete() {
         let source = include_str!("detail.rs");
-        // Ten literal-heading cards plus `card(ui, pane.heading, ..)`, whose
+        // Eleven literal-heading cards plus `card(ui, pane.heading, ..)`, whose
         // heading is `UNSUPPORTED ITEM` and is in the list under that name.
         // Real call sites only: a doc comment naming `card(ui, ...)` is a
         // mention, not a card, and three of them are in this file.
@@ -18715,6 +18768,53 @@ mod tests {
                     }
                 }
             }
+        }
+
+        /// The header's kind, folder and tags share one baseline, though each
+        /// is set in a different size: centring their boxes put `Login` a
+        /// pixel under its folder. The words have no descender, so their ink
+        /// ends on it.
+        #[test]
+        fn the_headers_kind_and_folder_stand_on_one_line() {
+            let mut item = an_item(Some(2));
+            item.name = "Boiler".into();
+            let mut pane = Pane::new();
+            pane.folder = Some("Work".to_string());
+            let f = pane.idle(&item, &TotpState::NoSecret);
+            let (kind, folder) = (f.rect_of(&header_kind_label(ItemKind::SecureNote)), f.rect_of("Work"));
+            assert!((kind.bottom() - folder.bottom()).abs() < 0.6, "{kind:?} vs {folder:?}");
+        }
+
+        /// A login with passkeys says when each was made, date and time; one
+        /// with none has no such card.
+        #[test]
+        fn a_login_lists_its_passkeys_by_when_they_were_created() {
+            let mut item = a_login();
+            let passkeys = |item: &mut VaultItem, all: serde_json::Value| {
+                item.login.as_mut().unwrap().other.insert("fido2Credentials".into(), all);
+            };
+            let heading = |f: &Frame| f.texts.iter().find(|(t, _)| t == "PASSKEYS").map(|(_, r)| *r);
+            passkeys(&mut item, serde_json::json!([]));
+            assert!(heading(&Pane::new().idle(&item, &TotpState::NoSecret)).is_none(), "an empty list drew a card");
+
+            passkeys(
+                &mut item,
+                serde_json::json!([
+                    { "credentialId": "2.a|b|c", "creationDate": "2026-03-04T15:06:07.000Z" },
+                    { "credentialId": "2.d|e|f", "creationDate": null },
+                ]),
+            );
+            // The clock is the user's: one hour east of UTC here.
+            let east = crate::local_time::FixedOffset(crate::local_time::MILLIS_PER_HOUR);
+            assert_eq!(passkey_dates(&item, &east), ["4 Mar 2026, 16:06", "\u{2014}"]);
+
+            let f = Pane::new().idle(&item, &TotpState::NoSecret);
+            assert!(f.painted("Passkey"), "the header has no Passkey tag: {:?}", f.strings());
+            let heading = heading(&f).expect("the passkeys card");
+            for date in passkey_dates(&item, &crate::local_time::SystemZone) {
+                assert!(f.rect_of(&date).top() > heading.bottom(), "{date:?} is not under the heading");
+            }
+            assert_eq!(f.texts.iter().filter(|(t, _)| t == "Created").count(), 2, "{:?}", f.strings());
         }
 
         /// The plate behind a hovered value on the card's face stays off the

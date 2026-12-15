@@ -487,6 +487,13 @@ pub fn job(role: Role, text: &str, color: Color32) -> egui::text::LayoutJob {
     job
 }
 
+/// How far under a laid-out line's top its baseline is: what two runs of
+/// different sizes must share to read as one line. Centring their boxes does
+/// not do it -- the bigger run's baseline comes out lower.
+pub fn baseline(galley: &eframe::egui::Galley) -> f32 {
+    galley.rows.first().and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y)).unwrap_or(galley.size().y)
+}
+
 /// The height of one line set in `role`, as laid out in `ctx`.
 pub fn font_height(ctx: &egui::Context, role: Role) -> f32 {
     ctx.fonts_mut(|f| f.layout_job(job(role, "Ag", Color32::BLACK)).size().y)

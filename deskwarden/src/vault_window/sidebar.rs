@@ -416,12 +416,7 @@ impl SidebarFilter {
             // exactly the class of round-trip bug `vault_bridge`'s
             // "a_partial_login_object..." tests exist to prevent. `other`
             // already round-trips it untouched.
-            SidebarFilter::Passkeys => item
-                .login
-                .as_ref()
-                .and_then(|login| login.other.get("fido2Credentials"))
-                .and_then(|value| value.as_array())
-                .is_some_and(|credentials| !credentials.is_empty()),
+            SidebarFilter::Passkeys => super::item_list::has_passkey(item),
             SidebarFilter::Cards => ItemKind::of(item) == ItemKind::Card,
             SidebarFilter::Identities => ItemKind::of(item) == ItemKind::Identity,
             SidebarFilter::SecureNotes => ItemKind::of(item) == ItemKind::SecureNote,
