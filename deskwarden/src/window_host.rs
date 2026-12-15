@@ -856,6 +856,8 @@ impl Compositor for Dwm {
             );
             return None;
         };
+        // Before the show, so the taskbar never meets a window without one.
+        give_class_icon(hwnd);
         set_cloak(hwnd, title, true).then_some(hwnd)
     }
 
@@ -867,6 +869,7 @@ impl Compositor for Dwm {
         if !set_cloak(hwnd, title, false) {
             return false;
         }
+        repeat_window_icon(hwnd);
         // "Accepted" is read back, because it has meant nothing before --
         // `region_overlay::take_picture` lists three DWM answers that did.
         let mut still: u32 = 0;
@@ -911,6 +914,77 @@ impl Compositor for Dwm {
                 true
             }
         }
+    }
+}
+
+/// Puts the exe's own icon on the window's CLASS.
+///
+/// The taskbar asks a window for its icon with a timeout and falls back to
+/// the class's when no answer comes. winit registers its class without one,
+/// and the first vault frame after the reveal keeps this thread busy just as
+/// the taskbar asks, so the button could show Windows' blank-window picture
+/// for the life of the window. A build with no icon resource -- a test or an
+/// example -- is left as it was.
+fn give_class_icon(hwnd: isize) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HINSTANCE, HWND};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, GetWindowLongPtrW, LoadImageW, SetClassLongPtrW, GCLP_HICON,
+        GCLP_HICONSM, GWLP_HINSTANCE, IMAGE_ICON, LR_SHARED, SM_CXICON, SM_CXSMICON,
+    };
+
+    /// The id `build.rs` embeds the icon under.
+    const APP_ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
+    // SAFETY: `hwnd` is this process's own window, and a shared icon lives as
+    // long as the process, so the class never holds a destroyed handle.
+    unsafe {
+        let window = HWND(hwnd as *mut _);
+        let exe = HINSTANCE(GetWindowLongPtrW(window, GWLP_HINSTANCE) as *mut _);
+        for (slot, metric) in [(GCLP_HICON, SM_CXICON), (GCLP_HICONSM, SM_CXSMICON)] {
+            let size = GetSystemMetrics(metric);
+            match LoadImageW(exe, APP_ICON, IMAGE_ICON, size, size, LR_SHARED) {
+                Ok(icon) => {
+                    SetClassLongPtrW(window, slot, icon.0 as isize);
+                }
+                Err(e) => log::debug!("window host: no icon resource for the window class: {e}"),
+            }
+        }
+    }
+}
+
+/// Hands the window its own icon once more when the start-up work is over:
+/// `WM_SETICON` is what makes the taskbar draw the button again, so one that
+/// missed the icon at the reveal picks it up here.
+///
+/// A window timer, so it runs on the window's own thread and only once that
+/// thread is back to reading its messages -- able to answer the taskbar.
+fn repeat_window_icon(hwnd: isize) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        KillTimer, SendMessageW, SetTimer, ICON_BIG, ICON_SMALL, WM_GETICON, WM_SETICON,
+    };
+
+    /// This module's own timer on the window; winit sets none.
+    const TIMER: usize = 0xde51;
+
+    unsafe extern "system" fn repeat(window: HWND, _message: u32, timer: usize, _time: u32) {
+        // SAFETY: called by the message loop for a live window of this thread;
+        // the handles set are the ones the window already holds.
+        unsafe {
+            let _ = KillTimer(window, timer);
+            for which in [ICON_BIG, ICON_SMALL] {
+                let which = WPARAM(which as usize);
+                let icon = SendMessageW(window, WM_GETICON, which, LPARAM(0)).0;
+                if icon != 0 {
+                    SendMessageW(window, WM_SETICON, which, LPARAM(icon));
+                }
+            }
+        }
+    }
+
+    // SAFETY: `hwnd` is this thread's own window; the timer dies with it.
+    unsafe {
+        SetTimer(HWND(hwnd as *mut _), TIMER, 1500, Some(repeat));
     }
 }
 
