@@ -2089,7 +2089,14 @@ mod tests {
             // changed; no new call, no new dependency. Recomputed with a
             // separate FNV-1a/64 implementation (CRLF normalised to LF) that
             // first reproduced the previous pair (5143, 0x4731_8eb9_4c5c_f817).
-            (5358, 0x6bd3_93e7_6f09_1641_u64),
+            //
+            // **6928 bytes, new hash: it packs the translations.** One new
+            // function reads `locales/*.txt`, deflates each in memory with
+            // `flate2` and writes the results to `OUT_DIR`, where `i18n` embeds
+            // them. It starts nothing and reaches nothing outside those two
+            // directories. Same FNV-1a/64 implementation, first run against the
+            // PREVIOUS pinned pair (5358, 0x6bd3_93e7_6f09_1641), which it reproduced.
+            (6928, 0xfe69_67df_98d0_fa40_u64),
             "`build.rs` is not the file this module pinned. It runs at BUILD time, outside \
              every fence here and outside the job object entirely, and all it is supposed to \
              do is embed an icon resource. Read the diff: if the change is genuinely an icon \
@@ -3323,7 +3330,17 @@ mod tests {
             // `version = "1.1.3"` became `"1.1.4-dev"`, 4 bytes longer. No dependency
             // or table moved. Same FNV-1a/64 implementation, first run against the
             // PREVIOUS pinned pair (31308, 0xe1cf_1cb2_83b9_1137), which it reproduced.
-            (31312, 0x95af_1107_9ccd_baf4_u64),
+            //
+            // **31662 bytes, new hash: `flate2 = "1"` named twice**, as a dependency
+            // (`i18n` unpacks a translation with it) and as a BUILD dependency
+            // (`build.rs` packs them). `Cargo.lock` already held it, at
+            // 1.1.9, through `zip` and `png`, so no crate was added; the
+            // lock gained one line under `deskwarden`. `[build-dependencies]` is
+            // now TWO crates, and both are pinned by checksum below. No
+            // `[patch]`/`[replace]` table, path or fork appeared. Same FNV-1a/64
+            // implementation, first run against the PREVIOUS pinned pair
+            // (31312, 0x95af_1107_9ccd_baf4), which it reproduced.
+            (31662, 0xda4c_390d_72ac_902f_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
@@ -3496,6 +3513,19 @@ mod tests {
              version and checksum out of `Cargo.lock` and re-pin them here, in the same commit \
              that does the upgrade"
         );
+        // `flate2`, the other crate `build.rs` calls into, held the same way.
+        assert_eq!(lock.matches("name = \"flate2\"\n").count(), 1);
+        assert!(
+            lock.contains(
+                "name = \"flate2\"\n\
+                 version = \"1.1.9\"\n\
+                 source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+                 checksum = \"843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c\"\n"
+            ),
+            "`Cargo.lock` no longer resolves `flate2` to the registry archive this module \
+             pinned, and `build.rs` runs it at build time. If this is a deliberate upgrade, \
+             re-pin the version and checksum here in the same commit"
+        );
 
         // SECONDARY, AND SUBSUMED. The section pin that lost the sixteenth
         // hop, kept for the moment the whole-file pin above is legitimately
@@ -3518,7 +3548,7 @@ mod tests {
         assert_eq!(
             build_deps.lines().filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
                 .collect::<Vec<_>>(),
-            vec!["winresource = \"0.1\""],
+            vec!["winresource = \"0.1\"", "flate2 = \"1\""],
             "the build-time dependency graph of this crate changed. `build.rs` itself is \
              byte-pinned above, but it is nothing BUT calls into this crate: a `path = ..` or \
              `git = ..` source, a fork, or a second build dependency runs arbitrary code at \
@@ -3679,7 +3709,7 @@ mod tests {
                 // parser are gone. `main::the_bootstrap_script_is_not_in_the_tree`
                 // asserts its absence from the other side.
                 "installer/deskwarden.iss",
-                // The translation catalogs `i18n` embeds with `include_str!`:
+                // The translation catalogs `i18n` embeds, packed by `build.rs`:
                 // one `key = value` text file per language, thirty-six of them,
                 // created together so the list of languages is fixed by the
                 // build. Data, not modules -- nothing here is compiled as

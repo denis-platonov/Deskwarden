@@ -61,7 +61,7 @@ impl Catalog {
 
 /// Parses one catalog file.
 ///
-/// `source` is `'static` because every catalog is an `include_str!`: a value
+/// `source` is `'static` because every catalog lives as long as the process: a value
 /// with no escape in it is handed out as a slice of the file itself, and only
 /// a value that needed rewriting (a continuation, an escape) is built once
 /// and leaked -- once per process per locale, bounded by the size of the

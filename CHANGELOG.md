@@ -22,6 +22,12 @@ Builds from this section report their version with a `-dev` suffix -- see
   the logo or the bar maximises it.
 - A click anywhere in the search box puts the cursor in it, not only a click on
   the text line.
+- The left panel's scroll bar can be seen when the panel is navy.
+
+### Changed
+
+- The app is about 4 MB smaller on disk: its translations are kept compressed
+  and only the language in use is unpacked.
 
 ## 1.1.3 - 2026-12-16
 

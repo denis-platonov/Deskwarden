@@ -15,8 +15,10 @@
 //! # Where the text lives
 //!
 //! `locales/<tag>.txt` beside `Cargo.toml`, one file per language, each
-//! embedded with `include_str!` -- nothing is read from disk at run time and
-//! nothing is downloaded. `locales/en.txt` is the source: every key is
+//! embedded in the executable -- nothing is read from disk at run time and
+//! nothing is downloaded. English is embedded as it is; the others are
+//! deflated by `build.rs` and unpacked the first time they are asked for, so
+//! the app carries a quarter of their size. `locales/en.txt` is the source: every key is
 //! written there first, and a key a translation lacks reads as the English
 //! one. The other thirty-five files are created empty so the list of
 //! languages is fixed by the build, not by whoever translates next.
@@ -151,18 +153,44 @@ pub struct Locale {
     pub rule: Rule,
     /// The fonts it needs beyond the bundled ones.
     pub fonts: Fonts,
-    source: &'static str,
+    source: Source,
+}
+
+/// How a catalog's text is carried in the executable.
+enum Source {
+    Plain(&'static str),
+    /// Deflated by `build.rs`.
+    Packed(&'static [u8]),
+}
+
+/// The size and not the text: a whole catalog in a log line helps nobody.
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Source::Plain(text) => write!(f, "Plain({} bytes)", text.len()),
+            Source::Packed(bytes) => write!(f, "Packed({} bytes)", bytes.len()),
+        }
+    }
 }
 
 macro_rules! locale {
+    ("en", $native:literal, $english:literal, $rule:expr, $fonts:expr) => {
+        locale!(@ "en", $native, $english, $rule, $fonts, Source::Plain(include_str!("../locales/en.txt")))
+    };
     ($tag:literal, $native:literal, $english:literal, $rule:expr, $fonts:expr) => {
+        locale!(
+            @ $tag, $native, $english, $rule, $fonts,
+            Source::Packed(include_bytes!(concat!(env!("OUT_DIR"), "/", $tag, ".txt.z")))
+        )
+    };
+    (@ $tag:literal, $native:literal, $english:literal, $rule:expr, $fonts:expr, $source:expr) => {
         Locale {
             tag: $tag,
             native_name: $native,
             english_name: $english,
             rule: $rule,
             fonts: $fonts,
-            source: include_str!(concat!("../locales/", $tag, ".txt")),
+            source: $source,
         }
     };
 }
@@ -364,7 +392,7 @@ static CATALOGS: [OnceLock<Catalog>; 36] = [const { OnceLock::new() }; 36];
 
 fn catalog_of(index: usize) -> &'static Catalog {
     CATALOGS[index].get_or_init(|| {
-        let parsed = catalog::parse(LOCALES[index].source);
+        let parsed = catalog::parse(text_of(&LOCALES[index]));
         for problem in &parsed.problems {
             log::debug!("i18n: {}.txt: {problem}", LOCALES[index].tag);
         }
@@ -381,9 +409,29 @@ pub fn catalog_for(locale: &Locale) -> &'static Catalog {
     catalog_of(index)
 }
 
-/// A locale's raw catalog text, for tooling and tests.
-pub fn source_of(locale: &Locale) -> &'static str {
-    locale.source
+/// A locale's catalog text, unpacked.
+///
+/// What is unpacked is leaked: the catalog's entries are slices of it and live
+/// as long as the process. Once per language, because [`catalog_of`] keeps
+/// what it parsed. Text that cannot be unpacked is no text, and so an app in
+/// English.
+fn text_of(locale: &Locale) -> &'static str {
+    match locale.source {
+        Source::Plain(text) => text,
+        Source::Packed(bytes) => match unpack(bytes) {
+            Ok(text) => Box::leak(text.into_boxed_str()),
+            Err(e) => {
+                log::error!("i18n: {}.txt does not unpack: {e}", locale.tag);
+                ""
+            }
+        },
+    }
+}
+
+fn unpack(bytes: &[u8]) -> std::io::Result<String> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(bytes), &mut text)?;
+    Ok(text)
 }
 
 /// The template for `key` (in plural form `plural`) in the active language,
@@ -538,9 +586,36 @@ mod tests {
     #[test]
     fn every_catalog_parses_without_a_problem() {
         for l in available() {
-            let problems = catalog::parse(l.source).problems;
+            let problems = catalog::parse(text_of(l)).problems;
             assert!(problems.is_empty(), "locales/{}.txt: {problems:#?}", l.tag);
         }
+    }
+
+    /// The packed text is the file's own, and packed: a language that came out
+    /// empty would only ever show as an English app.
+    #[test]
+    fn every_language_unpacks_to_its_own_file() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+        for l in available() {
+            let file = std::fs::read_to_string(dir.join(format!("{}.txt", l.tag))).unwrap();
+            assert!(file.len() > 1000, "{}: control: the file is empty", l.tag);
+            assert!(text_of(l) == file, "{}: the app carries another text than its file", l.tag);
+            match l.source {
+                Source::Plain(_) => assert_eq!(l.tag, "en"),
+                Source::Packed(bytes) => assert!(bytes.len() * 2 < file.len(), "{} is not packed", l.tag),
+            }
+        }
+    }
+
+    #[test]
+    fn a_damaged_pack_is_an_error_and_not_a_panic() {
+        assert!(unpack(&[0xff; 64]).is_err());
+        // A pack cut short yields the text up to the cut, or an error; either
+        // way every key it lost reads as English.
+        let Source::Packed(whole) = locale("de").unwrap().source else { panic!("de is packed") };
+        let all = unpack(whole).unwrap();
+        let cut = unpack(&whole[..whole.len() / 2]).unwrap_or_default();
+        assert!(cut.len() < all.len() && all.starts_with(&cut));
     }
 
     #[test]
