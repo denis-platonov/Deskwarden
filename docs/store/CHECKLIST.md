@@ -103,11 +103,12 @@ privacy-policy link inside the app (M0).
 release: bump the version, rebuild with M4, upload a new package to a new
 submission.
 
-## macOS (not the Mac App Store)
+## macOS
 
 See [`macos.md`](macos.md). The Mac App Store is very likely impossible for
 the full app; the route is Developer ID + notarization + DMG, after the Mac
-build exists (Mac plan, phase M7). Nothing to do before then except, optionally:
+build exists (Mac plan, phase M7). A smaller store edition built around macOS
+AutoFill is planned after that (phases M8 and M9). Nothing to do before then except, optionally:
 
 - [ ] **[you]** Enrol in the Apple Developer Program (US$99/year;
       `developer.apple.com/programs`, requires an Apple ID with two-factor
@@ -116,5 +117,6 @@ build exists (Mac plan, phase M7). Nothing to do before then except, optionally:
 - [ ] **[you]** When the Mac build exists: create the Developer ID Application
       certificate, an App Store Connect API key for notarization, and choose
       the permanent bundle identifier.
-- [ ] Decide Mac open decisions 1 (Sparkle vs own updater) and 2 (list a
-      sandboxed vault-only build: recommended no).
+- [ ] Decide the Mac plan's open decisions. The store edition is decided (yes,
+      phase M9); the updater, bitwarden.com support, locked suggestions and the
+      licence exception are still open.

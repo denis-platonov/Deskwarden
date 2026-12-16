@@ -15,7 +15,7 @@ Deskwarden's defining feature is the opposite of what the sandbox allows:
 | Deskwarden needs | In the sandbox |
 |---|---|
 | Read the focused field and window of **other apps** (Accessibility API, `AXUIElement`) | Not permitted. There is no sandbox entitlement that grants the Accessibility permission; the user can grant it only to a non-sandboxed app |
-| Type into other apps (`CGEventPost` synthetic keyboard events) | Not permitted for the same reason: posting events into other processes needs the Accessibility permission, and App Review has historically rejected apps that control other apps this way |
+| Type into other apps (`CGEventPost` synthetic keyboard events) | Unclear: it has its own permission, and developers report both success and silent failure in the sandbox. App Review has rejected at least one app for it under guideline 2.4.5 |
 | Notice which app is in front, its path and signer (`NSWorkspace`, `SecStaticCode` on another app's bundle) | Partly available (`NSWorkspace.frontmostApplication` works), but inspecting other bundles' code signatures and paths is restricted |
 | Screen Recording for QR-from-screen | Possible with a user grant, but it is a second sensitive permission reviewers scrutinise |
 | Run a bundled helper that holds the unlocked vault, plus a user-installed `bw` child process | Helper processes are allowed (XPC / login items), but executing a user-installed arbitrary binary is not |
@@ -26,12 +26,16 @@ likely to reject any attempt to declare around it. This is a judgement from
 the rules as they stand, not a certainty: only a submission settles it, and
 a rejection costs a review cycle, not money beyond the membership.
 
-What would be possible is a **vault-window-only build** (sign in, browse, edit,
-copy, generator, TOTP codes; no autofill into other apps, no helper). Whether
-that is worth listing is an open decision for the owner (open decision 2 in
-the Mac plan). It would be a different product in the store than the one users
-download from the website, and it would compete with the official Bitwarden
-app on exactly the features it keeps. **Recommendation: do not list it.**
+What is possible is a **smaller store edition**: the vault window plus macOS's
+own AutoFill (passwords, passkeys and one-time codes in Safari and in apps that
+support it), with no autofill panels in other apps. The owner asked for it on
+2026-12-16 and it is planned as **phase M9 of the Mac plan**, after AutoFill
+(M8). AutoFill is what makes it worth listing; the earlier advice here, "do not
+list it", was about a vault window with no autofill at all.
+
+It is blocked until bitwarden.com accounts work without the `bw` program, which
+a sandboxed app can neither download nor run from outside its own bundle. See
+M9 for the options, the review rules and the licence question.
 
 ## The route: Developer ID, notarization, DMG
 

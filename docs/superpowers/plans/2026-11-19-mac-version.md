@@ -69,6 +69,8 @@ Each is one Windows module today; each gets a macOS twin.
 - **M5 — Autofill.** AX field reading, app matching by bundle id (the shared `app_match` rules gain a bundle-id key beside the exe path; stored in the same `deskwarden:*` fields so a login matched on Windows and on Mac lives in one item), typing via CGEvent, the panels. First-run explains and requests the Accessibility permission.
 - **M6 — QR from screen (Screen Recording permission), webcam, the rehearsal window.**
 - **M7 — Ship.** Developer ID signing, hardened runtime, notarization, DMG, updater, release workflow job, `SCREENSHOTS.md` for macOS.
+- **M8 — macOS AutoFill.** Passwords, passkeys and one-time codes offered by macOS itself; detailed below.
+- **M9 — Mac App Store edition.** A smaller, sandboxed build around the vault window and M8; detailed below.
 
 ## What will differ on macOS
 
@@ -76,16 +78,120 @@ Each is one Windows module today; each gets a macOS twin.
 - **Secure input fields:** when an app turns on Secure Event Input (Terminal password prompts, some password fields), macOS blocks synthetic typing; Deskwarden must detect it (`IsSecureEventInputEnabled`) and fall back to copy-to-clipboard with a clear note.
 - **Shortcuts** shown with ⌘/⇧/⌥; default Fill shortcut ⌘⇧F per the design's macOS variant.
 
-## Mac App Store: likely not possible for the full app
+## M8: macOS AutoFill (the system's own password and passkey suggestions)
 
-The Mac App Store requires the App Sandbox. A sandboxed app cannot read other apps' accessibility trees or post keyboard events into them, which is Deskwarden's core feature (autofill into desktop apps). App Review generally rejects Accessibility-driven control of other apps. Plan: **distribute outside the store** (Developer ID + notarization + DMG + updater), the way most desktop autofill tools do. A store build would be the vault window only (no app autofill) — decide whether that is worth listing; it is not planned here.
+Added 2026-12-16 at the owner's request. Deskwarden becomes a choice in System Settings' AutoFill list, so its logins are offered by macOS itself in Safari and in apps whose sign-in fields support AutoFill. It needs no Accessibility permission. It **adds to** M5 and does not replace it: an app that does not support AutoFill still needs M5's panels.
+
+### What macOS allows (Apple's documentation, read 2026-12-16)
+
+| Feature | macOS | Plan |
+|---|---|---|
+| Fill a username and password | extension class from 11; current request API from 14 | yes |
+| Sign in with a passkey | 14 | yes |
+| Create a passkey | 14 | yes |
+| Fill a one-time code | 15 | yes, hidden on 14 |
+| Upgrade a password to a passkey automatically | 15 | later, not in M8 |
+| Save a new password from the system prompt | not available (iOS 26.2 only) | not possible; M5's save card covers it in the website edition |
+| Insert any text from the vault | not available (iOS only) | not possible |
+
+**Floor:** the extension is offered on macOS 14 and later only. Supporting the older password-only API on 11 to 13 is not worth a second code path.
+
+### Shape
+
+```
+mac/autofill/      the extension (.appex): ASCredentialProviderViewController, a small Swift target
+                   with native UI; a thin client with no vault logic and no crypto
+core/passkey       new, shared: WebAuthn assertion and registration over Bitwarden's fido2Credentials
+mac/               fills ASCredentialIdentityStore; answers the extension over an app-group socket
+```
+
+- **The daemon still owns the vault.** The extension asks it for one credential by item id and gets that one back. It never holds the vault key and never opens the cache.
+- **The daemon checks the caller:** it accepts only a process signed by our team with the extension's bundle id.
+- **Capabilities** go in `NSExtension > NSExtensionAttributes > ASCredentialProviderExtensionCapabilities`: `ProvidesPasswords`, `ProvidesPasskeys`, `ProvidesOneTimeCodes`. App and extension both carry `com.apple.developer.authentication-services.autofill-credential-provider`.
+- **Suggestions** come from `ASCredentialIdentityStore`, which holds site, username and item id, never a password, code or private key. It is refilled after a sync or edit and emptied on sign-out or account switch.
+- **Locked vault:** the no-UI request returns `userInteractionRequired`; macOS then shows our sheet, which unlocks with Touch ID or the master password. Items marked "master password re-prompt" always take this route.
+- **Matching** uses the existing Bitwarden URI rules from `core`, including "never". A passkey matches on its relying-party id exactly as WebAuthn defines it.
+- **Passkeys keep Bitwarden's own format** (ES256, P-256, PKCS#8 key, the same counter rule as the official clients), so one made here works in every Bitwarden client and the reverse.
+
+### Slices
+
+- **M8a: spike, before anything else.** A signed extension that fills one hard-coded password in Safari. It must answer four questions: does a Developer ID build (not only a store build) get the entitlement; can the sandboxed extension reach the daemon over the app-group socket; what happens when the daemon is not running; which of Chrome, Edge and Firefox show the suggestions. Done when the answers are written here. If the first answer is no, AutoFill exists only in the store edition.
+- **M8b: passwords and codes.** Identity store, no-UI fill, the unlock sheet, the search list, one-time codes on 15 and later.
+- **M8c: passkeys.** `core/passkey` first, tested on Windows against fixed WebAuthn vectors; then sign-in and creation through the extension. Creation must be proven to save on **both** back ends (`bw serve` and the built-in client); where one cannot write `fido2Credentials`, creation is not offered for that account.
+- **M8d: setup and settings.** A first-run step that explains AutoFill and opens the right System Settings page, its on/off state in Preferences, all 35 languages.
+
+### Tests that must exist
+
+- Locked vault, no-UI request: returns `userInteractionRequired` and no credential.
+- A re-prompt item is never filled without the prompt, even while unlocked.
+- Sign-out and account switch empty the identity store.
+- The identity store never receives a password, TOTP secret or passkey private key.
+- A look-alike domain (`example.com.evil.net`) is never offered `example.com`'s login or passkey.
+- An item deleted since the last refill fails cleanly and is dropped from the store.
+- A passkey made here signs in through an official Bitwarden client, and the reverse (by hand, on a test account).
+
+## M9: the Mac App Store edition
+
+Added 2026-12-16 at the owner's request; it replaces the earlier "not planned here". The store requires the App Sandbox, and Apple's developer support states that the sandbox blocks the Accessibility API. So this is a second, smaller edition. **The full app still ships from our own site (M7) and stays the recommended download.**
+
+| Feature | Website edition | Store edition |
+|---|---|---|
+| Vault window, generator, health, Sends, import and export | yes | yes |
+| macOS AutoFill (M8): passwords, passkeys, codes | yes, if M8a confirms it | yes |
+| Touch ID, menu-bar icon, hotkey to open the vault | yes | yes |
+| Autofill panels in apps without AutoFill support (M5) | yes | no: needs Accessibility |
+| Typing sequences, save-login card | yes | no: same reason |
+| QR from screen | yes | left out of the first version: a second sensitive permission for review |
+| QR from webcam or image file | yes | yes |
+| Accounts that run on `bw serve` | yes | no: see below |
+| Local API service | yes | no |
+| Updates | our updater | the App Store only |
+
+Posting keystrokes without Accessibility may work in a sandbox, but developer reports conflict and at least one such app was rejected under guideline 2.4.5. This edition does not try it.
+
+### The blocker: bitwarden.com and bitwarden.eu accounts
+
+Today those accounts use the official `bw` program as their vault. A sandboxed app cannot run a `bw` the user installed, and guideline 2.4.5(iv) forbids downloading one. Without a fix the store edition would serve **self-hosted servers only**, which is too small a product to list. In order of preference:
+
+1. **Let the built-in client serve bitwarden.com and .eu.** It already signs in to them and does the sync and decryption for self-hosted servers. It needs validation on a real cloud test account. This also helps Windows: no `bw` download, and it removes the same limit from the Microsoft Store edition.
+2. **Ship `bw` inside the app**, signed with inherited sandbox rights. Much larger, and unproven in the sandbox.
+
+**M9 does not start until option 1 is done or option 2 is proven.**
+
+### Rules it must meet (App Review guidelines, read 2026-12-16)
+
+- **Sandboxed (2.4.5 i):** entitlements limited to outgoing network, user-selected files, camera, the app group, keychain group and AutoFill.
+- **Nothing added after review (2.4.5 iv, 2.5.2):** no `bw` download, no self-updater. The existing `store` cargo feature already turns both off.
+- **No running on after Quit, and no login item, without consent (2.4.5 iii):** both off by default, each with its own plain question.
+- **Updates through the store only (2.4.5 vii).**
+- **Account deletion (5.1.1 v):** required only if the app lets people create an account. Sign-up stays on the server's own web page.
+- **Licence:** Deskwarden is AGPL-3.0, and the App Store's terms are widely held to conflict with the GPL family. The owner holds the copyright on Deskwarden's own code and can add a store exception. Before submission, confirm there are no outside contributions without consent and no GPL-family dependency.
+- **Name and listing:** "for Bitwarden" only as a compatibility statement, no Bitwarden logo, as in the Microsoft listing.
+
+### Slices
+
+- **M9a: the sandboxed build.** `store` gains its macOS meaning; M5's traits report "not in this edition", and their settings and first-run steps are **absent**, not greyed out. Own bundle id, so both editions can be installed together. Tests: the store build contains no Accessibility or event-posting call, and its entitlements equal the list above.
+- **M9b: package and listing.** Signed `.pkg` from CI, TestFlight, privacy answers, screenshots, review notes with a demo account, and text that says plainly what this edition leaves out. **The owner submits**; nothing is uploaded by an agent.
 
 ## Estimate
 
-M0–M1 are the bulk of the risk (moving ~166k lines into crates without changing behaviour); M2–M7 are new code of roughly 15–25k lines. Budget in slices of the 1.0 kind: M0 2, M1 4, M2 2, M3 2, M4 1, M5 3, M6 1, M7 2 — about 17 slices.
+M0–M1 are the bulk of the risk (moving ~166k lines into crates without changing behaviour); M2–M7 are new code of roughly 15–25k lines. Budget in slices of the 1.0 kind: M0 2, M1 4, M2 2, M3 2, M4 1, M5 3, M6 1, M7 2 = 17 slices for the website edition. M8 adds 4 and M9 adds 2, for **23 in all**, not counting the built-in client's bitwarden.com work, which is its own project.
+
+**Order:** M0 to M7, then M8, then M9. The M8a spike is worth doing as early as M2, because its answers can change M7's signing setup. Validating the built-in client on bitwarden.com needs no Mac and can start at any time.
 
 ## Open decisions for the owner
 
 1. Updater on macOS: Sparkle 2 (standard, adds a framework) or the own downloader.
-2. Whether a sandboxed, autofill-less Mac App Store build is wanted at all.
-3. Apple Developer Program account ($99/year) for signing and notarization — required for any distribution macOS will open without warnings.
+2. ~~Whether a store build is wanted~~ Decided 2026-12-16: yes, planned as M9.
+3. Apple Developer Program account ($99/year) for signing and notarization: required for any distribution macOS will open without warnings, and for M8 and M9.
+4. bitwarden.com in the store edition: built-in client (recommended) or a bundled `bw`.
+5. Whether suggestions appear while the vault is locked. macOS keeps the sites and usernames (no passwords) in our app's container for this. Recommended: on, with a switch, because without it AutoFill shows nothing until you unlock.
+6. A store exception to the AGPL licence: only the owner can grant it.
+7. A Mac to test on, running macOS 15 or later: Touch ID, the permissions and AutoFill cannot be proven on CI.
+
+## Sources for M8 and M9
+
+- [ASCredentialProviderViewController](https://developer.apple.com/documentation/authenticationservices/ascredentialproviderviewcontroller) and its [capability keys](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionattributes/ascredentialproviderextensioncapabilities)
+- [AutoFill entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.authentication-services.autofill-credential-provider) (does not say whether Developer ID builds get it, hence M8a)
+- [App Review guidelines](https://developer.apple.com/app-store/review/guidelines/)
+- Apple developer forums: [Accessibility in the sandbox](https://developer.apple.com/forums/thread/749494), [a 2.4.5 rejection for posting events](https://developer.apple.com/forums/thread/820594)
