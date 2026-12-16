@@ -15,6 +15,16 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.4 - 2026-12-16
+
+> A window you can drag from anywhere along the top, a scroll bar you can see,
+> and a smaller app.
+
+### Changed
+
+- The app is about 4 MB smaller on disk: its translations are kept compressed
+  and only the language in use is unpacked.
+
 ### Fixed
 
 - The window can be dragged by the logo and by the whole top bar, including
@@ -23,11 +33,6 @@ Builds from this section report their version with a `-dev` suffix -- see
 - A click anywhere in the search box puts the cursor in it, not only a click on
   the text line.
 - The left panel's scroll bar can be seen when the panel is navy.
-
-### Changed
-
-- The app is about 4 MB smaller on disk: its translations are kept compressed
-  and only the language in use is unpacked.
 
 ## 1.1.3 - 2026-12-16
 
