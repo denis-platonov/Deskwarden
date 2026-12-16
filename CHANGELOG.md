@@ -15,6 +15,35 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.3 - 2026-12-16
+
+> One Deskwarden at a time, card colours that always suit the logo, and
+> custom fields you can put in order.
+
+### Added
+
+- Custom fields can be dragged into order on the edit form by the handle
+  beside their name, or moved with the arrow keys.
+
+### Changed
+
+- A payment card's colour comes from its network alone, so its logo and text
+  are always easy to read. It no longer depends on the bank.
+- Every network's logo shows clearly on the card and they are all about the
+  same size. American Express is its white lettering on its own blue.
+- The small captions on a card are brighter.
+- The date and time a passkey was created are written the way your Windows
+  region writes them, with the month spelled out.
+
+### Fixed
+
+- Starting Deskwarden while it is already running closes the old copy's vault
+  window too, so only the newest copy is left open.
+- A linked custom field in a typing sequence types the value it is linked to.
+  It used to count as empty, and the fill was refused.
+- An item's title, type and folder stay in the same place from item to item,
+  whatever tags it has.
+
 ## 1.1.2 - 2026-12-14
 
 > Passkeys on the login they belong to, banks with their own icons, and a
