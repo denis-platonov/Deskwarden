@@ -1187,11 +1187,21 @@ pub fn draw_sidebar(
         // The Lock row is pinned below the scroll region, so the region
         // leaves it its band whatever the row count.
         let lock_band = ROW_HEIGHT + LOCK_ROW_GAP_ABOVE;
+        // The bar takes its colour from the widgets' ink, which is the
+        // theme's: near-black on a navy rail, or white on a white one under
+        // the dark theme. Here it is the rail's own ink, for the bar alone --
+        // the rows inside and the Lock row below get the theme's back.
+        let theme_widgets = ui.visuals().widgets.clone();
+        let widgets = &mut ui.visuals_mut().widgets;
+        for look in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+            look.fg_stroke.color = palette.text;
+        }
         egui::ScrollArea::vertical()
             .id_salt("vault-rail")
             .max_height((ui.available_height() - lock_band).max(0.0))
             .auto_shrink([false; 2])
             .show(ui, |ui| {
+                ui.visuals_mut().widgets = theme_widgets.clone();
                 ui.set_max_width(rail_width);
                 // Zeroed for the block: every gap here is deliberate and
                 // spelled out, and `ROW_GAP` is applied around each row loop.
@@ -1346,6 +1356,7 @@ pub fn draw_sidebar(
                 // Only when there is something in it; see `draw_organisations`.
                 draw_organisations(ui, lists, selected, &mut screens);
             });
+        ui.visuals_mut().widgets = theme_widgets;
 
         // The Lock row, on the rail's floor whatever the row count.
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -5390,6 +5401,51 @@ mod v2_rail_tests {
             );
             let (_, ink, _) = rail.painted.text("Deskwarden").expect("the wordmark");
             assert_eq!(*ink, sb.text, "{style:?}");
+        }
+    }
+
+    /// The scroll bar is seen against the rail it is on, whichever style the
+    /// rail wears: it was the theme's near-black ink on navy.
+    #[test]
+    fn the_rails_scroll_bar_stands_out_from_the_rail() {
+        let luminance = |c: [f32; 3]| {
+            let l = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        };
+        let channels = |c: egui::Color32| [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.0);
+        for style in [SidebarStyle::Navy, SidebarStyle::Light] {
+            for dark in [false, true] {
+                let ctx = testing::ctx();
+                let ink = if dark { egui::Color32::WHITE } else { egui::Color32::BLACK };
+                ctx.all_styles_mut(|s| {
+                    for look in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active] {
+                        look.fg_stroke.color = ink;
+                    }
+                });
+                set_sidebar_style(&ctx, style);
+                let folders = (0..40)
+                    .map(|i| Folder { id: format!("f{i}"), name: format!("Folder {i}"), other: Default::default() })
+                    .collect();
+                let mut fixture = Fixture::new(folders);
+                let over = egui::pos2(100.0, 300.0);
+                let mut rail = fixture.frame(&ctx, 0.0, testing::hover_at(over), "Locks in 11:42");
+                for step in 1..10 {
+                    rail = fixture.frame(&ctx, f64::from(step) * 0.2, vec![], "Locks in 11:42");
+                }
+                let lane = rail.panel.right() - f32::from(PANEL_PAD_X);
+                let bar = rail
+                    .painted
+                    .rects
+                    .iter()
+                    .find(|r| r.rect.left() >= lane && r.rect.right() <= rail.panel.right() + 0.01 && r.rect.height() > 20.0 && r.fill.a() > 0)
+                    .unwrap_or_else(|| panic!("{style:?}: no bar on a rail of forty folders"));
+                let bg = channels(style.palette().bg);
+                let handle = channels(bar.fill);
+                let shown: [f32; 3] = std::array::from_fn(|i| handle[i] + bg[i] * (1.0 - f32::from(bar.fill.a()) / 255.0));
+                let (a, b) = (luminance(shown), luminance(bg));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(contrast >= 2.0, "{style:?}, dark {dark}: the bar is {contrast:.2}:1 against the rail");
+            }
         }
     }
 
