@@ -2777,6 +2777,14 @@ pub fn build_frame_with_search(
             egui::pos2(window_rect.left() + SIDEBAR_WIDTH, window_rect.top()),
             egui::pos2(window_rect.right(), window_rect.top() + top_bar::HEIGHT),
         );
+        // The logo's corner of the rail, level with the bar, drags the window
+        // too. Here and not in the rail, so it is under whatever the rail
+        // draws and answers while the splash covers it.
+        let logo_rect = egui::Rect::from_min_max(
+            window_rect.min,
+            egui::pos2(bar_rect.left(), bar_rect.bottom()),
+        );
+        let logo_double_clicked = top_bar::drag_area(ui, logo_rect, "logo");
         // The preferences, which the titlebar gear used to open, are now the
         // rail's Settings row; it asks for them here.
         let open_settings = sidebar::take_shell_request(ui.ctx(), sidebar::ShellRequest::OpenSettings);
@@ -2852,6 +2860,7 @@ pub fn build_frame_with_search(
         sends_selected || health_selected || generator_selected || settings_selected,
         &mut gear_anchor,
         );
+        let bar_action = if logo_double_clicked { top_bar::TopBarAction::ToggleMaximize } else { bar_action };
         match &account_action {
             // The gear's two-step dance, for the same reason and one more:
             // `main` cannot tear this account's backend down and bring the
@@ -33905,6 +33914,118 @@ mod send_delete_wiring {
                 shapes.iter().for_each(|s| frame_labelled_rects(s, out))
             }
             _ => {}
+        }
+    }
+
+    /// The real window, from its logo to its close button: a drag from any of
+    /// these moves it. Built whole, because what would stop it is something
+    /// another part of the window lays over the bar or the logo.
+    #[test]
+    fn the_real_window_drags_by_its_logo_and_by_the_whole_top_bar() {
+        let _serialised = FRAME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        FRAME_REVOKES.lock().expect("not poisoned").clear();
+        *FRAME_TX.lock().expect("not poisoned") = None;
+        FRAME_LIST_FAILS.store(false, std::sync::atomic::Ordering::SeqCst);
+        FRAME_LIST_WITHHOLDS.store(false, std::sync::atomic::Ordering::SeqCst);
+        *FRAME_LIST_TX.lock().expect("not poisoned") = None;
+        FRAME_VAULT_IS_EMPTY.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let scratch = crate::test_scratch::ScratchDir::new("window-drag-frame");
+
+        let (_options, mut frame_fn, _handles) = build_frame(
+            // A base URL nothing listens on, and never dialled: the only
+            // thing that would dial it is the load spawn, which is stubbed.
+            Arc::new(VaultCache::new(crate::vault_bridge::VaultBridge::new(
+                "http://127.0.0.1:1",
+            ))),
+            crate::fill_stats::FillStats::new(scratch.join("fill-stats.json")),
+            crate::login_ui::BwStatusDetails {
+                status: crate::login_ui::BwStatus::Unlocked,
+                user_email: Some("harness@example.invalid".to_string()),
+                // `None`, so no favicon is fetched for any host.
+                server_url: None,
+            },
+            FRAME_SESSION.to_string(),
+            scratch.join("icons"),
+            // So the auto-lock countdown cannot end the session underneath
+            // the clicks.
+            crate::settings::AutoLock::Never,
+            true,
+            None,
+            // Somebody else owns the first frame, so this harness calls
+            // `theme::apply` itself, below.
+            true,
+            super::frame_env_seam::with_send_delete(
+                super::frame_env_seam::stubbed(
+                    frame_sync,
+                    frame_load,
+                    frame_send_list,
+                    // Under the scratch directory, so no frame reads or
+                    // writes the real `%APPDATA%\Deskwarden`.
+                    Some(scratch.join("settings.json")),
+                ),
+                frame_revoke,
+            ),
+        );
+
+        let ctx = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input(), |_ui| {});
+        crate::theme::apply(&ctx);
+        let _ = ctx.run_ui(input(), |_ui| {});
+
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        // Two frames: an `egui::Area` is laid out from the size it had on the
+        // previous frame, so what is under the pointer is right only from the
+        // second one on.
+        let _ = ctx.run_ui(input(), |ui| frame_fn(ui));
+        let _ = ctx.run_ui(input(), |ui| frame_fn(ui));
+        let mut drags = |at: egui::Pos2| {
+            let to = at + egui::vec2(20.0, 14.0);
+            let mut dragged = false;
+            for events in [
+                vec![],
+                vec![egui::Event::PointerMoved(at), button(at, true)],
+                vec![egui::Event::PointerMoved(to)],
+                vec![button(to, false)],
+                vec![],
+            ] {
+                let output = ctx.run_ui(egui::RawInput { events, ..input() }, |ui| frame_fn(ui));
+                dragged |= output
+                    .viewport_output
+                    .values()
+                    .any(|v| v.commands.iter().any(|c| matches!(c, egui::ViewportCommand::StartDrag)));
+            }
+            dragged
+        };
+        for round in ["first", "second"] {
+            let mut stuck = Vec::new();
+            for (what, at) in [
+                ("the shield", egui::pos2(40.0, 40.0)),
+                ("the wordmark", egui::pos2(110.0, 40.0)),
+                ("right of the logo", egui::pos2(235.0, 40.0)),
+                ("above the logo", egui::pos2(60.0, 12.0)),
+                ("above the search", egui::pos2(400.0, 8.0)),
+                ("under the caption buttons", egui::pos2(1060.0, 60.0)),
+                ("the close button", egui::pos2(1077.0, 17.0)),
+            ] {
+                if !drags(at) {
+                    stuck.push(what);
+                }
+            }
+            assert!(stuck.is_empty(), "{round}: a drag does not move the window from {stuck:?}");
+            assert!(!drags(egui::pos2(110.0, 300.0)), "control: a drag from the rail's rows moves the window");
         }
     }
 

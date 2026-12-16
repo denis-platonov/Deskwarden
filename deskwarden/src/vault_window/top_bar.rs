@@ -119,6 +119,20 @@ pub enum TopBarAction {
     Close,
 }
 
+/// Makes `rect` move the window, as a title bar does, and reports a
+/// double-click on it, which maximises.
+///
+/// **Call it before whatever is drawn on `rect`**: a widget registered later
+/// lies on top, so a button keeps its own clicks while a drag that starts on
+/// it falls through to here. Not a Tab stop: there is nothing to press.
+pub fn drag_area(ui: &Ui, rect: Rect, salt: &str) -> bool {
+    let response = ui.interact(rect, ui.id().with(("window-drag", salt)), Sense::CLICK | Sense::DRAG);
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    response.double_clicked()
+}
+
 /// Draws the bar into `bar` without moving `ui`'s cursor -- the window lays
 /// its panels out under it -- and reports what was pressed. `avatar` draws
 /// the account avatar and its menu into a 38-point slot. `placeholder` is the
@@ -152,7 +166,9 @@ pub fn draw(
     let mut child = ui.new_child(UiBuilder::new().max_rect(bar).id_salt("vault-top-bar"));
     let ui = &mut child;
     ui.painter().rect_filled(bar, CornerRadius::ZERO, p.card);
-    let mut action = TopBarAction::None;
+    // The whole bar drags the window, under everything below. Only the search
+    // text keeps a drag for itself: there it selects.
+    let mut action = if drag_area(ui, bar, "bar") { TopBarAction::ToggleMaximize } else { TopBarAction::None };
 
     // Right to left: the caption buttons, the avatar, the pill.
     let captions_left = bar.right() - CAPTION.x * 3.0;
@@ -167,14 +183,6 @@ pub fn draw(
         }
     }
     if controls_only {
-        let zone = Rect::from_min_max(bar.min, pos2(captions_left, bar.bottom()));
-        let response = ui.interact(zone, ui.id().with("drag-loading"), Sense::click_and_drag());
-        if response.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-        if response.double_clicked() {
-            action = TopBarAction::ToggleMaximize;
-        }
         return action;
     }
     let avatar_rect = Rect::from_center_size(
@@ -201,24 +209,6 @@ pub fn draw(
         vec2(SEARCH.x.min(room), SEARCH.y),
     );
     search_field(ui, search_rect, search, placeholder);
-
-    // Everything else drags the window: left of the search, and between the
-    // search and the pill. A double-click maximises, as a title bar does.
-    for zone in [
-        Rect::from_min_max(bar.min, pos2(search_rect.left(), bar.bottom())),
-        Rect::from_min_max(pos2(search_rect.right(), bar.top()), pos2(pill_rect.left(), bar.bottom())),
-    ] {
-        if zone.width() <= 0.0 {
-            continue;
-        }
-        let response = ui.interact(zone, ui.id().with(("drag", zone.left() as i32)), Sense::click_and_drag());
-        if response.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-        if response.double_clicked() {
-            action = TopBarAction::ToggleMaximize;
-        }
-    }
     action
 }
 
@@ -284,6 +274,9 @@ fn search_field(ui: &mut Ui, rect: Rect, value: &mut String, placeholder: &str) 
     let p = palette(ui.ctx());
     let id = crate::vault_window::item_list::search_field_id();
     let focused = ui.memory(|m| m.has_focus(id));
+    // The box around the text: a click there is for the search, not the bar
+    // under it, whose double-click would maximise the window.
+    let boxed = ui.interact(rect, id.with("box"), Sense::CLICK).on_hover_cursor(egui::CursorIcon::Text);
     let edge = if focused { p.blue } else { Color32::TRANSPARENT };
     ui.painter().rect(rect, CornerRadius::same(14), p.field_bg, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     let glass = Rect::from_min_size(pos2(rect.left() + 16.0, rect.center().y - 9.0), egui::Vec2::splat(18.0));
@@ -334,6 +327,10 @@ fn search_field(ui: &mut Ui, rect: Rect, value: &mut String, placeholder: &str) 
             .margin(egui::Margin::ZERO)
             .desired_width(inner.width()),
     );
+    // After the text, which gives the keyboard up on any click outside itself.
+    if boxed.clicked() {
+        response.request_focus();
+    }
     if clearable && response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         value.clear();
     }
@@ -585,22 +582,77 @@ mod tests {
         pos2(pill.left() - 60.0, BAR.center().y)
     }
 
+    /// Whether a press at `at` that then moves drags the window, and what the
+    /// bar was asked to do by the press, the move and the release.
+    fn drag_from(at: egui::Pos2, controls_only: bool) -> (bool, Vec<TopBarAction>) {
+        let ctx = testing::ctx();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let to = at + vec2(-40.0, 10.0);
+        let mut dragged = false;
+        let mut actions = Vec::new();
+        for (step, events) in [
+            vec![],
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+            vec![egui::Event::PointerMoved(to)],
+            vec![button(to, false)],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = run_mode(&ctx, step as f64 * 0.1, SCREEN, BAR, &green(), "", events, controls_only);
+            dragged |= r.painted.commands.iter().any(|c| matches!(c, egui::ViewportCommand::StartDrag));
+            actions.push(r.action);
+        }
+        (dragged, actions)
+    }
+
     #[test]
-    fn the_bar_between_the_search_and_the_pill_drags_the_window() {
+    fn the_whole_bar_drags_the_window_and_only_the_search_text_does_not() {
         let ctx = testing::ctx();
         let first = run(&ctx, 0.0, SCREEN, BAR, &green(), "", vec![]);
-        let at = drag_spot(&first.painted);
-        let press = vec![
-            egui::Event::PointerMoved(at),
-            egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() },
-        ];
-        run(&ctx, 0.1, SCREEN, BAR, &green(), "", press);
-        let moved = run(&ctx, 0.2, SCREEN, BAR, &green(), "", vec![egui::Event::PointerMoved(at + vec2(40.0, 10.0))]);
-        assert!(
-            moved.painted.commands.iter().any(|c| matches!(c, egui::ViewportCommand::StartDrag)),
-            "{:?}",
-            moved.painted.commands
-        );
+        let pill = first.painted.text("Synced").unwrap().2;
+        let search = rect_filled(&first.painted, P.field_bg).into_iter().find(|f| f.height() == 46.0).unwrap();
+        let avatar = pos2(BAR.right() - CAPTION.x * 3.0 - GAP - AVATAR / 2.0, BAR.center().y);
+        for (what, at) in [
+            ("left of the search", pos2(BAR.left() + 12.0, BAR.center().y)),
+            ("above the search", pos2(search.center().x, search.top() - 7.0)),
+            ("below the search", pos2(search.center().x, search.bottom() + 7.0)),
+            ("the search's magnifier", pos2(search.left() + 25.0, search.center().y)),
+            ("between search and pill", drag_spot(&first.painted)),
+            ("the pill", pill.center()),
+            ("above the pill", pos2(pill.center().x, BAR.top() + 8.0)),
+            ("the gear", pos2(avatar.x - AVATAR / 2.0 - GEAR_GAP - GEAR / 2.0, avatar.y)),
+            ("the avatar", avatar),
+            ("under the caption buttons", pos2(BAR.right() - 60.0, BAR.bottom() - 12.0)),
+            ("minimise", caption(BAR, 2).center()),
+            ("maximise", caption(BAR, 1).center()),
+            ("close", caption(BAR, 0).center()),
+        ] {
+            let (dragged, actions) = drag_from(at, false);
+            assert!(dragged, "{what}: a drag from {at:?} does not move the window");
+            assert!(actions.iter().all(|a| *a == TopBarAction::None), "{what}: the drag also pressed it: {actions:?}");
+        }
+        let text = first.painted.text(search_placeholder()).unwrap().2.center();
+        assert!(!drag_from(text, false).0, "a drag over the search text moves the window instead of selecting");
+        // Loading: the bar is under the splash and still moves the window.
+        assert!(drag_from(pill.center(), true).0);
+    }
+
+    #[test]
+    fn a_click_anywhere_in_the_search_box_puts_the_keyboard_in_it() {
+        let ctx = testing::ctx();
+        let first = run(&ctx, 0.0, SCREEN, BAR, &green(), "", vec![]);
+        let search = rect_filled(&first.painted, P.field_bg).into_iter().find(|f| f.height() == 46.0).unwrap();
+        let edge = pos2(search.left() + 25.0, search.top() + 6.0);
+        run(&ctx, 0.1, SCREEN, BAR, &green(), "", testing::click_at(edge));
+        let again = run(&ctx, 0.2, SCREEN, BAR, &green(), "", testing::click_at(edge));
+        assert_eq!(again.action, TopBarAction::None, "a double-click in the search box maximised the window");
+        assert_eq!(ctx.memory(|m| m.focused()), Some(crate::vault_window::item_list::search_field_id()));
     }
 
     #[test]

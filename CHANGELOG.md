@@ -15,6 +15,14 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Fixed
+
+- The window can be dragged by the logo and by the whole top bar, including
+  its buttons, not just by the gaps beside the search box. A double-click on
+  the logo or the bar maximises it.
+- A click anywhere in the search box puts the cursor in it, not only a click on
+  the text line.
+
 ## 1.1.3 - 2026-12-16
 
 > One Deskwarden at a time, card colours that always suit the logo, and
