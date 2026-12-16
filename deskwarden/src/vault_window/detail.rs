@@ -2927,10 +2927,15 @@ fn header_top(ui: &mut egui::Ui, top: &HeaderTop<'_>) -> HeaderTopOutcome {
         .iter()
         .map(|t| kit::card::tag_size(&ctx, *t, kit::card::TagSize::Detail))
         .collect();
-    let line_h = [kind_galley.size().y, chip_size.map_or(0.0, |s| s.y)]
-        .into_iter()
-        .chain(tag_sizes.iter().map(|s| s.y))
-        .fold(0.0_f32, f32::max);
+    // One height and one baseline for the line on EVERY item, with room for a
+    // chip and a tag whether or not this one has them: the title is centred
+    // together with the line, so sizing it by its contents moved the title
+    // and the kind from one item to the next.
+    let chip_text = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::LABEL, "Ag", p.ink)));
+    let chip_h = chip_text.size().y + 6.0;
+    let line_h = tokens::font_height(&ctx, tokens::BODY)
+        .max(chip_h)
+        .max(tokens::font_height(&ctx, kit::card::tag_role(kit::card::TagSize::Detail)) + 6.0);
     let column_h = title_h + 8.0 + line_h;
     let (left, width, y) = if stacked {
         ui.add_space(V2_ROW_GAP);
@@ -2948,16 +2953,8 @@ fn header_top(ui: &mut egui::Ui, top: &HeaderTop<'_>) -> HeaderTopOutcome {
 
     let line_top = y + title_h + 8.0;
     let mut x = left;
-    let centred = |h: f32| line_top + (line_h - h) / 2.0;
-    // One baseline for the whole line: the chip's own when there is one, else
-    // the first tag's, else the kind's -- each centred in the line.
-    let first_tag = top.tags.first().zip(tag_sizes.first());
     let tag_baseline = |tag| kit::card::tag_baseline(&ctx, tag, kit::card::TagSize::Detail);
-    let baseline = match (&chip_galley, chip_size, first_tag) {
-        (Some(galley), Some(size), _) => centred(size.y) + 3.0 + tokens::baseline(galley),
-        (_, _, Some((tag, size))) => centred(size.y) + tag_baseline(*tag),
-        _ => centred(kind_galley.size().y) + tokens::baseline(&kind_galley),
-    };
+    let baseline = line_top + (line_h - chip_h) / 2.0 + 3.0 + tokens::baseline(&chip_text);
     let kind_w = kind_galley.size().x;
     ui.painter().galley(egui::pos2(x, baseline - tokens::baseline(&kind_galley)), kind_galley, p.text_faint);
     x += kind_w + 8.0;
@@ -2972,7 +2969,7 @@ fn header_top(ui: &mut egui::Ui, top: &HeaderTop<'_>) -> HeaderTopOutcome {
         }
     }
     if let (Some(galley), Some(size)) = (chip_galley, chip_size) {
-        let chip = egui::Rect::from_min_size(egui::pos2(x, centred(size.y)), size);
+        let chip = egui::Rect::from_min_size(egui::pos2(x, baseline - tokens::baseline(&galley) - 3.0), size);
         let response = ui
             .interact(chip, egui::Id::new(("detail-folder-chip", &top.item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -18787,6 +18784,53 @@ mod tests {
             let f = pane.idle(&item, &TotpState::NoSecret);
             let (kind, folder) = (f.rect_of(&header_kind_label(ItemKind::SecureNote)), f.rect_of("Work"));
             assert!((kind.bottom() - folder.bottom()).abs() < 0.6, "{kind:?} vs {folder:?}");
+        }
+
+        /// "should be set in stone on same spots": the title, the kind, the
+        /// folder and the first tag stand where they stand, whatever else the
+        /// item has. The line used to be as tall as what was on it, and the
+        /// title is centred together with it.
+        #[test]
+        fn the_header_stands_still_from_item_to_item() {
+            for size in [egui::vec2(900.0, 700.0), egui::vec2(900.0, 320.0), egui::vec2(380.0, 700.0)] {
+                let mut spots: std::collections::BTreeMap<&str, Vec<(String, egui::Pos2)>> = Default::default();
+                for what in 0..16 {
+                    let (folder, passkey, code, app) = (what & 1 != 0, what & 2 != 0, what & 4 != 0, what & 8 != 0);
+                    let mut item = if code { a_login_with_a_code() } else { a_login() };
+                    item.name = "Steady".into();
+                    if passkey {
+                        item.login.as_mut().unwrap().other.insert(
+                            "fido2Credentials".into(),
+                            serde_json::json!([{ "credentialId": "2.a|b|c", "creationDate": null }]),
+                        );
+                    }
+                    if app {
+                        item = bound_to(&item, &a_desktop_match());
+                    }
+                    let mut pane = Pane::new();
+                    (pane.width, pane.height) = (size.x, size.y);
+                    pane.folder = folder.then(|| "Work".to_string());
+                    let f = pane.idle(&item, &TotpState::NoSecret);
+                    let case = format!("{size:?} folder {folder} passkey {passkey} code {code} app {app}");
+                    let mut at = |what: &'static str, text: &str| {
+                        let top = f.texts.iter().filter(|(t, _)| t == text).map(|(_, r)| r.min).min_by(|a, b| a.y.total_cmp(&b.y));
+                        spots.entry(what).or_default().push((case.clone(), top.unwrap_or_else(|| panic!("{case}: no {text}: {:?}", f.strings()))));
+                    };
+                    at("title", "Steady");
+                    at("kind", &header_kind_label(ItemKind::Login));
+                    if folder {
+                        at("folder", "Work");
+                    }
+                    if passkey && !code && !app {
+                        at(if folder { "passkey after a folder" } else { "passkey" }, "Passkey");
+                    }
+                }
+                for (what, all) in &spots {
+                    for (case, at) in all {
+                        assert!((*at - all[0].1).length() < 0.01, "{what} moved from {:?} to {at:?}: {case}", all[0].1);
+                    }
+                }
+            }
         }
 
         /// A login with passkeys says when each was made, date and time; one
