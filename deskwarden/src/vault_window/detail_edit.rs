@@ -7417,7 +7417,9 @@ pub fn sequence_source<'a>(
     ResolveSource {
         username,
         password,
-        custom: item.map(key_sequence::custom_pairs).unwrap_or_default(),
+        custom: item
+            .map(|item| key_sequence::custom_pairs_with(item, username, password))
+            .unwrap_or_default(),
         totp,
     }
 }

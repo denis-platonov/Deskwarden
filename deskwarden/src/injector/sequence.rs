@@ -491,12 +491,12 @@ pub struct Resolved<'a> {
     /// configured" and not "fetch failed" -- from here both are the same
     /// thing, a `{TOTP}` that cannot be typed, and both refuse.
     pub totp: Option<&'a str>,
-    pub custom: Vec<(&'a str, &'a str)>,
+    pub custom: Vec<(&'a str, std::borrow::Cow<'a, str>)>,
 }
 
-impl<'a> Resolved<'a> {
-    fn custom_value(&self, name: &str) -> Option<&'a str> {
-        self.custom.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+impl Resolved<'_> {
+    fn custom_value(&self, name: &str) -> Option<&str> {
+        self.custom.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_ref())
     }
 }
 
@@ -1284,7 +1284,7 @@ mod plan_tests {
     const PASS: &str = "Zq7-tremulous-BADGER";
 
     fn values() -> Resolved<'static> {
-        Resolved { username: USER, password: PASS, totp: Some("123456"), custom: vec![("PIN", "4821")] }
+        Resolved { username: USER, password: PASS, totp: Some("123456"), custom: vec![("PIN", "4821".into())] }
     }
 
     /// **Never call this inside a `plaintext_reached_the_allocator` closure.**
@@ -1383,7 +1383,7 @@ mod plan_tests {
 
     #[test]
     fn an_empty_custom_field_refuses_rather_than_typing_nothing_there() {
-        let v = Resolved { custom: vec![("PIN", "")], ..values() };
+        let v = Resolved { custom: vec![("PIN", "".into())], ..values() };
         assert!(matches!(plan(&parse("{S:PIN}"), &v), Err(Refusal::Unresolved(_))));
     }
 

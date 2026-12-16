@@ -6786,6 +6786,30 @@ mod fill_dispatch_tests {
         assert_eq!(checked, cases.len(), "the loop skipped a choice");
     }
 
+    /// The fill itself, not the preview: a linked field types its target.
+    #[test]
+    fn a_linked_field_fills_with_the_value_it_points_at() {
+        for (id, expected) in [(100, USER), (101, PASS)] {
+            let mut item = item_with("");
+            let mut other = serde_json::Map::new();
+            other.insert("type".to_string(), serde_json::json!(3));
+            other.insert("linkedId".to_string(), serde_json::json!(id));
+            item.fields.push(crate::vault_bridge::VaultField {
+                name: Some("Stand-in".to_string()),
+                value: None,
+                other,
+            });
+            let choice = FillChoice::Just(key_sequence::FieldRef::Custom("Stand-in".to_string()));
+            let Ok(FillAction::Sequence(plan)) = fill_action(&item, None, &choice) else {
+                panic!("a field linked to {id} refused to fill");
+            };
+            assert_eq!(
+                plan.steps(),
+                [Step::Text { text: expected.to_string(), rate: sequence::DEFAULT_RATE }]
+            );
+        }
+    }
+
     /// A narrow row whose field is not on the item **refuses**, exactly as a
     /// stored sequence naming a missing field does -- it does not silently
     /// degrade to the default fill, which would type a password into a screen

@@ -61,6 +61,7 @@
 
 use crate::vault_bridge::VaultItem;
 use crate::vault_window::detail::TotpState;
+use std::borrow::Cow;
 
 /// One key this app knows the name of.
 ///
@@ -779,7 +780,8 @@ pub enum PreviewPart {
 pub struct ResolveSource<'a> {
     pub username: &'a str,
     pub password: &'a str,
-    pub custom: Vec<(&'a str, &'a str)>,
+    /// See [`custom_pairs`]. Borrowed but for one value, a linked full name.
+    pub custom: Vec<(&'a str, Cow<'a, str>)>,
     /// The **existing** TOTP state, computed once per frame by the vault
     /// window's own poll. Not a second TOTP path: this preview cannot fetch a
     /// code and does not try, it renders whichever of the five states the one
@@ -792,16 +794,112 @@ pub struct ResolveSource<'a> {
 /// Shared by [`ResolveSource`] and by the edit form, so "which fields exist"
 /// has one answer rather than two that can drift -- a palette offering
 /// `{S:PIN}` while the preview cannot find `PIN` would be the drift.
-pub fn custom_pairs(item: &VaultItem) -> Vec<(&str, &str)> {
+///
+/// **A linked field stands for the value it points at.** It stores none of its
+/// own, so reading `value` here made `{S:My login}` an empty field the fill
+/// refused, on an item whose username was right there.
+pub fn custom_pairs(item: &VaultItem) -> Vec<(&str, Cow<'_, str>)> {
+    let login = item.login.as_ref();
+    let username = login.and_then(|l| l.username.as_deref()).unwrap_or("");
+    let password = login.and_then(|l| l.password.as_deref()).map_or("", |p| p.as_str());
+    custom_pairs_with(item, username, password)
+}
+
+/// [`custom_pairs`] for a form whose username and password boxes may hold
+/// something newer than the item: a field linked to either follows the box.
+pub fn custom_pairs_with<'a>(
+    item: &'a VaultItem,
+    username: &'a str,
+    password: &'a str,
+) -> Vec<(&'a str, Cow<'a, str>)> {
     item.fields
         .iter()
-        .filter_map(|f| Some((f.name.as_deref()?, f.value.as_ref().map_or("", |v| v.as_str()))))
+        .filter_map(|f| {
+            let name = f.name.as_deref()?;
+            let value = if f.other.get("type") == Some(&serde_json::json!(3)) {
+                f.other
+                    .get("linkedId")
+                    .and_then(serde_json::Value::as_i64)
+                    .and_then(|id| linked_value(item, id, username, password))
+                    .unwrap_or_default()
+            } else {
+                Cow::Borrowed(f.value.as_ref().map_or("", |v| v.as_str()))
+            };
+            Some((name, value))
+        })
         .collect()
 }
 
-impl<'a> ResolveSource<'a> {
-    fn custom_value(&self, name: &str) -> Option<&'a str> {
-        self.custom.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+/// What a linked custom field's `linkedId` points at on this item, in
+/// Bitwarden's own numbering (the same ids `detail::linked_field_name` names).
+///
+/// `None` for an id this build does not know, for a value that is not there,
+/// and for an id belonging to another kind of item. Everything is borrowed
+/// except the full name, which Bitwarden composes from title, first, middle
+/// and last and stores nowhere.
+fn linked_value<'a>(
+    item: &'a VaultItem,
+    id: i64,
+    username: &'a str,
+    password: &'a str,
+) -> Option<Cow<'a, str>> {
+    let value = match id {
+        100 | 101 => {
+            item.login.as_ref()?;
+            Some(if id == 100 { username } else { password })
+        }
+        300..=305 => {
+            let card = item.card.as_ref()?;
+            match id {
+                300 => card.cardholder_name.as_deref(),
+                301 => card.exp_month.as_deref(),
+                302 => card.exp_year.as_deref(),
+                303 => card.code.as_ref().map(|v| v.as_str()),
+                304 => card.brand.as_deref(),
+                _ => card.number.as_ref().map(|v| v.as_str()),
+            }
+        }
+        _ => {
+            let who = item.identity.as_ref()?;
+            match id {
+                400 => who.title.as_deref(),
+                401 => who.middle_name.as_deref(),
+                402 => who.address1.as_deref(),
+                403 => who.address2.as_deref(),
+                404 => who.address3.as_deref(),
+                405 => who.city.as_deref(),
+                406 => who.state.as_deref(),
+                407 => who.postal_code.as_deref(),
+                408 => who.country.as_deref(),
+                409 => who.company.as_deref(),
+                410 => who.email.as_deref(),
+                411 => who.phone.as_deref(),
+                412 => who.ssn.as_deref(),
+                413 => who.username.as_deref(),
+                414 => who.passport_number.as_deref(),
+                415 => who.license_number.as_deref(),
+                416 => who.first_name.as_deref(),
+                417 => who.last_name.as_deref(),
+                418 => {
+                    let parts: Vec<&str> =
+                        [&who.title, &who.first_name, &who.middle_name, &who.last_name]
+                            .into_iter()
+                            .filter_map(|part| part.as_deref())
+                            .map(str::trim)
+                            .filter(|part| !part.is_empty())
+                            .collect();
+                    return Some(Cow::Owned(parts.join(" ")));
+                }
+                _ => None,
+            }
+        }
+    };
+    value.map(Cow::Borrowed)
+}
+
+impl ResolveSource<'_> {
+    fn custom_value(&self, name: &str) -> Option<&str> {
+        self.custom.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_ref())
     }
 }
 
@@ -1274,6 +1372,70 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(preview_text(&parts), "", "an unresolved part must type nothing");
+    }
+
+    fn linked(name: &str, id: i64) -> VaultField {
+        let mut other = serde_json::Map::new();
+        other.insert("type".to_string(), serde_json::json!(3));
+        other.insert("linkedId".to_string(), serde_json::json!(id));
+        VaultField { name: Some(name.to_string()), value: None, other }
+    }
+
+    #[test]
+    fn a_linked_custom_field_resolves_to_the_value_it_points_at() {
+        let mut item = item();
+        item.fields.push(linked("Sign-in", 100));
+        item.fields.push(linked("Key", 101));
+        item.fields.push(linked("Unknown", 999));
+        // A card's number on a login: nothing is there to type.
+        item.fields.push(linked("Elsewhere", 305));
+        let totp = live_code();
+        let source = source(&item, &totp);
+        let typed = |s: &str| preview_text(&resolve_preview(&parse(s), &source));
+        assert_eq!(typed("{S:Sign-in}"), USERNAME);
+        assert_eq!(typed("{S:Key}"), PASSWORD);
+        for nothing in ["{S:Unknown}", "{S:Elsewhere}"] {
+            let parts = resolve_preview(&parse(nothing), &source);
+            assert!(matches!(parts[..], [PreviewPart::Unresolved(_)]), "{nothing}: {parts:?}");
+        }
+    }
+
+    #[test]
+    fn a_field_linked_to_a_box_being_edited_follows_the_box() {
+        let mut item = item();
+        item.fields.push(linked("Sign-in", 100));
+        item.fields.push(linked("Key", 101));
+        let pairs = custom_pairs_with(&item, "new-user", "new-pass");
+        assert!(pairs.contains(&("Sign-in", "new-user".into())), "the username box was ignored");
+        assert!(pairs.contains(&("Key", "new-pass".into())), "the password box was ignored");
+        assert!(pairs.contains(&("PIN", PIN.into())), "an ordinary field changed");
+    }
+
+    /// Every link the edit form offers must type its own value. Each target
+    /// holds a value naming it, so two ids swapped here cannot agree.
+    #[test]
+    fn every_link_the_form_offers_on_a_card_or_an_identity_types_its_own_value() {
+        use crate::vault_bridge::ItemKind;
+        use crate::vault_window::detail_edit::linked_choices;
+        let item: VaultItem = serde_json::from_value(serde_json::json!({
+            "id": "i", "name": "n", "type": 4,
+            "card": {
+                "cardholderName": "300", "expMonth": "301", "expYear": "302",
+                "code": "303", "brand": "304", "number": "305"
+            },
+            "identity": {
+                "title": "400", "middleName": "401", "address1": "402", "address2": "403",
+                "address3": "404", "city": "405", "state": "406", "postalCode": "407",
+                "country": "408", "company": "409", "email": "410", "phone": "411",
+                "ssn": "412", "username": "413", "passportNumber": "414",
+                "licenseNumber": "415", "firstName": "416", "lastName": "417"
+            }
+        }))
+        .expect("an item");
+        for id in [ItemKind::Card, ItemKind::Identity].into_iter().flat_map(linked_choices) {
+            let want = if *id == 418 { "400 416 401 417".to_string() } else { id.to_string() };
+            assert_eq!(linked_value(&item, *id, "", "").as_deref(), Some(want.as_str()), "{id}");
+        }
     }
 
     #[test]

@@ -151,10 +151,10 @@ pub fn sample_plan(sequence: &str) -> Result<Plan, sequence::Refusal> {
     // Every custom field the sequence names, given a sample. Collected from the
     // tokens rather than from the item, because there is no item here: a
     // `{S:PIN}` must rehearse whether or not this vault has a `PIN`.
-    let custom: Vec<(&str, &str)> = tokens
+    let custom: Vec<(&str, std::borrow::Cow<'_, str>)> = tokens
         .iter()
         .filter_map(|token| match token {
-            Token::Field(FieldRef::Custom(name)) => Some((name.as_str(), SAMPLE_PASSWORD)),
+            Token::Field(FieldRef::Custom(name)) => Some((name.as_str(), SAMPLE_PASSWORD.into())),
             _ => None,
         })
         .collect();
