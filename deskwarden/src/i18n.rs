@@ -111,6 +111,7 @@ pub mod catalog;
 pub mod edge;
 pub mod plural;
 mod system;
+pub use system::day_time;
 
 use std::cell::Cell;
 use std::fmt::Write as _;

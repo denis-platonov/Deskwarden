@@ -6690,7 +6690,8 @@ fn credential_row(
 pub const MASKED_PASSWORD: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
 
 /// When each passkey saved on this login was created, as a day and a time in
-/// the user's own zone; empty when it has none.
+/// the user's own zone, written the way their Windows region writes them;
+/// empty when it has none.
 ///
 /// The date is the one part of a passkey Bitwarden stores unencrypted, and
 /// what its own apps show for one. Read out of `LoginData::other`, where the
@@ -6708,7 +6709,7 @@ fn passkey_dates(item: &VaultItem, zone: &dyn crate::local_time::LocalOffset) ->
                 .and_then(crate::send::parse_iso_utc_millis)
                 .map_or_else(
                     || "\u{2014}".to_string(),
-                    |at| crate::local_time::format_day_time(crate::local_time::local_parts(at, zone)),
+                    |at| crate::i18n::day_time(crate::local_time::local_parts(at, zone)),
                 )
         })
         .collect()
@@ -18854,7 +18855,9 @@ mod tests {
             );
             // The clock is the user's: one hour east of UTC here.
             let east = crate::local_time::FixedOffset(crate::local_time::MILLIS_PER_HOUR);
-            assert_eq!(passkey_dates(&item, &east), ["4 Mar 2026, 16:06", "\u{2014}"]);
+            let at = crate::send::parse_iso_utc_millis("2026-03-04T15:06:07.000Z").expect("an instant");
+            let shown = crate::i18n::day_time(crate::local_time::local_parts(at, &east));
+            assert_eq!(passkey_dates(&item, &east), [shown, "\u{2014}".to_string()]);
 
             let f = Pane::new().idle(&item, &TotpState::NoSecret);
             assert!(f.painted("Passkey"), "the header has no Passkey tag: {:?}", f.strings());
