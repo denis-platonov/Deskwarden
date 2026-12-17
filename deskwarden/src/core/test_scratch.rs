@@ -1,7 +1,7 @@
 //! One scratch directory for the whole test suite, and it removes itself.
 //!
 //! Test-only at the declaration in `lib.rs`, exactly like [`crate::test_http`]
-//! and [`crate::test_vault`]. The gate is `#[cfg(any(test, feature =
+//! and `deskwarden::test_vault`. The gate is `#[cfg(any(test, feature =
 //! "test-support"))]` rather than a bare `#[cfg(test)]` for `test_http`'s
 //! reason: `main.rs` is a SEPARATE CRATE that links the library built WITHOUT
 //! `cfg(test)`, so a `cfg(test)` module is invisible to it, and `main.rs` has

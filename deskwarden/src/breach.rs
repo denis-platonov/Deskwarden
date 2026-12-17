@@ -2292,7 +2292,7 @@ mod tests {
         const TYPE_NAME: &str = concat!("Sha", "1");
         const CRATE_PATH: &str = concat!("sha", "1::");
         /// The one file allowed to write the type name; see this test's docs.
-        const NAME_ONLY_EXEMPT: &str = "otpauth.rs";
+        const NAME_ONLY_EXEMPT: &str = "core/otpauth.rs";
         /// The one file allowed BOTH needles: the live code on the "add a
         /// one-time code" confirmation. See this test's docs.
         const HMAC_EXEMPT: &str = "vault_window/totp_add.rs";
@@ -2344,7 +2344,7 @@ mod tests {
     fn the_sha1_carve_out_is_only_the_name_and_only_that_file() {
         const TYPE_NAME: &str = concat!("Sha", "1");
         const CRATE_PATH: &str = concat!("sha", "1::");
-        const NAME_ONLY_EXEMPT: &str = "otpauth.rs";
+        const NAME_ONLY_EXEMPT: &str = "core/otpauth.rs";
 
         let files = crate_source_files();
         let exempt = files

@@ -1,0 +1,47 @@
+[package]
+name = "deskwarden-core"
+# The part of Deskwarden that is the same on every operating system: no
+# window, no Win32, no egui. Phase M0 of
+# docs/superpowers/plans/2026-11-19-mac-version.md.
+#
+# It lives INSIDE the app's `src/` on purpose. The app's source guards -- no
+# unbounded ureq agent, no derived `Debug` over a secret, the thread and
+# process censuses -- walk `src/` off disk, so a module that moves here is
+# still read by every one of them.
+#
+# Never published, like the app. Its version means nothing; the app's is the
+# one that ships.
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Deskwarden's operating-system-independent core."
+
+[lib]
+name = "deskwarden_core"
+path = "lib.rs"
+
+# Every requirement below is spelled exactly as the app's own manifest spells
+# it; the reasons are written there. This file is pinned by content in
+# job_object.rs, as the app's is.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+    "logging",
+] }
+rustls-pki-types = "1"
+log = "0.4"
+env_logger = "0.11"
+zeroize = { version = "1", features = ["serde"] }
+getrandom = "0.2"
+regex = "1"
+
+[features]
+# The app's feature of the same name turns this one on. Same rule: it can only
+# ADD the two test helpers, and nothing outside a test target enables it.
+test-support = []

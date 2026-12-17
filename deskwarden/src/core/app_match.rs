@@ -30,15 +30,15 @@ pub enum TriggerMode {
 /// and nothing rewrites a user's field into a longer one for no reason.
 ///
 /// The empty string is how "not recorded" is spelled, rather than
-/// `Option<String>`: [`crate::window_list::list_windows`] only ever lists
+/// `Option<String>`: `deskwarden::window_list::list_windows` only ever lists
 /// windows that have a title, and only ever builds a row it could resolve a
 /// path for, so a captured value is never empty and there is no third state to
 /// represent. Both readers treat empty as absent
-/// ([`crate::match_engine::MatchEngine::rebuild`] and [`Self::launchable_path`]).
+/// (`deskwarden::match_engine::MatchEngine::rebuild` and [`Self::launchable_path`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppMatch {
     /// The executable's file name (`Speedtest.exe`), as attributed by
-    /// [`crate::window_watch::attribute_window`] -- never the name of a window
+    /// `deskwarden::window_watch::attribute_window` -- never the name of a window
     /// host.
     ///
     /// **Two classes of name are stored faithfully and then refused by the
@@ -47,14 +47,14 @@ pub struct AppMatch {
     /// binding to a whole category of window rather than to the one the user
     /// pointed at.
     ///
-    ///  * A window host ([`crate::window_watch::is_host_process`]) --
+    ///  * A window host (`deskwarden::window_watch::is_host_process`) --
     ///    `ApplicationFrameHost.exe` owns the top-level window for every
     ///    Microsoft Store app.
-    ///  * A web browser ([`crate::app::BROWSER_IMAGE_NAMES`]) -- `msedge.exe`
+    ///  * A web browser (`deskwarden::app::BROWSER_IMAGE_NAMES`) -- `msedge.exe`
     ///    is one process for every site on the web. This is the owner's
     ///    report: a binding to it fired on every tab, forever.
     ///
-    /// The refusal lives in [`crate::match_engine::MatchEngine`] and nowhere
+    /// The refusal lives in `deskwarden::match_engine::MatchEngine` and nowhere
     /// near here, because this type's job is to round-trip what is in the
     /// user's vault byte for byte. **Nothing rewrites the field**: a match
     /// whose `process` is refused parses, serializes and compares exactly as
@@ -68,19 +68,19 @@ pub struct AppMatch {
     /// app.** A minimised UWP app has no `Windows.UI.Core.CoreWindow`, so its
     /// frame cannot be attributed to any executable at all and there is no exe
     /// name to match on -- but the frame still carries the app's title. See
-    /// [`crate::match_engine::MatchEngine::lookup`] for the rule that keeps
+    /// `deskwarden::match_engine::MatchEngine::lookup` for the rule that keeps
     /// this from becoming a second, looser way to match everything else.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     /// Whether the picked window was owned by a window host
-    /// ([`crate::window_watch::is_host_process`]) while its real process was
+    /// (`deskwarden::window_watch::is_host_process`) while its real process was
     /// something else -- a Microsoft Store / UWP app presenting inside an
     /// `ApplicationFrameHost.exe` frame.
     ///
     /// **This is what makes [`Self::title`] matchable, and its absence is what
     /// makes every title already in a user's vault inert.** Review 31's
     /// Important 1: for one commit the picker recorded a title for *every* row,
-    /// and [`crate::match_engine::MatchEngine::rebuild`] filed every one of
+    /// and `deskwarden::match_engine::MatchEngine::rebuild` filed every one of
     /// them as a needle a host-owned frame could be matched by -- so a
     /// Store-packaged app whose title is content-derived could wear an ordinary
     /// desktop app's title and claim its match. Those saved values cannot be
@@ -132,7 +132,7 @@ pub struct AppMatch {
     ///    means reading the *foreground window's* process command line at
     ///    match time -- a `NtQueryInformationProcess` read across a process
     ///    boundary, on every foreground change, on the path
-    ///    [`crate::app::PasswordFieldProbe`] already documents as too
+    ///    `deskwarden::app::PasswordFieldProbe` already documents as too
     ///    expensive to pay per event.
     ///  * **The value would be a lie on the commonest browser.** Chromium runs
     ///    one browser process per *user data directory*, and the profiles
@@ -144,7 +144,7 @@ pub struct AppMatch {
     ///
     /// So the string is still the user's, still verbatim, and still consulted
     /// by nothing that matches -- see
-    /// [`crate::match_engine::MatchEngine::rebuild`], where a browser is
+    /// `deskwarden::match_engine::MatchEngine::rebuild`, where a browser is
     /// refused outright rather than narrowed.
     ///
     /// **Stored verbatim: never re-quoted, re-escaped, split or trimmed.**
@@ -164,8 +164,8 @@ pub struct AppMatch {
     pub args: String,
     /// The auto-type keystroke sequence, in KeePass's notation --
     /// `{USERNAME}{TAB}{PASSWORD}{ENTER}` and its relatives. See
-    /// [`crate::key_sequence`] for the grammar and
-    /// [`crate::key_sequence::DEFAULT_SEQUENCE`] for what the empty string
+    /// `deskwarden::key_sequence` for the grammar and
+    /// `deskwarden::key_sequence::DEFAULT_SEQUENCE` for what the empty string
     /// means.
     ///
     /// **Stored verbatim, exactly like [`Self::args`], and for a stronger
@@ -200,13 +200,13 @@ pub struct AppMatch {
     /// and no longer consulted by anything that dispatches a match.**
     ///
     /// What a matched window does is one global preference now
-    /// ([`crate::settings::Settings::prompt_on_match`]), not a per-item
+    /// (`deskwarden::settings::Settings::prompt_on_match`), not a per-item
     /// choice: the user asked for "one setting, globally", and the `Auto`
     /// variant in particular is retired rather than renamed -- it filled the
     /// instant a matched window took focus, through a `SendInput` fallback
     /// that types into whatever holds focus whenever UI Automation reports no
     /// password field, which on a real desktop is every window probed so far.
-    /// [`crate::app::match_disposition`] is the whole of the decision now, and
+    /// `deskwarden::app::match_disposition` is the whole of the decision now, and
     /// this field is not one of its inputs.
     ///
     /// **Why it stays in the struct rather than being deleted.** Removing it
@@ -222,7 +222,7 @@ pub struct AppMatch {
     ///    field values that v0.5.0 cannot parse at all -- so a user who rolled
     ///    back, or who runs two machines a release apart, would find every
     ///    binding reported as an unreadable custom field
-    ///    ([`crate::vault_bridge::has_app_match_field`]) and autofill silently
+    ///    (`deskwarden::vault_bridge::has_app_match_field`) and autofill silently
     ///    dead for every item. Silently dropping a field an older build wrote
     ///    is one thing; writing a value an older build cannot read is another.
     ///
@@ -481,7 +481,7 @@ mod tests {
     /// now sitting in real vaults: a title, a path, and no `hosted` key. It
     /// must still parse, and it must parse as NOT hosted -- which is what makes
     /// its title inert (see [`AppMatch::hosted`] and
-    /// [`crate::match_engine::MatchEngine::rebuild`]). Making `hosted` default
+    /// `deskwarden::match_engine::MatchEngine::rebuild`). Making `hosted` default
     /// to `true`, or dropping its `#[serde(default)]`, fails here.
     #[test]
     fn the_shipped_four_key_shape_parses_and_is_not_hosted() {

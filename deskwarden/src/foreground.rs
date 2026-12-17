@@ -1849,7 +1849,13 @@ mod tests {
 
         let declared: Vec<&str> = include_str!("lib.rs")
             .lines()
-            .filter_map(|line| line.trim().strip_prefix("pub mod "))
+            // `pub use deskwarden_core::x;` is a module too: it moved to the
+            // shared core and is reached here under its old name.
+            .filter_map(|line| {
+                let line = line.trim();
+                line.strip_prefix("pub mod ")
+                    .or_else(|| line.strip_prefix("pub use deskwarden_core::"))
+            })
             .filter_map(|rest| rest.strip_suffix(';'))
             .collect();
         // Positive control: the parse really found the module list, rather

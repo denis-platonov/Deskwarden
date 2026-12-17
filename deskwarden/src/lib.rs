@@ -14,7 +14,7 @@ pub mod api_key_ui;
 pub mod app;
 pub mod app_candidates;
 pub mod app_identity;
-pub mod app_match;
+pub use deskwarden_core::app_match;
 /// The named Windows mutex the installer looks for before replacing this
 /// app's files. Held for the life of the process; see its own docs for why
 /// setup asks the user to close Deskwarden rather than force-closing it.
@@ -65,7 +65,7 @@ pub mod debug_leak_guard;
 pub mod bw_acquire;
 pub mod bw_path;
 pub mod bw_serve;
-pub mod card_brand;
+pub use deskwarden_core::card_brand;
 pub mod card_mark;
 /// What changed in the vault the daemon holds, as a sequence-numbered feed a
 /// client long-polls. No transport, no window: `vault_api` serves it.
@@ -79,14 +79,14 @@ pub mod dispatch;
 pub mod favicon;
 pub mod file_picker;
 pub mod fill_recall;
-pub mod fill_stats;
+pub use deskwarden_core::fill_stats;
 pub mod foreground;
 pub mod gdi_palette;
 pub mod generate_prompt;
 pub mod generator_mode;
 pub mod hello;
 pub mod hotkey;
-pub mod http_agent;
+pub use deskwarden_core::http_agent;
 /// Translation: `locales/<tag>.txt` catalogs embedded in the binary, the
 /// `t`/`tf`/`tn` calls every screen asks for a string with, and the active
 /// language. See the module docs for the file format.
@@ -95,7 +95,7 @@ pub mod icon;
 pub mod injector;
 /// A pasted organisation invite link -- Bitwarden's, Vaultwarden's or
 /// NodeWarden's -- read into the ids and token Bitwarden's accept route takes.
-pub mod invite_link;
+pub use deskwarden_core::invite_link;
 /// The icon the owner CHOSE for one vault item, stored on the item itself so
 /// it syncs. Read before anything in [`favicon`] routes a request: when it
 /// answers, no origin is fetched, no proxy is asked and no third party sees
@@ -113,7 +113,7 @@ pub mod loading_ui;
 pub mod local_time;
 /// Why the vault is locked, for the lock screen's line under its title.
 pub mod lock_reason;
-pub mod logging;
+pub use deskwarden_core::logging;
 /// Design 3b: the locked-vault card, in bare Win32.
 pub mod login_ui;
 pub mod match_engine;
@@ -121,7 +121,9 @@ pub mod match_engine;
 /// in bare Win32 rather than a system message box.
 pub mod notice_card;
 /// Parses and renders `otpauth://totp` URIs. Pure, and no I/O at all.
-pub mod otpauth;
+pub use deskwarden_core::otpauth;
+#[cfg(test)]
+mod otpauth_wipe_tests;
 /// This crate's own password generator -- the one vault operation no server
 /// has an endpoint for. Beside the backends rather than inside one, because
 /// every backend that is not `bw serve` needs it. Passphrases are refused by
@@ -195,7 +197,7 @@ pub mod service_keys;
 /// The bearer token the local vault service requires. Read its module doc
 /// for what it stops and -- more importantly -- what it does not: a program
 /// already running as the owner is not kept out by it.
-pub mod service_token;
+pub use deskwarden_core::service_token;
 pub mod session_store;
 pub mod settings;
 pub mod signature;
@@ -217,7 +219,7 @@ pub mod skia_paint;
 /// `cargo build` resolves no dev-dependencies, so a shipped binary still has
 /// no `test_http` in it.
 #[cfg(any(test, feature = "test-support"))]
-pub mod test_http;
+pub use deskwarden_core::test_http;
 /// The one scratch directory every test in this crate writes into, and the
 /// `Drop` guard that removes it -- including when the test panics, which is
 /// the case every hand-rolled tidy-up at the end of a test body missed.
@@ -225,7 +227,7 @@ pub mod test_http;
 /// exactly its reason: `main.rs` is a separate crate linking this library
 /// built WITHOUT `cfg(test)`, and it has scratch directories of its own.
 #[cfg(any(test, feature = "test-support"))]
-pub mod test_scratch;
+pub use deskwarden_core::test_scratch;
 /// Seeding a [`vault_cache::VaultCache`] for a test with no backend at all --
 /// no mock server, no port, no round-trip. Test-only at the declaration,
 /// exactly like [`below_cut`], so nothing in it can ship; gated like

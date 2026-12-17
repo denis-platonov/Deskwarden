@@ -3,8 +3,8 @@
 //! tests need, and answers `mockito`'s API so that not one of them had to be
 //! rewritten to move.
 //!
-//! Test-only at the declaration in `lib.rs`, exactly like [`crate::test_vault`]
-//! and [`crate::below_cut`], so nothing here can ship. It is not a `cfg(test)`
+//! Test-only at the declaration in `lib.rs`, exactly like `deskwarden::test_vault`
+//! and `deskwarden::below_cut`, so nothing here can ship. It is not a `cfg(test)`
 //! seam: production code does not call it and does not change shape because it
 //! exists.
 //!
@@ -752,7 +752,7 @@ pub struct Server {
 /// A mock HTTP server, listening on a loopback port the OS chose.
 ///
 /// This is the only place in the crate that stands up a test HTTP server, and
-/// [`crate::below_cut`]'s source walk is not what enforces that --
+/// `deskwarden::below_cut`'s source walk is not what enforces that --
 /// `no_module_in_this_crate_builds_a_mockito_server` below is.
 #[must_use]
 pub fn server() -> Server {
@@ -1079,7 +1079,7 @@ fn read_chunked(reader: &mut BufReader<&TcpStream>) -> Option<Vec<u8>> {
 ///
 /// **A mock body is a test's plaintext, and this server serves it from a thread
 /// that test does not control.** The crate's allocator probe
-/// ([`crate::login_ui::password_lifetime_tests`]) scans **every** thread's
+/// (`deskwarden::login_ui::password_lifetime_tests`) scans **every** thread's
 /// frees while any window is armed, deliberately: a probe verdict that ignored
 /// other threads would read clean while blind. So a connection thread that
 /// frees a probe-bearing response buffer while a test has a window open puts
@@ -1704,7 +1704,7 @@ mod tests {
                     }
                 }
             }
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
             let mut files = Vec::new();
             walk(root, root, &mut files);
             files

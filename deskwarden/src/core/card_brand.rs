@@ -126,11 +126,11 @@ impl CardBrand {
     /// **The word is what this app draws unless a logo file is present, and
     /// it is the fallback in every case where one is not.** Real network
     /// marks are supported -- see [`Self::mark_stem`] and
-    /// [`crate::brand_mark`] -- on a nominative basis: the mark identifies
+    /// `deskwarden::brand_mark` -- on a nominative basis: the mark identifies
     /// which network the user's own card is on and promotes nothing. The
     /// images are not compiled in and not distributed with the source; they
     /// are read from disk at runtime, and the setting that reads them
-    /// ([`crate::settings::Settings::use_brand_logos`]) is off until a user
+    /// (`deskwarden::settings::Settings::use_brand_logos`) is off until a user
     /// turns it on.
     ///
     /// So this table is not a substitute for logos that could not be had. It
@@ -379,7 +379,7 @@ fn digits_of(number: &str) -> String {
 /// **Not a [`CardBrand`]**: Mir is not in Bitwarden's list of ten, so a stored
 /// brand can never say it and [`brand_for_number`] never returns it -- a
 /// vault written here would otherwise carry a brand no other client knows.
-/// Only the badge ([`crate::kit::logos::Net::for_number`]) uses this. The
+/// Only the badge (`deskwarden::kit::logos::Net::for_number`) uses this. The
 /// range sits just below Mastercard's 2221-2720, so the two never overlap.
 pub fn is_mir_number(number: &str) -> bool {
     digits_of(number)

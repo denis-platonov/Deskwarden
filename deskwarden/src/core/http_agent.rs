@@ -137,7 +137,7 @@ pub fn bounded_total(connect: Duration, total: Duration) -> TotalBounded {
 ///
 /// For a client of the daemon's vault (`crate::daemon_link`), whose every
 /// route wants the same grant. Put on the agent rather than on each request
-/// so the client it is handed to -- [`crate::vault_bridge::VaultBridge`], a
+/// so the client it is handed to -- `deskwarden::vault_bridge::VaultBridge`, a
 /// complete `bw serve` client with a score of routes and source guards over
 /// how each one is spelled -- needs no change to any of them, and so no route
 /// can be the one that forgot it.
@@ -174,7 +174,7 @@ pub fn bounded_total_with_bearer(
 /// the `User-Agent` is a caller-chosen constant rather than ureq's default.
 ///
 /// For requests to hosts this app has no prior relationship with -- today, the
-/// direct site-icon fetch in [`crate::favicon`]. Both refusals are about what
+/// direct site-icon fetch in `deskwarden::favicon`. Both refusals are about what
 /// leaves the machine rather than about latency:
 ///
 /// * **`redirects(0)`.** A redirect is the server on the other end choosing
@@ -367,7 +367,7 @@ mod tests {
                 }
             }
         }
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let mut files = Vec::new();
         walk(root, root, &mut files);
         files
@@ -408,8 +408,8 @@ mod tests {
         // one file allowed to contain them, and it does.
         let this_file = files
             .iter()
-            .find(|(path, _)| path == "http_agent.rs")
-            .expect("the walk did not reach http_agent.rs");
+            .find(|(path, _)| path == "core/http_agent.rs")
+            .expect("the walk did not reach core/http_agent.rs");
         assert!(
             this_file.1.contains(BUILDER),
             "needle {BUILDER:?} no longer matches the one place that is supposed to use it"
@@ -418,7 +418,7 @@ mod tests {
 
         let mut offenders = Vec::new();
         for (path, text) in &files {
-            if path == "http_agent.rs" {
+            if path == "core/http_agent.rs" {
                 continue;
             }
             for needle in std::iter::once(BUILDER).chain(FREE_FNS) {

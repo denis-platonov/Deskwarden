@@ -389,10 +389,10 @@ mod tests {
         let code = this.split("#[cfg(test)]").next().unwrap_or_default().to_string();
         let scanned = [
             ("invite_link.rs", code),
-            ("Sharing::accept_link", body_of(include_str!("rest/sharing.rs"), "    pub fn accept_link(", "    }")),
-            ("sharing_api::accept_invite", body_of(include_str!("rest/sharing_api.rs"), "pub fn accept_invite(", "}")),
-            ("VaultApi::accept_link", body_of(include_str!("vault_api.rs"), "    fn accept_link(", "    }")),
-            ("SharingClient::accept_link", body_of(include_str!("daemon_link.rs"), "    pub fn accept_link(", "    }")),
+            ("Sharing::accept_link", body_of(include_str!("../rest/sharing.rs"), "    pub fn accept_link(", "    }")),
+            ("sharing_api::accept_invite", body_of(include_str!("../rest/sharing_api.rs"), "pub fn accept_invite(", "}")),
+            ("VaultApi::accept_link", body_of(include_str!("../vault_api.rs"), "    fn accept_link(", "    }")),
+            ("SharingClient::accept_link", body_of(include_str!("../daemon_link.rs"), "    pub fn accept_link(", "    }")),
         ];
         for (name, text) in &scanned {
             assert!(text.lines().count() > 1, "{name}: nothing past the signature was scanned");

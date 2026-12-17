@@ -15,7 +15,7 @@ pub struct FillStats {
 /// returned.
 ///
 /// The sequence path performs its typing on a thread (see
-/// [`crate::injector::SendInputFiller::fill_sequence`]), so the value that
+/// `deskwarden::injector::SendInputFiller::fill_sequence`), so the value that
 /// comes back to the UI thread means "started", not "typed". This is the
 /// value that means "typed", and it arrives later, from the thread that
 /// knows.

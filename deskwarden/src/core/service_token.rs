@@ -14,7 +14,7 @@
 //! **It does not stop** a program already running as the owner. The token
 //! file is DPAPI-wrapped, so it unwraps under this user's credentials -- and
 //! so does anything else that user runs. This is the same limit
-//! [`crate::session_store`] and [`crate::user_key_store`] already have, and
+//! `deskwarden::session_store` and `deskwarden::user_key_store` already have, and
 //! it is the strongest thing available without a per-client credential the
 //! owner would have to manage by hand.
 //!
@@ -32,7 +32,7 @@
 ///
 /// **Deliberately not `Debug`.** A token that can be printed will be, into a
 /// log the owner then pastes into a bug report --
-/// [`crate::debug_leak_guard`] exists because that has happened in this crate
+/// `deskwarden::debug_leak_guard` exists because that has happened in this crate
 /// before. Reading it out is [`Token::expose`], which is one grep away for a
 /// reviewer.
 pub struct Token(String);
@@ -75,7 +75,7 @@ pub fn mint(random: fn() -> [u8; 32]) -> Token {
 /// Panics if the OS cannot supply random bytes. That is correct here and is
 /// not a judgement call: a token minted from a failed draw would be a
 /// predictable credential in front of a decrypted vault, and refusing to
-/// start is the only safe answer. [`crate::accounts`] takes the same view of
+/// start is the only safe answer. `deskwarden::accounts` takes the same view of
 /// the same call.
 #[must_use]
 pub fn os_random() -> [u8; 32] {
@@ -97,7 +97,7 @@ pub fn matches(expected: &Token, presented: &str) -> bool {
 
 /// Two stored hashes, compared in constant time.
 ///
-/// [`crate::service_keys::find`] runs this on an unauthenticated request,
+/// `deskwarden::service_keys::find` runs this on an unauthenticated request,
 /// once per stored key. A `==` there would stop at the first differing byte
 /// and leak a stored hash one character at a time, which is the same attack
 /// [`matches`] exists to refuse -- so it is the same comparison, not a second

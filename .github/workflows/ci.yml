@@ -269,6 +269,31 @@ jobs:
         working-directory: deskwarden
         run: cargo deny check licenses advisories
 
+  # The shared core, tested on a real Mac. There is no Mac app yet; this is
+  # what keeps the half that has been made system-independent from quietly
+  # growing a Windows habit while the rest is moved over. See
+  # docs/superpowers/plans/2026-11-19-mac-version.md, phase M0.
+  #
+  # GitHub's runner always, never the self-hosted switch: that one is Windows.
+  core-on-mac:
+    name: Shared core on macOS
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: deskwarden
+
+      - name: Run the core's tests
+        working-directory: deskwarden
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo test -p deskwarden-core
+
   # A picture of every surface this app draws, on every push, for a human to
   # look at.
   #

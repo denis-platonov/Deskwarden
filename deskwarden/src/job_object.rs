@@ -1382,7 +1382,7 @@ mod tests {
         // that only runs while a window is open would never fire in the case
         // it exists for.
         ("clipboard.rs", 1),
-        ("http_agent.rs", 4),
+        ("core/http_agent.rs", 4),
         ("injector/mod.rs", 1),
         ("injector/sequence.rs", 1),
         // Seven. It was ten until the `bw status` spawns went: this file ran
@@ -1463,7 +1463,7 @@ mod tests {
         // Counted here like every other site, because a census with a "tests
         // don't count" rule in it is a rule-shaped exemption, which is
         // precisely what this table exists instead of.
-        ("test_http.rs", 3),
+        ("core/test_http.rs", 3),
         ("unlock_prompt.rs", 1),
         // Two: the About page's check, and its download-and-verify. Neither
         // can be a tick in a frame loop -- both are seconds-to-minutes of
@@ -3350,7 +3350,20 @@ mod tests {
             // `version = "1.1.4"` became `"1.1.5-dev"`, 4 bytes longer. No dependency
             // or table moved. Same FNV-1a/64 implementation, first run against the
             // PREVIOUS pinned pair (31658, 0x9a2d_1eba_de9b_b325), which it reproduced.
-            (31662, 0x1d8c_67fb_f536_d654_u64),
+            //
+            // **32310 bytes, new hash: the app became a two-crate workspace.**
+            // Three edits. A `[workspace]` table naming `src/core`; a PATH
+            // dependency, `deskwarden-core = { path = "src/core" }`, which is
+            // this repository's own operating-system-independent code moved into
+            // a crate of its own (the Mac plan's phase M0); and `test-support`
+            // passing itself on to it. The core's manifest is pinned below for
+            // the reason this one is. No crate was added
+            // to the tree, no registry name was re-pointed, no
+            // `[patch]`/`[replace]` table appeared and `[build-dependencies]`
+            // is unchanged. Same FNV-1a/64 implementation, first run against
+            // the PREVIOUS pinned pair (31662, 0x1d8c_67fb_f536_d654),
+            // which it reproduced.
+            (32310, 0x1255_f098_3157_150d_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
@@ -3360,6 +3373,20 @@ mod tests {
              recompute the length and the FNV-1a/64 hash of this file with CRLF normalised to \
              LF, re-pin the pair above, and say in the commit message which dependency moved \
              and where it now comes from"
+        );
+
+        // THE CORE'S MANIFEST, HELD THE SAME WAY. It is the one other manifest
+        // cargo reads for this build, so a name re-pointed there, or a
+        // `build = ..` line giving the core a build script, is the same hop.
+        let core_manifest =
+            std::fs::read_to_string(src.join("core/Cargo.toml")).unwrap().replace("\r\n", "\n");
+        assert!(core_manifest.contains("name = \"deskwarden-core\""), "control: not the core's manifest");
+        assert_eq!(
+            (core_manifest.len(), fnv1a64(&core_manifest)),
+            (1504, 0xe4c9_e3ec_5cee_0796_u64),
+            "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
+             `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
+             dependency edit, re-pin the pair and say in the commit which dependency moved"
         );
 
         // CONTROLS ON THE PIN, so it is not two constants agreeing with each
@@ -3625,8 +3652,8 @@ mod tests {
         // inspecting its contents, so it does not matter what a `#[path]`
         // module written in one would have contained.
         //
-        // `src/` currently contains NO non-Rust file at all, which is why
-        // nothing below is under `src/`. That is the property being pinned.
+        // `src/` contains exactly ONE non-Rust file, the core crate's manifest.
+        // That is the property being pinned.
         //
         // BUILD OUTPUT AND EDITOR NOISE ARE EXCLUDED, and the exclusion is
         // tied to the file that justifies it. The threat this list answers is
@@ -3760,6 +3787,9 @@ mod tests {
                 "locales/vi.txt",
                 "locales/zh-Hans.txt",
                 "locales/zh-Hant.txt",
+                // The shared core's manifest, pinned by content above. The one
+                // non-Rust file under `src/`.
+                "src/core/Cargo.toml",
             ],
             "the set of NON-Rust files in this crate changed. rustc does not care what a module \
              file is called -- `#[path = \"aid.txt\"] mod aid;` compiles, and that exact mutant \
