@@ -1,0 +1,53 @@
+[package]
+name = "deskwarden-mac"
+# Deskwarden for macOS: phase M2 of
+# docs/superpowers/plans/2026-11-19-mac-version.md. The vault, the server
+# client and the encryption are deskwarden-core's; this crate is the window
+# and what it asks of macOS.
+#
+# It lives inside the app's `src/` for the core's reason: the source guards
+# walk `src/` off disk. It compiles on Windows too, where its tests also run;
+# only the pasteboard is macOS-only.
+#
+# NOT a default member of the workspace, so the Windows build and release
+# never build it. Ask for it: `cargo test -p deskwarden-mac`.
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Deskwarden for macOS."
+
+[lib]
+name = "deskwarden_mac"
+path = "lib.rs"
+
+# Not `Deskwarden`: that is the Windows app's file in the same target folder.
+# scripts/mac/bundle.sh gives it its name inside the .app.
+[[bin]]
+name = "deskwarden-mac"
+path = "main.rs"
+
+[[example]]
+name = "mac_demo"
+path = "examples/mac_demo.rs"
+
+[dependencies]
+deskwarden-core = { path = "../core" }
+# Spelled as the app spells it.
+eframe = { version = "0.35", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+getrandom = "0.2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1", features = ["serde"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+
+[dev-dependencies]
+deskwarden-core = { path = "../core", features = ["test-support"] }
+png = "0.17"

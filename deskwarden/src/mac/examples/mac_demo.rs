@@ -1,0 +1,148 @@
+//! The Mac window over a made-up vault on a fake server, photographing itself
+//! into the folder named by the first argument. CI runs it on a real Mac and
+//! keeps the pictures.
+//!
+//! ```text
+//! cargo run -p deskwarden-mac --example mac_demo -- target/mac-pictures
+//! ```
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
+use deskwarden_core::test_http::MockServer;
+use deskwarden_mac::{clip::Clip, window::MacWindow};
+use eframe::egui;
+use serde_json::json;
+
+/// Frames drawn before a picture, so fonts and layout have settled.
+const SETTLE: u32 = 8;
+
+/// The pictures, in order: a file name and the item open in it.
+const SHOTS: &[(&str, Option<&str>)] = &[
+    ("1-sign-in", None),
+    ("2-vault", None),
+    ("3-login", Some("GitHub")),
+    ("4-protected", Some("Bank")),
+    ("5-card", Some("Everyday Visa")),
+];
+
+fn vault() -> MockServer {
+    let (mut server, _) = fixtures::signed_in_with_no_sync_route();
+    let login = |id: &str, name: &str, user: &str, uri: &str, reprompt: u8, favorite: bool| {
+        cipher(
+            id,
+            name,
+            &json!({
+                "reprompt": reprompt,
+                "favorite": favorite,
+                "login": {
+                    "username": enc(user),
+                    "password": enc("correct horse battery"),
+                    "totp": enc("JBSWY3DPEHPK3PXP"),
+                    "uris": [{ "uri": enc(uri), "match": null }],
+                    "fido2Credentials": []
+                }
+            }),
+        )
+    };
+    let mut body: serde_json::Value = serde_json::from_str(&fixtures::sync_body()).expect("the fixture sync");
+    body["ciphers"] = json!([
+        login("1", "GitHub", "ann@example.com", "https://github.com", 0, true),
+        login("2", "Bank", "ann.lee", "https://bank.example", 1, false),
+        login("3", "Почта", "ann@example.com", "https://mail.example", 0, false),
+        login("4", "A very long name that does not fit on one line of the list", "ann", "https://x.example", 0, false),
+        cipher("5", "Everyday Visa", &json!({
+            "type": 3, "reprompt": 0, "login": null,
+            "card": {
+                "cardholderName": enc("Ann Lee"), "brand": enc("Visa"), "number": enc("4111111111111111"),
+                "expMonth": enc("4"), "expYear": enc("2030"), "code": enc("123")
+            }
+        })),
+        cipher("6", "Wi-Fi at home", &json!({
+            "type": 2, "reprompt": 0, "login": null, "notes": enc("The router is behind the books."),
+            "secureNote": { "type": 0 }
+        })),
+    ]);
+    server.mock("GET", "/api/sync?excludeDomains=true").with_body(body.to_string()).expect_at_least(0).create();
+    server
+}
+
+struct Demo {
+    window: MacWindow,
+    server: MockServer,
+    into: PathBuf,
+    shot: usize,
+    frames: u32,
+    asked: bool,
+    started: Instant,
+}
+
+impl Demo {
+    fn next(&mut self, ctx: &egui::Context) {
+        self.shot += 1;
+        self.frames = 0;
+        self.asked = false;
+        match SHOTS.get(self.shot) {
+            None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Some((_, Some(item))) => self.window.open_item(item),
+            Some((_, None)) => self.window.sign_in(&self.server.url(), fixtures::EMAIL, "master"),
+        }
+    }
+}
+
+impl eframe::App for Demo {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        assert!(self.started.elapsed() < Duration::from_secs(120), "stuck before picture {}", self.shot);
+        self.window.keep_house(&ctx);
+        self.window.draw(ui);
+        ctx.request_repaint();
+        let Some((name, _)) = SHOTS.get(self.shot) else { return };
+        if self.shot > 0 && !self.window.is_unlocked() {
+            return;
+        }
+        self.frames += 1;
+        if self.frames >= SETTLE && !self.asked {
+            self.asked = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        }
+        let picture = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(picture) = picture {
+            save(&self.into.join(format!("{name}.png")), &picture);
+            self.next(&ctx);
+        }
+    }
+}
+
+fn save(path: &std::path::Path, image: &egui::ColorImage) {
+    let file = std::fs::File::create(path).expect("the picture's file");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.size[0] as u32, image.size[1] as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+    encoder.write_header().and_then(|mut w| w.write_image_data(&bytes)).expect("the picture");
+    println!("wrote {}", path.display());
+}
+
+fn main() -> eframe::Result {
+    let into = PathBuf::from(std::env::args().nth(1).expect("the folder to put the pictures in"));
+    std::fs::create_dir_all(&into).expect("the pictures' folder");
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 680.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Deskwarden demo",
+        options,
+        Box::new(move |cc| {
+            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system());
+            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, frames: 0, asked: false, started: Instant::now() }))
+        }),
+    )
+}

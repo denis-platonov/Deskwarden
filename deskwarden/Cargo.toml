@@ -41,9 +41,11 @@ path = "src/main.rs"
 
 # One workspace, two crates. `default-members` names both so that a bare
 # `cargo test` -- what CI and the release gate run -- still tests every module
-# in the tree, including the ones that have moved into the core.
+# in the tree, including the ones that have moved into the core. `src/mac`,
+# the macOS app, is a member and NOT a default one: nothing that builds the
+# Windows app builds it, and CI's Mac job asks for it by name.
 [workspace]
-members = ["src/core"]
+members = ["src/core", "src/mac"]
 default-members = [".", "src/core"]
 
 [dependencies]

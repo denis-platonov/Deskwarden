@@ -1,0 +1,25 @@
+//! The macOS app's entry point.
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let store = deskwarden_core::app_profile::app_dirs()
+        .map(|dirs| dirs.config_dir.join(deskwarden_mac::sign_in::FILE_NAME));
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Deskwarden")
+            .with_inner_size([1040.0, 680.0])
+            .with_min_inner_size([820.0, 480.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Deskwarden",
+        options,
+        Box::new(move |cc| {
+            Ok(Box::new(deskwarden_mac::window::MacWindow::new(
+                &cc.egui_ctx,
+                store,
+                deskwarden_mac::clip::Clip::system(),
+            )))
+        }),
+    )?;
+    Ok(())
+}

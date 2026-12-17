@@ -1,0 +1,234 @@
+//! Copying a value, and taking it back off the clipboard afterwards.
+//!
+//! One worker owns the clipboard for the life of the app. It clears what it
+//! put there after [`KEEP_FOR`], and on quitting, but only while the
+//! clipboard still holds it: something copied since is the user's.
+
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use zeroize::Zeroizing;
+
+/// How long a copied value stays on the clipboard, as on Windows.
+pub const KEEP_FOR: Duration = Duration::from_secs(45);
+
+/// A system clipboard, as far as this module needs one.
+pub trait Board {
+    /// Puts `text` on the board, marked as a password where the system has a
+    /// mark for that. `false` if the system refused it.
+    fn put(&mut self, text: &str) -> bool;
+    fn clear(&mut self);
+    /// A number that changes whenever anyone changes the board.
+    fn stamp(&mut self) -> i64;
+}
+
+enum ClipJob {
+    Copy(Zeroizing<String>),
+    /// Clear what is still ours, then say so.
+    Quit(Sender<()>),
+}
+
+/// The app's end of the clipboard worker.
+pub struct Clip {
+    jobs: Sender<ClipJob>,
+}
+
+impl Clip {
+    pub fn system() -> Self {
+        Self::over(system_board, KEEP_FOR)
+    }
+
+    /// `make` runs on the worker, so the board never crosses a thread.
+    pub fn over<B: Board>(make: impl FnOnce() -> B + Send + 'static, keep_for: Duration) -> Self {
+        let (jobs, todo) = channel();
+        std::thread::spawn(move || serve(&mut make(), &todo, keep_for));
+        Self { jobs }
+    }
+
+    pub fn copy(&self, text: Zeroizing<String>) {
+        if self.jobs.send(ClipJob::Copy(text)).is_err() {
+            log::warn!("the clipboard worker has stopped");
+        }
+    }
+
+    /// Clears what is still ours, and waits for it, briefly.
+    pub fn quit(&self) {
+        let (done, wait) = channel();
+        if self.jobs.send(ClipJob::Quit(done)).is_ok() {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+        }
+    }
+}
+
+fn serve(board: &mut impl Board, jobs: &Receiver<ClipJob>, keep_for: Duration) {
+    // The stamp our value went up under, and when to take it down.
+    let mut ours: Option<(i64, Instant)> = None;
+    loop {
+        let job = match ours {
+            None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some((_, until)) => jobs.recv_timeout(until.saturating_duration_since(Instant::now())),
+        };
+        match job {
+            Ok(ClipJob::Copy(text)) => {
+                ours = if board.put(&text) {
+                    Some((board.stamp(), Instant::now() + keep_for))
+                } else {
+                    log::warn!("the clipboard did not take the copied value");
+                    None
+                };
+            }
+            Ok(ClipJob::Quit(done)) => {
+                take_down(board, ours.take());
+                let _ = done.send(());
+            }
+            Err(RecvTimeoutError::Timeout) => take_down(board, ours.take()),
+            Err(RecvTimeoutError::Disconnected) => {
+                take_down(board, ours.take());
+                return;
+            }
+        }
+    }
+}
+
+fn take_down(board: &mut impl Board, ours: Option<(i64, Instant)>) {
+    if ours.is_some_and(|(stamp, _)| board.stamp() == stamp) {
+        board.clear();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn system_board() -> impl Board {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
+
+    /// `NSPasteboard.general`. The second type is the one clipboard managers
+    /// agree to look for and leave alone (nspasteboard.org).
+    struct General;
+    impl Board for General {
+        fn put(&mut self, text: &str) -> bool {
+            let board = NSPasteboard::generalPasteboard();
+            board.clearContents();
+            board.setString_forType(
+                &NSString::from_str(""),
+                &NSString::from_str("org.nspasteboard.ConcealedType"),
+            );
+            // SAFETY: a constant AppKit defines for the life of the process.
+            let plain = unsafe { NSPasteboardTypeString };
+            board.setString_forType(&NSString::from_str(text), plain)
+        }
+        fn clear(&mut self) {
+            NSPasteboard::generalPasteboard().clearContents();
+        }
+        fn stamp(&mut self) -> i64 {
+            NSPasteboard::generalPasteboard().changeCount() as i64
+        }
+    }
+    General
+}
+
+/// Anywhere else this crate is only built to be tested, and leaves the real
+/// clipboard alone.
+#[cfg(not(target_os = "macos"))]
+fn system_board() -> impl Board {
+    struct Nowhere;
+    impl Board for Nowhere {
+        fn put(&mut self, _: &str) -> bool {
+            false
+        }
+        fn clear(&mut self) {}
+        fn stamp(&mut self) -> i64 {
+            0
+        }
+    }
+    Nowhere
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// A board the test can look at: its text and its stamp.
+    #[derive(Clone, Default)]
+    pub(crate) struct TestBoard(Arc<Mutex<(String, i64)>>);
+
+    impl TestBoard {
+        pub(crate) fn text(&self) -> String {
+            self.0.lock().unwrap().0.clone()
+        }
+
+        fn set(&self, text: &str) {
+            let mut held = self.0.lock().unwrap();
+            *held = (text.to_string(), held.1 + 1);
+        }
+
+        pub(crate) fn wait_for(&self, text: &str) {
+            let until = Instant::now() + Duration::from_secs(10);
+            while self.text() != text {
+                assert!(Instant::now() < until, "the board still holds {:?}", self.text());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    impl Board for TestBoard {
+        fn put(&mut self, text: &str) -> bool {
+            self.set(text);
+            true
+        }
+        fn clear(&mut self) {
+            self.set("");
+        }
+        fn stamp(&mut self) -> i64 {
+            self.0.lock().unwrap().1
+        }
+    }
+
+    pub(crate) fn over(board: &TestBoard, keep_for: Duration) -> Clip {
+        let board = board.clone();
+        Clip::over(move || board, keep_for)
+    }
+
+    #[test]
+    fn a_copied_value_is_taken_back() {
+        let board = TestBoard::default();
+        let clip = over(&board, Duration::from_millis(300));
+        clip.copy(Zeroizing::new("s3cret".into()));
+        board.wait_for("s3cret");
+        board.wait_for("");
+    }
+
+    #[test]
+    fn something_copied_since_is_left_alone() {
+        let board = TestBoard::default();
+        let clip = over(&board, Duration::from_secs(60));
+        clip.copy(Zeroizing::new("s3cret".into()));
+        board.wait_for("s3cret");
+        // Let the worker finish reading the stamp its own copy made.
+        std::thread::sleep(Duration::from_millis(100));
+        board.set("the user's own");
+        clip.quit();
+        assert_eq!(board.text(), "the user's own");
+    }
+
+    #[test]
+    fn quitting_clears_at_once() {
+        let board = TestBoard::default();
+        let clip = over(&board, Duration::from_secs(60));
+        clip.copy(Zeroizing::new("s3cret".into()));
+        clip.quit();
+        assert_eq!(board.text(), "");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_real_pasteboard_takes_a_value_and_gives_it_up() {
+        let mut board = system_board();
+        let before = board.stamp();
+        assert!(board.put("deskwarden test value"));
+        let put = board.stamp();
+        assert_ne!(before, put);
+        board.clear();
+        assert_ne!(put, board.stamp());
+    }
+}

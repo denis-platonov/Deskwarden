@@ -233,6 +233,9 @@ const SEND_ACCESS_SCOPE: &str = "api.send.access";
 /// wire is a string; the server parses it.
 pub const DEVICE_TYPE_WINDOWS_DESKTOP: &str = "6";
 
+/// The same numbering's macOS desktop client.
+pub const DEVICE_TYPE_MAC_DESKTOP: &str = "7";
+
 // ---- errors ----------------------------------------------------------------
 
 /// Why a request did not produce what was asked for.
@@ -388,6 +391,15 @@ impl Device {
             identifier: identifier.into(),
             name: name.into(),
             device_type: DEVICE_TYPE_WINDOWS_DESKTOP.to_string(),
+        }
+    }
+
+    /// The same, for the macOS app.
+    pub fn mac_desktop(identifier: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            identifier: identifier.into(),
+            name: name.into(),
+            device_type: DEVICE_TYPE_MAC_DESKTOP.to_string(),
         }
     }
 }

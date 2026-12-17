@@ -1,0 +1,349 @@
+//! What a vault item looks like: one [`ListEntry`] in the list, and the [`ItemRow`]s
+//! of the pane beside it. Nothing here draws.
+
+use deskwarden_core::otpauth::OtpAuth;
+use deskwarden_core::totp;
+use deskwarden_core::vault_bridge::{reprompt_protected, ItemKind, VaultField, VaultItem};
+use deskwarden_core::vault_cache::VaultSnapshot;
+use zeroize::Zeroizing;
+
+/// The custom fields this app keeps its own settings in; no client's user
+/// typed them, and they mean nothing on a Mac yet.
+const OWN_FIELD_PREFIX: &str = "deskwarden:";
+
+/// An item as the list shows it. It holds no secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListEntry {
+    pub id: String,
+    pub name: String,
+    pub subtitle: String,
+    pub kind: ItemKind,
+    pub folder: Option<String>,
+    pub favorite: bool,
+    /// Name, subtitle and websites, in lower case.
+    haystack: String,
+}
+
+/// What the list is narrowed to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListFilter {
+    All,
+    Favorites,
+    Kind(ItemKind),
+    Folder(String),
+}
+
+impl ListFilter {
+    pub fn takes(&self, entry: &ListEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Favorites => entry.favorite,
+            Self::Kind(kind) => entry.kind == *kind,
+            Self::Folder(id) => entry.folder.as_ref() == Some(id),
+        }
+    }
+}
+
+/// Every item in the order the list shows them: by name, ignoring case.
+pub fn entries(vault: &VaultSnapshot) -> Vec<ListEntry> {
+    let mut all: Vec<ListEntry> = vault.items.iter().map(entry).collect();
+    all.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
+    all
+}
+
+fn entry(item: &VaultItem) -> ListEntry {
+    let kind = ItemKind::of(item);
+    let subtitle = match kind {
+        ItemKind::Login => item.login.as_ref().and_then(|l| l.username.clone()).unwrap_or_default(),
+        ItemKind::Card => item.card.as_ref().and_then(|c| c.cardholder_name.clone()).unwrap_or_default(),
+        ItemKind::Identity => full_name(item),
+        ItemKind::SecureNote | ItemKind::SshKey | ItemKind::Unknown(_) => String::new(),
+    };
+    let subtitle = if subtitle.trim().is_empty() { kind.label() } else { subtitle };
+    let mut haystack = format!("{}\n{subtitle}", item.name);
+    for uri in websites(item) {
+        haystack.push('\n');
+        haystack.push_str(uri);
+    }
+    ListEntry {
+        id: item.id.clone(),
+        name: if item.name.trim().is_empty() { "(no name)".into() } else { item.name.clone() },
+        subtitle,
+        kind,
+        folder: item.folder_id.clone(),
+        favorite: item.favorite,
+        haystack: haystack.to_lowercase(),
+    }
+}
+
+/// The entries `filter` takes that contain every word of `query`.
+pub fn matching<'a>(all: &'a [ListEntry], filter: &ListFilter, query: &str) -> Vec<&'a ListEntry> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    all.iter()
+        .filter(|e| filter.takes(e) && words.iter().all(|w| e.haystack.contains(w)))
+        .collect()
+}
+
+fn websites(item: &VaultItem) -> impl Iterator<Item = &str> {
+    item.login
+        .iter()
+        .flat_map(|l| &l.uris)
+        .filter_map(|u| u.uri.as_deref())
+        .filter(|u| !u.trim().is_empty())
+}
+
+fn full_name(item: &VaultItem) -> String {
+    let Some(i) = &item.identity else { return String::new() };
+    joined(&[&i.title, &i.first_name, &i.middle_name, &i.last_name], " ")
+}
+
+fn joined(parts: &[&Option<String>], with: &str) -> String {
+    parts
+        .iter()
+        .filter_map(|p| p.as_deref())
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(with)
+}
+
+/// One labelled value of the open item.
+pub struct ItemRow {
+    pub label: String,
+    pub value: RowValue,
+}
+
+pub enum RowValue {
+    Plain(String),
+    /// Dots until shown, and behind the master password for an item that
+    /// asks for it again.
+    Secret(Zeroizing<String>),
+    /// A one-time code, worked out from this.
+    Code(OtpAuth),
+    /// Something this version can only mention.
+    Note(&'static str),
+}
+
+/// Everything the pane shows of `item`, in order. Empty values have no row.
+pub fn rows(item: &VaultItem) -> Vec<ItemRow> {
+    let mut out = ItemRows(Vec::new());
+    if let Some(login) = &item.login {
+        out.plain("Username", login.username.as_deref());
+        out.secret("Password", login.password.as_ref());
+        if let Some(seed) = login.totp.as_ref().filter(|s| !s.trim().is_empty()) {
+            out.push(
+                "One-time code",
+                match totp::read_seed(seed) {
+                    Some(auth) => RowValue::Code(auth),
+                    None => RowValue::Note("This kind of code isn't supported yet."),
+                },
+            );
+        }
+        if login.other.get("fido2Credentials").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty()) {
+            out.push("Passkey", RowValue::Note("Saved with this login."));
+        }
+        for uri in websites(item) {
+            out.plain("Website", Some(uri));
+        }
+    }
+    if let Some(card) = &item.card {
+        out.plain("Cardholder", card.cardholder_name.as_deref());
+        out.plain("Brand", card.brand.as_deref());
+        out.secret("Number", card.number.as_ref());
+        out.plain("Expires", Some(&joined(&[&card.exp_month, &card.exp_year], " / ")));
+        out.secret("Security code", card.code.as_ref());
+    }
+    if let Some(i) = &item.identity {
+        out.plain("Name", Some(&full_name(item)));
+        out.plain("Username", i.username.as_deref());
+        out.plain("Company", i.company.as_deref());
+        out.plain("Email", i.email.as_deref());
+        out.plain("Phone", i.phone.as_deref());
+        let street = joined(&[&i.address1, &i.address2, &i.address3], ", ");
+        let town = joined(&[&i.city, &i.state, &i.postal_code, &i.country], ", ");
+        out.plain("Address", Some(&joined(&[&Some(street), &Some(town)], ", ")));
+        out.hidden("Social security number", i.ssn.as_deref());
+        out.hidden("Passport number", i.passport_number.as_deref());
+        out.hidden("License number", i.license_number.as_deref());
+    }
+    if let Some(key) = &item.ssh_key {
+        out.plain("Public key", key.public_key.as_deref());
+        out.plain("Fingerprint", key.key_fingerprint.as_deref());
+        out.secret("Private key", key.private_key.as_ref());
+    }
+    for field in &item.fields {
+        out.custom(field);
+    }
+    // Plain on an ordinary item, as every Bitwarden client shows them; a
+    // protected item's notes wait for the password like its secrets.
+    if reprompt_protected(item) {
+        out.secret("Notes", item.notes.as_ref());
+    } else {
+        out.plain("Notes", item.notes.as_ref().map(|n| n.as_str()));
+    }
+    out.0
+}
+
+struct ItemRows(Vec<ItemRow>);
+
+impl ItemRows {
+    fn push(&mut self, label: &str, value: RowValue) {
+        self.0.push(ItemRow { label: label.to_string(), value });
+    }
+
+    fn plain(&mut self, label: &str, value: Option<&str>) {
+        if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+            self.push(label, RowValue::Plain(value.to_string()));
+        }
+    }
+
+    fn hidden(&mut self, label: &str, value: Option<&str>) {
+        if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+            self.push(label, RowValue::Secret(Zeroizing::new(value.to_string())));
+        }
+    }
+
+    fn secret(&mut self, label: &str, value: Option<&Zeroizing<String>>) {
+        self.hidden(label, value.map(|v| v.as_str()));
+    }
+
+    fn custom(&mut self, field: &VaultField) {
+        let name = field.name.as_deref().unwrap_or_default().trim();
+        if name.starts_with(OWN_FIELD_PREFIX) {
+            return;
+        }
+        let name = if name.is_empty() { "Custom field" } else { name };
+        let value = field.value.as_ref().map(|v| v.as_str());
+        // Bitwarden's numbers: 0 text, 1 hidden, 2 yes or no, 3 linked.
+        match field.other.get("type").and_then(serde_json::Value::as_i64) {
+            None | Some(0) => self.plain(name, value),
+            Some(2) => self.plain(name, Some(if value == Some("true") { "Yes" } else { "No" })),
+            // A linked field has no value of its own; it names another row.
+            Some(3) => {}
+            // Hidden, and anything newer than this list.
+            Some(_) => self.hidden(name, value),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(json: serde_json::Value) -> VaultItem {
+        serde_json::from_value(json).expect("an item")
+    }
+
+    fn shown(rows: &[ItemRow]) -> Vec<(String, String)> {
+        rows.iter()
+            .map(|r| {
+                let value = match &r.value {
+                    RowValue::Plain(v) => v.clone(),
+                    RowValue::Secret(v) => format!("secret:{}", v.as_str()),
+                    RowValue::Code(auth) => format!("code:{}", auth.digits),
+                    RowValue::Note(note) => format!("note:{note}"),
+                };
+                (r.label.clone(), value)
+            })
+            .collect()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn a_login_shows_its_secrets_as_secrets_and_hides_this_apps_own_fields() {
+        let login = item(serde_json::json!({
+            "id": "1", "name": "Shop", "type": 1, "notes": "a note",
+            "login": {
+                "username": "ann", "password": "pw", "totp": "JBSWY3DPEHPK3PXP",
+                "uris": [{ "uri": "https://shop.example" }, { "uri": " " }],
+                "fido2Credentials": [{}]
+            },
+            "fields": [
+                { "name": "Branch", "value": "42", "type": 0 },
+                { "name": "PIN", "value": "1234", "type": 1 },
+                { "name": "Member", "value": "true", "type": 2 },
+                { "name": "Linked", "value": null, "type": 3, "linkedId": 100 },
+                { "name": "Future", "value": "x", "type": 9 },
+                { "name": "deskwarden:app-match", "value": "{}", "type": 0 }
+            ]
+        }));
+        assert_eq!(
+            shown(&rows(&login)),
+            pairs(&[
+                ("Username", "ann"),
+                ("Password", "secret:pw"),
+                ("One-time code", "code:6"),
+                ("Passkey", "note:Saved with this login."),
+                ("Website", "https://shop.example"),
+                ("Branch", "42"),
+                ("PIN", "secret:1234"),
+                ("Member", "Yes"),
+                ("Future", "secret:x"),
+                ("Notes", "a note"),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_protected_items_notes_are_a_secret_too() {
+        let note = item(serde_json::json!({
+            "id": "1", "name": "N", "type": 2, "notes": "a note", "reprompt": 1
+        }));
+        assert_eq!(shown(&rows(&note)), pairs(&[("Notes", "secret:a note")]));
+    }
+
+    #[test]
+    fn a_card_and_an_identity_show_what_they_hold() {
+        let card = item(serde_json::json!({
+            "id": "1", "name": "C", "type": 3,
+            "card": { "cardholderName": "Ann", "number": "4111", "expMonth": "4", "expYear": "2030", "code": "999" }
+        }));
+        assert_eq!(
+            shown(&rows(&card)),
+            pairs(&[
+                ("Cardholder", "Ann"),
+                ("Number", "secret:4111"),
+                ("Expires", "4 / 2030"),
+                ("Security code", "secret:999"),
+            ])
+        );
+        let identity = item(serde_json::json!({
+            "id": "1", "name": "I", "type": 4,
+            "identity": { "firstName": "Ann", "lastName": "Lee", "address1": "1 High St", "city": "Leeds", "ssn": "77" }
+        }));
+        assert_eq!(
+            shown(&rows(&identity)),
+            pairs(&[
+                ("Name", "Ann Lee"),
+                ("Address", "1 High St, Leeds"),
+                ("Social security number", "secret:77"),
+            ])
+        );
+    }
+
+    #[test]
+    fn the_list_is_sorted_and_searched_by_name_username_and_website() {
+        let vault = VaultSnapshot {
+            items: vec![
+                item(serde_json::json!({ "id": "b", "name": "beta", "type": 2, "folderId": "f" })),
+                item(serde_json::json!({ "id": "a", "name": "Alpha", "type": 1, "favorite": true,
+                    "login": { "username": "Ann", "password": "hunter2", "uris": [{ "uri": "https://shop.example" }] } })),
+            ],
+            folders: vec![],
+        };
+        let all = entries(&vault);
+        let ids = |filter: &ListFilter, query: &str| {
+            matching(&all, filter, query).iter().map(|e| e.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&ListFilter::All, ""), ["a", "b"]);
+        assert_eq!(ids(&ListFilter::All, "shop ANN"), ["a"]);
+        assert!(ids(&ListFilter::All, "hunter2").is_empty(), "a password must not be searchable");
+        assert_eq!(ids(&ListFilter::Favorites, ""), ["a"]);
+        assert_eq!(ids(&ListFilter::Kind(ItemKind::SecureNote), ""), ["b"]);
+        assert_eq!(ids(&ListFilter::Folder("f".into()), ""), ["b"]);
+    }
+}

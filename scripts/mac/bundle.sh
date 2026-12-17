@@ -1,0 +1,72 @@
+#!/bin/bash
+# Builds Deskwarden.app and Deskwarden.dmg for this Mac's chip, into the
+# folder given as the first argument (default: deskwarden/target/mac).
+#
+#   scripts/mac/bundle.sh [folder]
+#
+# The signature is ad hoc: enough for Apple silicon to run it, not enough for
+# macOS to open it without a warning. That needs a Developer ID (phase M7 of
+# docs/superpowers/plans/2026-11-19-mac-version.md).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+out=${1:-$root/deskwarden/target/mac}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+app=$out/Deskwarden.app
+
+# The app's version; a bundle's may only be numbers, so `-dev` goes.
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/deskwarden/Cargo.toml" | head -1)
+numbers=${version%%-*}
+
+export MACOSX_DEPLOYMENT_TARGET=13.0
+cd "$root/deskwarden"
+cargo build --release --locked -p deskwarden-mac
+target=${CARGO_TARGET_DIR:-$root/deskwarden/target}
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$target/release/deskwarden-mac" "$app/Contents/MacOS/Deskwarden"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+iconset=$work/Deskwarden.iconset
+mkdir "$iconset"
+sips -s format png "$root/deskwarden/assets/deskwarden.ico" --out "$work/icon.png" >/dev/null
+for size in 16 32 128 256 512; do
+  sips -z $size $size "$work/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  twice=$((size * 2))
+  sips -z $twice $twice "$work/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/Deskwarden.icns"
+
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Deskwarden</string>
+  <key>CFBundleDisplayName</key><string>Deskwarden</string>
+  <key>CFBundleIdentifier</key><string>io.github.denis-platonov.deskwarden</string>
+  <key>CFBundleExecutable</key><string>Deskwarden</string>
+  <key>CFBundleIconFile</key><string>Deskwarden</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$numbers</string>
+  <key>CFBundleVersion</key><string>$numbers</string>
+  <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+
+disk=$work/disk
+mkdir "$disk"
+cp -R "$app" "$disk/"
+ln -s /Applications "$disk/Applications"
+rm -f "$out/Deskwarden.dmg"
+hdiutil create -quiet -volname Deskwarden -srcfolder "$disk" -format UDZO "$out/Deskwarden.dmg"
+echo "built $app ($version) and $out/Deskwarden.dmg"

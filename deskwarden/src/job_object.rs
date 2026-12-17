@@ -1383,6 +1383,11 @@ mod tests {
         // it exists for.
         ("clipboard.rs", 1),
         ("core/http_agent.rs", 4),
+        // The Mac app's two: the worker that owns the clipboard and clears it,
+        // and the one that talks to the server and holds the keys. Both live as
+        // long as the window, so each is one thread as well as one site.
+        ("mac/clip.rs", 1),
+        ("mac/session.rs", 1),
         ("injector/mod.rs", 1),
         ("injector/sequence.rs", 1),
         // Seven. It was ten until the `bw status` spawns went: this file ran
@@ -3376,7 +3381,14 @@ mod tests {
             // again. Nothing was added or re-pointed.
             // Same FNV-1a/64 implementation, first run against the PREVIOUS pinned
             // pair (32310, 0x1255_f098_3157_150d), which it reproduced.
-            (31960, 0xcffb_d278_1c17_245e_u64),
+            //
+            // **32121 bytes, new hash: `src/mac` is a workspace member.** The
+            // macOS app, this repository's own code, pinned below like the
+            // core. It is not a default member, so no build of THIS app builds
+            // it. No dependency of this crate was added or re-pointed. Same
+            // FNV-1a/64 implementation, first run against the PREVIOUS pinned
+            // pair (31960, 0xcffb_d278_1c17_245e), which it reproduced.
+            (32121, 0x982e_baf6_5f25_5653_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
@@ -3433,7 +3445,23 @@ mod tests {
              dependency edit, re-pin the pair and say in the commit which dependency moved"
         );
 
-        // AND ITS BUILD SCRIPT, for every reason `build.rs` is pinned. It packs
+        // THE MAC APP'S, for the same reason: `cargo` reads every member's
+        // manifest whichever one it is asked to build. It has no build script
+        // and no build dependency. New here: `objc2-app-kit` and
+        // `objc2-foundation`, for the pasteboard and on macOS only, both
+        // already in `Cargo.lock` at these versions through `arboard`.
+        let mac_manifest =
+            std::fs::read_to_string(src.join("mac/Cargo.toml")).unwrap().replace("\r\n", "\n");
+        assert!(mac_manifest.contains("name = \"deskwarden-mac\""), "control: not the Mac app's manifest");
+        assert!(!mac_manifest.contains("build ="), "the Mac app has no build script");
+        assert_eq!(
+            (mac_manifest.len(), fnv1a64(&mac_manifest)),
+            (1678, 0x5445_c113_924c_c9d7_u64),
+            "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
+             `Cargo.toml` pin above: the same rule applies."
+        );
+
+        // AND THE CORE'S BUILD SCRIPT, for every reason `build.rs` is pinned. It packs
         // `locales/*.txt` into `OUT_DIR` and does nothing else.
         let core_build =
             std::fs::read_to_string(src.join("core/build.rs")).unwrap().replace("\r\n", "\n");
@@ -3843,9 +3871,10 @@ mod tests {
                 "locales/vi.txt",
                 "locales/zh-Hans.txt",
                 "locales/zh-Hant.txt",
-                // The shared core's manifest, pinned by content above. The one
-                // non-Rust file under `src/`.
+                // The shared core's manifest and the Mac app's, pinned by content
+                // above. The only non-Rust files under `src/`.
                 "src/core/Cargo.toml",
+                "src/mac/Cargo.toml",
             ],
             "the set of NON-Rust files in this crate changed. rustc does not care what a module \
              file is called -- `#[path = \"aid.txt\"] mod aid;` compiles, and that exact mutant \

@@ -830,6 +830,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "deskwarden-mac"
+version = "0.1.0"
+dependencies = [
+ "deskwarden-core",
+ "eframe",
+ "getrandom 0.2.17",
+ "log",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "png 0.17.16",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
