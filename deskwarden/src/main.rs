@@ -855,7 +855,7 @@ fn main() {
                 user_key_store::UserKeyStore::new(accounts::user_key_path_for(
                     config_dir,
                     &account.id,
-                ))
+                ), deskwarden::session_store::DPAPI)
                 .load()
             }) {
                 Some(_) => {
@@ -1054,7 +1054,7 @@ fn main() {
         vault,
         vault_disk_cache::DiskCache::new(
             &disk_cache_dir(&config_dir, active_account.as_ref()),
-            vault_disk_cache::DiskCacheEnv::production(),
+            deskwarden::disk_cache_env::production(),
         ),
         disk_cache_fingerprint(active_account.as_ref()),
         settings.cache_vault_to_disk,
@@ -11993,6 +11993,7 @@ fn run_as_the_vault_service(mode: deskwarden::service_host::Mode) -> i32 {
             backend_policy::VaultBackendChoice::DirectRest => {
                 let key_store = deskwarden::user_key_store::UserKeyStore::new(
                     accounts::user_key_path_for(&config_dir, &account.id),
+                    deskwarden::session_store::DPAPI,
                 );
                 let Some(authenticated) = key_store.load() else {
                     log::error!(
@@ -12050,7 +12051,7 @@ fn run_as_the_vault_service(mode: deskwarden::service_host::Mode) -> i32 {
         backend_policy::ReadPath::CacheFirst => {
             let disk = std::sync::Arc::new(deskwarden::vault_disk_cache::DiskCache::new(
                 &accounts::data_dir_for(&config_dir, &account.id),
-                deskwarden::vault_disk_cache::DiskCacheEnv::production(),
+                deskwarden::disk_cache_env::production(),
             ));
             log::info!("reads are answered from the encrypted cache first");
             std::sync::Arc::new(deskwarden::vault_backend::CachingBackend::new(inner, disk))
@@ -12408,7 +12409,7 @@ fn run_as_a_ui_process(surface: Surface) -> i32 {
     // and an `Arc<dyn _>` does not implement the trait it points at.
     let disk = vault_disk_cache::DiskCache::new(
         &disk_cache_dir(&config_dir, active_account.as_ref()),
-        vault_disk_cache::DiskCacheEnv::production(),
+        deskwarden::disk_cache_env::production(),
     );
     let fingerprint = disk_cache_fingerprint(active_account.as_ref());
     let to_disk = settings.cache_vault_to_disk;
@@ -12449,6 +12450,7 @@ fn run_as_a_ui_process(surface: Surface) -> i32 {
                 let stored = active_account.as_ref().and_then(|a| {
                     deskwarden::user_key_store::UserKeyStore::new(
                         accounts::user_key_path_for(&config_dir, &a.id),
+                        deskwarden::session_store::DPAPI,
                     )
                     .load()
                 });
@@ -14192,7 +14194,7 @@ fn reauthenticate(store: &session_store::SessionStore, login: LoginContext<'_>) 
 fn forget_the_stored_master_key(config_dir: &std::path::Path, account: Option<&Account>) {
     let Some(account) = account else { return };
     let key_store =
-        user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+        user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
     match key_store.clear() {
         Ok(()) => log::info!(
             "the vault is locked and this daemon draws nothing; the stored master key was \
@@ -14365,7 +14367,7 @@ fn settle_the_vault_backend_when(
         // because it is the one outcome that leaves the secret in place.
         if let Some(account) = account {
             let key_store =
-                user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+                user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
             if let Err(e) = key_store.clear() {
                 log::error!(
                     "this account is no longer served over REST, but its stored vault key could \
@@ -14378,7 +14380,7 @@ fn settle_the_vault_backend_when(
     };
 
     let key_store =
-        user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+        user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
 
     // The one construction, used by both ways in. A closure rather than two
     // copies, so the stored-key path and the fresh-sign-in path cannot come to
@@ -14461,7 +14463,7 @@ fn settle_the_vault_backend_when(
     let adopt = {
         let slot = Arc::clone(slot);
         let key_store =
-            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
         std::sync::Arc::new(move |authenticated: rest::api::Authenticated| {
             // **Written before it is adopted**, so that a launch that crashes
             // between the two still has the key it just derived and does not
@@ -14490,7 +14492,7 @@ fn settle_the_vault_backend_when(
     // worker threads writing this file to save it is the worse trade.
     let credentials = {
         let key_store =
-            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
         std::sync::Arc::new(move || key_store.load()) as backend_policy::Credentials
     };
 
@@ -14623,7 +14625,7 @@ fn child_process_backend_env(
     };
     let credentials = {
         let key_store =
-            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
         std::sync::Arc::new(move || key_store.load()) as backend_policy::Credentials
     };
     backend_policy::BackendEnv {
@@ -14698,7 +14700,7 @@ fn child_sign_in_backend_env(
     let adopt = {
         let slot = Arc::clone(slot);
         let key_store =
-            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
         std::sync::Arc::new(move |authenticated: rest::api::Authenticated| {
             // **Written before it is adopted**, and the order is the daemon's
             // own: a process that dies between the two still leaves the key it
@@ -14736,7 +14738,7 @@ fn child_sign_in_backend_env(
     // through. The sibling's reasoning, unchanged.
     let credentials = {
         let key_store =
-            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id));
+            user_key_store::UserKeyStore::new(accounts::user_key_path_for(config_dir, &account.id), deskwarden::session_store::DPAPI);
         std::sync::Arc::new(move || key_store.load()) as backend_policy::Credentials
     };
     backend_policy::BackendEnv {
@@ -37142,7 +37144,7 @@ mod vault_backend_choice_tests {
         let account = account_on_the_built_in_client(Some("https://127.0.0.1:9"));
         accounts::ensure_account_dir(&config, &account.id).expect("the account directory");
         let path = accounts::user_key_path_for(&config, &account.id);
-        let store = user_key_store::UserKeyStore::new(path.clone());
+        let store = user_key_store::UserKeyStore::new(path.clone(), deskwarden::session_store::DPAPI);
 
         assert!(store.store_a_fixture_key().expect("the fixture key was written"));
         assert!(
@@ -38361,7 +38363,7 @@ mod the_one_settings_write_back {
     fn cache_over(dir: &std::path::Path) -> VaultCache {
         VaultCache::with_disk_cache(
             VaultBridge::new("http://127.0.0.1:0"),
-            vault_disk_cache::DiskCache::new(dir, vault_disk_cache::DiskCacheEnv::production()),
+            vault_disk_cache::DiskCache::new(dir, deskwarden::disk_cache_env::production()),
             "a-test-fingerprint".to_string(),
             false,
         )

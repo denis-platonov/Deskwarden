@@ -43,6 +43,8 @@ regex = "1"
 # The names of keys and modifiers (chord.rs), the same types global-hotkey
 # takes.
 keyboard-types = "0.7"
+# Where the app's folders are (app_profile.rs).
+directories = "5"
 # One-time codes (totp.rs).
 sha1 = "0.10"
 sha2 = "0.10"

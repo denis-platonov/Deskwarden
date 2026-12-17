@@ -15,6 +15,7 @@ pub mod app;
 pub mod app_candidates;
 pub mod app_identity;
 pub use deskwarden_core::app_match;
+pub use deskwarden_core::at_rest;
 /// The named Windows mutex the installer looks for before replacing this
 /// app's files. Held for the life of the process; see its own docs for why
 /// setup asks the user to close Deskwarden rather than force-closing it.
@@ -79,10 +80,12 @@ pub mod clipboard;
 /// admits this client (read off stdin, never argv or the environment), and
 /// the backend, sync and change-feed poll built on them.
 pub mod daemon_link;
+/// What the encrypted vault cache asks of Windows.
+pub mod disk_cache_env;
 pub mod dispatch;
 pub mod favicon;
 pub mod file_picker;
-pub mod fill_recall;
+pub use deskwarden_core::fill_recall;
 pub use deskwarden_core::fill_stats;
 pub mod foreground;
 pub mod gdi_palette;
@@ -307,4 +310,5 @@ pub mod win32_draw;
 /// module's `OPENS_NO_WINDOW` entry for the argument.
 pub mod window_host;
 pub mod window_list;
+pub use deskwarden_core::window_event;
 pub mod window_watch;

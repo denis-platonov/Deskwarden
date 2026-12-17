@@ -1734,7 +1734,7 @@ mod a_stored_credential_can_list_sends {
     /// `save` -- so what `load` returns is the real expired-by-construction
     /// session and not something this test shaped.
     fn a_stored_credential(dir: &std::path::Path) -> UserKeyStore {
-        let store = UserKeyStore::new(dir.join("userkey.bin"));
+        let store = UserKeyStore::new(dir.join("userkey.bin"), crate::session_store::DPAPI);
         let saved = store
             .save(&crate::rest::api::Authenticated {
                 session: crate::rest::api::Session::from_refresh_token(zeroize::Zeroizing::new(
@@ -1924,7 +1924,7 @@ mod a_stored_credential_can_list_sends {
     #[test]
     fn a_signed_out_account_is_locked_without_asking_the_server() {
         let dir = crate::test_scratch::ScratchDir::new("sends-no-credential");
-        let store = UserKeyStore::new(dir.path().join("userkey.bin"));
+        let store = UserKeyStore::new(dir.path().join("userkey.bin"), crate::session_store::DPAPI);
         let mut server = crate::test_http::server();
         let nothing = server
             .mock("POST", "/identity/connect/token")

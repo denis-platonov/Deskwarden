@@ -31,7 +31,7 @@
 //! would therefore expire this memory at precisely the three moments the user
 //! needs it, and would look *correct* in every test that did not navigate.
 //! [`WindowKey::of`] reads `hwnd`, `pid` and `exe_name` off a
-//! [`crate::window_watch::ForegroundEvent`] and deliberately leaves `title`
+//! [`crate::window_event::ForegroundEvent`] and deliberately leaves `title`
 //! untouched; `the_key_ignores_the_title_because_a_sign_in_flow_retitles_itself`
 //! is the test that holds it, and it is the first one written.
 //!
@@ -217,7 +217,7 @@ pub struct WindowKey {
     /// The owning process. **The recycling guard** -- see the module header.
     pub pid: u32,
     /// The owning process's executable file name, as
-    /// [`crate::window_watch::ForegroundEvent`] reports it.
+    /// [`crate::window_event::ForegroundEvent`] reports it.
     ///
     /// The third belt and the weakest one: it is the *host's* name for a
     /// Microsoft Store app, so it distinguishes nothing among them. It is kept
@@ -235,7 +235,7 @@ impl WindowKey {
     /// `the_key_ignores_the_title_because_a_sign_in_flow_retitles_itself`,
     /// which builds two events differing only in their title and asserts the
     /// keys are equal.
-    pub fn of(event: &crate::window_watch::ForegroundEvent) -> Self {
+    pub fn of(event: &crate::window_event::ForegroundEvent) -> Self {
         Self { hwnd: event.hwnd, pid: event.pid, exe_name: event.exe_name.clone() }
     }
 }
@@ -537,8 +537,8 @@ pub fn rekey_production(old: &str, new: &str) {
 mod tests {
     use super::*;
 
-    fn event(hwnd: isize, pid: u32, exe: &str, title: &str) -> crate::window_watch::ForegroundEvent {
-        crate::window_watch::ForegroundEvent {
+    fn event(hwnd: isize, pid: u32, exe: &str, title: &str) -> crate::window_event::ForegroundEvent {
+        crate::window_event::ForegroundEvent {
             hwnd,
             pid,
             exe_name: exe.to_string(),

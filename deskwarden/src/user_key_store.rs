@@ -62,6 +62,7 @@
 //! is constructed but cannot decrypt anything is the failure this paragraph
 //! exists to prevent.
 
+use crate::at_rest::AtRest;
 use std::path::{Path, PathBuf};
 
 use zeroize::{Zeroize, Zeroizing};
@@ -99,6 +100,7 @@ const HEADER_LEN: usize = MAGIC.len() + 1 + MASTER_KEY_LEN + 4;
 /// line that could end up in a log.
 pub struct UserKeyStore {
     path: PathBuf,
+    at_rest: AtRest,
 }
 
 impl UserKeyStore {
@@ -109,9 +111,12 @@ impl UserKeyStore {
     /// [`crate::session_store::SessionStore::new`] requires, so that a stored
     /// key can never be the thing that brings an account directory into
     /// being.
+    ///
+    /// `at_rest` is what the record is wrapped with; production passes
+    /// `session_store::DPAPI`.
     #[must_use]
-    pub fn new(path: PathBuf) -> Self {
-        Self { path }
+    pub fn new(path: PathBuf, at_rest: AtRest) -> Self {
+        Self { path, at_rest }
     }
 
     /// The `userkey.bin` this store reads and writes.
@@ -139,8 +144,7 @@ impl UserKeyStore {
     ///
     /// The plaintext record is assembled inside a [`Zeroizing`] buffer and
     /// wiped when this function returns, whichever way it returns. What
-    /// reaches the disk is only what [`crate::session_store::protect`] hands
-    /// back.
+    /// reaches the disk is only what [`AtRest::wrap`] hands back.
     pub fn save(&self, authenticated: &Authenticated) -> std::io::Result<bool> {
         let Some(refresh) = authenticated.session.expose_refresh_token() else {
             return Ok(false);
@@ -165,8 +169,7 @@ impl UserKeyStore {
         plain.extend_from_slice(refresh);
 
         // The error carries DPAPI's own status and nothing of `plain`.
-        let protected = crate::session_store::protect(&plain)
-            .map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+        let protected = (self.at_rest.wrap)(&plain)?;
         std::fs::write(&self.path, protected)?;
         Ok(true)
     }
@@ -187,7 +190,7 @@ impl UserKeyStore {
     #[must_use]
     pub fn load(&self) -> Option<Authenticated> {
         let bytes = std::fs::read(&self.path).ok()?;
-        let mut plain = crate::session_store::unprotect(&bytes).ok()?;
+        let mut plain = (self.at_rest.unwrap)(&bytes).ok()?;
         let parsed = parse(&plain);
         // Wipe the intermediate plaintext whether or not it parsed, rather
         // than letting a decrypted master key linger in freed heap memory.
@@ -332,7 +335,7 @@ mod tests {
     #[test]
     fn round_trips_a_key_and_a_refresh_token_through_dpapi_and_disk() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone());
+        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
 
         assert!(store.save(&fixture("the-refresh-token")).expect("save"));
         let loaded = store.load().expect("a record was written");
@@ -351,7 +354,7 @@ mod tests {
     #[test]
     fn a_revived_session_asks_to_be_refreshed_before_its_first_request() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone());
+        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
         store.save(&fixture("t")).expect("save");
 
         let loaded = store.load().expect("a record was written");
@@ -363,7 +366,7 @@ mod tests {
     #[test]
     fn load_returns_none_when_there_is_no_file() {
         let (_dir, path) = temp_path();
-        assert!(UserKeyStore::new(path).load().is_none());
+        assert!(UserKeyStore::new(path, crate::session_store::DPAPI).load().is_none());
     }
 
     /// Every corruption is the same answer, and the answer is "ask for the
@@ -419,7 +422,7 @@ mod tests {
             let (_dir, path) = temp_path();
             let protected = crate::session_store::protect(&plain).expect("DPAPI");
             std::fs::write(&path, protected).expect("write");
-            let store = UserKeyStore::new(path);
+            let store = UserKeyStore::new(path, crate::session_store::DPAPI);
             assert!(store.load().is_none(), "{name} should not load");
             store.clear().expect("clear");
         }
@@ -431,7 +434,7 @@ mod tests {
     fn a_file_that_was_never_protected_loads_as_none() {
         let (_dir, path) = temp_path();
         std::fs::write(&path, b"not a DPAPI blob").expect("write");
-        let store = UserKeyStore::new(path);
+        let store = UserKeyStore::new(path, crate::session_store::DPAPI);
         assert!(store.load().is_none());
         store.clear().expect("clear");
     }
@@ -448,7 +451,7 @@ mod tests {
     #[test]
     fn a_session_that_cannot_be_refreshed_is_declined_rather_than_written() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone());
+        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
 
         assert!(!store.save(&fixture("")).expect("save"));
         assert!(!path.exists(), "nothing may be written for a dead session");
@@ -457,7 +460,7 @@ mod tests {
     #[test]
     fn clear_is_happy_when_the_file_is_already_gone() {
         let (_dir, path) = temp_path();
-        UserKeyStore::new(path).clear().expect("clearing nothing is fine");
+        UserKeyStore::new(path, crate::session_store::DPAPI).clear().expect("clearing nothing is fine");
     }
 
     /// Two stores at two paths do not see each other's records. The property
@@ -469,8 +472,8 @@ mod tests {
         // property under test is that they do not see each other.
         let (_a_dir, a_path) = temp_path();
         let (_b_dir, b_path) = temp_path();
-        let a = UserKeyStore::new(a_path);
-        let b = UserKeyStore::new(b_path);
+        let a = UserKeyStore::new(a_path, crate::session_store::DPAPI);
+        let b = UserKeyStore::new(b_path, crate::session_store::DPAPI);
 
         a.save(&Authenticated {
             session: Session::from_refresh_token(Zeroizing::new("a-token".to_string())),
@@ -515,7 +518,7 @@ mod tests {
             .collect();
 
         let path = dir.join("userkey.bin");
-        let store = UserKeyStore::new(path.clone());
+        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
         store.save(&fixture("t")).expect("save");
 
         let mut after: Vec<_> = std::fs::read_dir(&dir)

@@ -9,9 +9,13 @@
 //! the app and `deskwarden::otpauth` in `main.rs` still mean what they did.
 
 pub mod app_match;
+/// Which copy of the app this is, and where its files are.
+pub mod app_profile;
+pub mod at_rest;
 pub mod card_brand;
 pub mod chord;
 pub mod fill_shortcut;
+pub mod fill_recall;
 pub mod fill_stats;
 pub mod generator_mode;
 pub mod http_agent;
@@ -32,6 +36,7 @@ pub mod test_http;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_scratch;
 pub mod totp;
+pub mod window_event;
 
 #[cfg(test)]
 mod tests {

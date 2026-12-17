@@ -66,7 +66,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use windows::Security::Credentials::KeyCredentialManager;
 use zeroize::{Zeroize, Zeroizing};
 
 /// File magic, so a foreign or truncated file is rejected before anything
@@ -615,7 +614,7 @@ fn unseal(key: &[u8; 32], blob: &[u8], aad: Option<&[u8]>) -> Result<Zeroizing<V
 /// and which deliberately leave it, and the fact that no path writes a file
 /// without a key.
 pub struct DiskCacheEnv {
-    /// DPAPI-wraps the encoded file. `session_store::protect` in production.
+    /// DPAPI-wraps the encoded file. Production is the app's `disk_cache_env`.
     pub wrap: fn(&[u8]) -> Result<Vec<u8>, String>,
     /// The inverse. A failure here means the file cannot be ours.
     pub unwrap: fn(&[u8]) -> Result<Vec<u8>, String>,
@@ -626,23 +625,6 @@ pub struct DiskCacheEnv {
     /// Takes the account's directory because the key lives in a file beside
     /// the cache: one key per account, minted on first use.
     pub seal_key: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String>,
-}
-
-impl DiskCacheEnv {
-    /// The real one.
-    pub fn production() -> Self {
-        Self {
-            wrap: |bytes| {
-                crate::session_store::protect(bytes)
-                    .map_err(|e| format!("DPAPI could not wrap the vault cache: {e}"))
-            },
-            unwrap: |bytes| {
-                crate::session_store::unprotect(bytes)
-                    .map_err(|e| format!("DPAPI could not unwrap the vault cache: {e}"))
-            },
-            seal_key: stored_seal_key,
-        }
-    }
 }
 
 /// The outcome of trying to load the file. Five distinct situations, five
@@ -748,19 +730,6 @@ impl PartialEq for DiskCacheLoad {
             _ => false,
         }
     }
-}
-
-/// Whether Windows Hello is set up on this machine at all.
-///
-/// **Nothing in this module needs it any more** -- the sealing key is DPAPI
-/// alone, see the module doc. This is kept because `prefs_ui` still asks it
-/// to decide what the disk-cache row says and whether it is offered, and that
-/// copy is a user-facing security claim that has to be re-decided by the
-/// owner rather than quietly rewritten here.
-pub fn hello_available() -> bool {
-    KeyCredentialManager::IsSupportedAsync()
-        .and_then(|op| op.get())
-        .unwrap_or(false)
 }
 
 pub(crate) fn now_unix() -> u64 {
@@ -1311,47 +1280,7 @@ pub fn forget_for(dir: &Path) {
     }
 }
 
-/// This account's sealing key: the 32 random bytes in
-/// `<dir>/vault-cache-key.bin`, minted on first use.
-///
-/// **The whole of what replaced the Windows Hello signature**, and the reason
-/// the app starts again -- see the module doc. Every step here is silent and
-/// non-interactive; there is no path through it that can wait for a person.
-///
-/// # Why a file of random bytes rather than something derived
-///
-/// DPAPI protects data, it does not yield a key, and its output is not
-/// deterministic -- so "DPAPI-derived key" is not a thing that exists. What
-/// does exist is the shape [`crate::user_key_store`] already uses for the
-/// master key, which is strictly more valuable than anything this seals: mint
-/// randomness once, keep it DPAPI-wrapped, unwrap it on use.
-///
-/// # Why its own file
-///
-/// The cache file is deleted for half a dozen ordinary reasons -- expiry, a
-/// foreign fingerprint, a re-auth, an unknown format version. A key stored
-/// inside it would be a key rotated by each of those, which is churn with no
-/// security in it, and the account's directory is already where its
-/// `session.bin`, `hello.bin` and `userkey.bin` live.
-///
-/// # Why an unreadable key file mints a new one instead of failing
-///
-/// The only thing lost is a cache that could not have been read anyway: the
-/// bytes that sealed it are gone. Failing here would leave the app with no
-/// key, no cache, and a permanent error, when minting leaves it with a cache
-/// rebuilt at the next populate. A DPAPI *call* failing is a different
-/// matter -- that says this Windows user's credentials are not available, and
-/// it is returned as an error rather than papered over with a fresh key that
-/// could not be stored either.
-fn stored_seal_key(dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
-    seal_key_in(
-        dir,
-        |bytes| crate::session_store::protect(bytes).map_err(|e| e.to_string()),
-        |bytes| crate::session_store::unprotect(bytes).map_err(|e| e.to_string()),
-    )
-}
-
-/// [`stored_seal_key`] with DPAPI as two ordinary parameters.
+/// `disk_cache_env::stored_seal_key` with DPAPI as two ordinary parameters.
 ///
 /// **Not a second seam.** `DiskCacheEnv` is this module's one `fn`-pointer
 /// struct and stays that way; these are arguments, exactly as
@@ -1361,7 +1290,7 @@ fn stored_seal_key(dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
 /// stored bytes are not ours, reject a bad DPAPI call rather than minting
 /// over it, and hand back the *same* key the second time -- are testable
 /// without any test in this crate calling DPAPI.
-fn seal_key_in(
+pub fn seal_key_in(
     dir: &Path,
     protect: impl Fn(&[u8]) -> Result<Vec<u8>, String>,
     unprotect: impl Fn(&[u8]) -> Result<Vec<u8>, String>,
@@ -2547,83 +2476,6 @@ pub(crate) mod tests {
         // Idempotent: an account with no copy is not an error.
         forget_for(&doomed);
         assert!(!doomed.join(FILE_NAME).exists());
-    }
-
-    /// **The startup path cannot reach Windows Hello.**
-    ///
-    /// This is the whole defect, asserted two ways, because either one alone
-    /// can pass while the app hangs.
-    ///
-    /// By pointer identity: what `production()` will call is
-    /// [`stored_seal_key`] and nothing else. A future edit that points the
-    /// field at a prompting function fails here rather than at a launch that
-    /// never finishes -- which is how this shipped, since a hang produces no
-    /// error to notice.
-    ///
-    /// And by source, because pointer identity only says "it is this
-    /// function", not "this function shows no UI": the production half of
-    /// this file must name none of the three `KeyCredential` calls that put
-    /// the OS dialog on screen. `stored_seal_key` could grow one and stay the
-    /// same pointer.
-    #[test]
-    fn productions_sealing_key_cannot_reach_windows_hello() {
-        // Pointer identity. The `as usize` casts are what `export_wiring`
-        // does: `fn` items are zero-sized distinct types, so they have to be
-        // coerced to a common `fn` pointer type before they compare.
-        let production: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String> =
-            DiskCacheEnv::production().seal_key;
-        let expected: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String> = stored_seal_key;
-        assert_eq!(
-            production as usize, expected as usize,
-            "production's sealing key does not come from the key file"
-        );
-
-        // POSITIVE CONTROL for the comparison itself. Without it this test
-        // would still pass if every `fn` pointer in the build compared equal
-        // -- which is not hypothetical: identical zero-argument bodies have
-        // been merged by the linker before.
-        let other: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String> = key_seven;
-        assert_ne!(
-            production as usize, other as usize,
-            "control: two different functions compared equal, so the assertion above proves \
-             nothing"
-        );
-
-        // Source. `concat!`-split so no needle matches its own declaration
-        // here, and the search is cut at `mod tests` so this very block does
-        // not satisfy it -- the idiom `hello.rs` and `main.rs` both use.
-        let source = include_str!("vault_disk_cache.rs");
-        let cut = source
-            .find(concat!("mod ", "tests {"))
-            .expect("the test module opener must be findable, or the cut below is the whole file");
-        let production_half = &source[..cut];
-        for prompting in [
-            concat!("RequestSign", "Async"),
-            concat!("RequestCreate", "Async"),
-            concat!("KeyCredentialManager::", "OpenAsync"),
-        ] {
-            assert_eq!(
-                production_half.matches(prompting).count(),
-                0,
-                "the production half of this module names {prompting}, which is a call that can \
-                 put a Windows Hello dialog on a startup path"
-            );
-        }
-
-        // POSITIVE CONTROL for the scan. Three counts of zero are exactly
-        // what a broken needle, a bad cut, or a renamed file produce, and
-        // this repo has shipped a test that passed because it never reached
-        // the thing it named. `IsSupportedAsync` is in the production half
-        // (`hello_available`, which `prefs_ui` still calls) and shows the
-        // same haystack answering non-zero for a real needle.
-        assert!(
-            production_half
-                .matches(concat!("IsSupported", "Async"))
-                .count()
-                > 0,
-            "control: the scan found nothing at all, so the three zeroes above are the \
-             mechanism failing rather than the property holding"
-        );
     }
 
     /// **A missing key file mints one**, stores it, and hands it back.

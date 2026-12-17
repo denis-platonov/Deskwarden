@@ -1434,7 +1434,12 @@ mod tests {
         /// does not open a window" is a decision someone has to make; a module
         /// missing from BOTH lists fails below rather than being quietly
         /// unguarded.
-        const OPENS_NO_WINDOW: [&str; 109] = [
+        const OPENS_NO_WINDOW: [&str; 112] = [
+            // How a secret is wrapped on disk, what the vault cache asks of
+            // Windows, and the watcher's report as a plain record.
+            "at_rest",
+            "disk_cache_env",
+            "window_event",
             // Types and arithmetic, most of them the shared core's: a chord's
             // spelling, the sign-in's message types, the five shortcuts, what
             // the picker is told about an item, the look settings, whether a

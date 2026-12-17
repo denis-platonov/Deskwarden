@@ -1977,7 +1977,7 @@ impl PrefsState {
         Self {
             updates_from_store: crate::updater::store_updates_notice(),
             scan_history: load_scan_history(),
-            hello_available: crate::vault_disk_cache::hello_available,
+            hello_available: crate::disk_cache_env::hello_available,
             // The API keys are loaded here for the same reason and under the
             // same rule: this is the constructor that is allowed to read
             // `%APPDATA%\Deskwarden`, and it is the one the two production

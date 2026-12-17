@@ -3408,7 +3408,13 @@ mod tests {
             // gained three edges and no package. Same FNV-1a/64 implementation,
             // first run against the PREVIOUS pinned pair (1643, 0x011d_7182_be53_fa4d),
             // which it reproduced.
-            (1806, 0x6159_5879_bf6f_7a36_u64),
+            //
+            // **1872 bytes, new hash: `directories` is named here too**, for the
+            // folders `app_profile.rs` asks for, which moved in. Already in the
+            // app's tree; no package is added. Same FNV-1a/64 implementation,
+            // first run against the PREVIOUS pinned pair (1806, 0x6159_5879_bf6f_7a36),
+            // which it reproduced.
+            (1872, 0x6f41_a2ac_0a92_adb3_u64),
             "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
              dependency edit, re-pin the pair and say in the commit which dependency moved"

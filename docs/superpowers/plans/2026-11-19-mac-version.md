@@ -81,6 +81,7 @@ Each is one Windows module today; each gets a macOS twin.
   1. Small types in the wrong file, to move down: `FillShortcut` and `ItemFacts` (`app`), `Chord` (`hotkey`), `SidebarStyle`, `ThemeChoice` and `TextSize` (`kit::tokens`), `UriMatchChoice` (`vault_window`), `TotpState` and the TOTP code functions (`vault_window`), `DirectRestLogin` (`login_ui`), `MultiAccountAvailability` (`bw_path`), `AwayEvent` (`away_lock`).
      **Done 2026-12-16.** Five became core modules (`chord`, `fill_shortcut`, `look`, `multi_account`, `totp`). The rest depend on the vault model, so they sit in app files that will move with it: `item_facts`, `direct_login`, `uri_match` and `lock_reason`. Colours stay in `kit::tokens` (`Palette::of`, `SidebarPalette::of`), and what a shortcut types stays in `app` (`ShortcutChoice`).
   2. Real system calls, to hand in from the app: `protect` / `unprotect` (`session_store`), the app folders (`app_profile`), the key-credential check (`vault_disk_cache`), `fill_recall::rekey_production`.
+     **Done 2026-12-16.** `core::at_rest::AtRest` is the wrapping, passed by value; `session_store::DPAPI` is Windows' and the Mac's will be a Keychain key. `app_profile`'s names, rules and folders are in the core, its kernel objects in the app. `disk_cache_env` holds what the vault cache asks of Windows. `fill_recall` needed no hook: it moved whole, with `window_event`.
   3. `send` and `vault_export` start `bw` inside a job object; they wait for M1's `ChildProcesses` trait.
 
 ## What will differ on macOS

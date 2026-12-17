@@ -59,6 +59,13 @@ impl SessionStore {
     }
 }
 
+/// **Windows' answer to [`deskwarden_core::at_rest`]**: DPAPI, for the current
+/// user. What every secret this app keeps on disk is wrapped with.
+pub const DPAPI: deskwarden_core::at_rest::AtRest = deskwarden_core::at_rest::AtRest {
+    wrap: |data| protect(data).map_err(std::io::Error::other),
+    unwrap: |data| unprotect(data).map_err(std::io::Error::other),
+};
+
 /// DPAPI-wraps `data` for the current Windows user. `pub(crate)` because
 /// `hello.rs` uses the same at-rest wrapping for its sealed blob.
 pub(crate) fn protect(data: &[u8]) -> windows::core::Result<Vec<u8>> {
