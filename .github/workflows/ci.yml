@@ -440,7 +440,14 @@ jobs:
       # lib target means the bin target is never measured at all.
       - name: Measure
         working-directory: deskwarden
-        run: cargo llvm-cov --no-fail-fast --lcov --output-path lcov.info -j 8
+        # **Every crate named, here and in the report below.** Left to itself
+        # cargo-llvm-cov reports on the root crate alone, so each module that
+        # moved to a shared crate fell out of the count, tests and all: 87.13%
+        # became 84.80% with not one test lost, and 87.33% once they are named.
+        # A new crate in `default-members` has to be added to both.
+        run: >-
+          cargo llvm-cov -p deskwarden -p deskwarden-core -p deskwarden-ui
+          --no-fail-fast --lcov --output-path lcov.info -j 8
 
       - name: Report and enforce the floor
         working-directory: deskwarden
@@ -450,7 +457,7 @@ jobs:
           # Read the summary llvm-cov already computed rather than
           # re-deriving it from the lcov file: two ways of computing one
           # number is two numbers.
-          pct=$(cargo llvm-cov report --summary-only \
+          pct=$(cargo llvm-cov report -p deskwarden -p deskwarden-core -p deskwarden-ui --summary-only \
                 | awk '/^TOTAL/ {gsub(/%/, "", $10); print $10}')
           echo "line coverage: ${pct}%"
           echo "### Coverage: ${pct}%" >> "$GITHUB_STEP_SUMMARY"
