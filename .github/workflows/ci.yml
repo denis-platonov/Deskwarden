@@ -296,9 +296,15 @@ jobs:
 
   # The Mac app itself: its tests, its warnings, a photograph of every screen
   # taken on a real Mac, and the app to download from the run's page.
+  # On the newest macOS as well as the oldest we test: an app that opens on
+  # one can fail to open on the other.
   mac-app:
-    name: Mac app
-    runs-on: macos-15
+    name: Mac app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v5
 
@@ -323,29 +329,24 @@ jobs:
         working-directory: deskwarden
         run: cargo run -p deskwarden-mac --example mac_demo -- target/mac-pictures
 
+      - name: Build the app
+        run: bash scripts/mac/bundle.sh
+
+      - name: Open it as a double-click does
+        run: bash scripts/mac/check-opens.sh deskwarden/target/mac/Deskwarden.app deskwarden/target/mac-pictures
+
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mac-pictures
+          name: mac-pictures-${{ matrix.os }}
           path: deskwarden/target/mac-pictures
           retention-days: 14
-
-      - name: Build the app
-        run: bash scripts/mac/bundle.sh
-
-      - name: Start it
-        run: |
-          deskwarden/target/mac/Deskwarden.app/Contents/MacOS/Deskwarden &
-          app=$!
-          sleep 10
-          kill -0 $app || { echo "it did not stay open"; exit 1; }
-          kill $app
 
       - name: Keep the app
         uses: actions/upload-artifact@v4
         with:
-          name: Deskwarden-mac
+          name: Deskwarden-mac-${{ matrix.os }}
           path: deskwarden/target/mac/Deskwarden.dmg
           if-no-files-found: error
           retention-days: 14
