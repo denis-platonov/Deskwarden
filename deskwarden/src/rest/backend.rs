@@ -173,7 +173,7 @@ use crate::vault_bridge::{
 // screen, which is the one surface in this app that computes a code without a
 // vault to ask. This backend is the second caller and the vault window's poll
 // is the third; see `read_seed`'s own doc.
-use crate::vault_window::totp_add::read_seed;
+use crate::totp::read_seed;
 
 /// The name every refusal in this file signs itself with.
 ///
@@ -1372,7 +1372,7 @@ impl VaultBackend for RestBackend {
     /// caller's behalf. So this backend does the same arithmetic, and it does
     /// it with **this crate's existing implementation**:
     /// [`crate::otpauth::parse_otpauth`] for the URI and
-    /// [`crate::vault_window::totp_add::code_at`] for RFC 4226's truncation
+    /// [`crate::totp::code_at`] for RFC 4226's truncation
     /// over RFC 6238's counter. Not one line of a second one is written here
     /// -- `breach.rs`'s `sha1_is_confined_to_the_breach_module` guard exists
     /// to keep it that way.
@@ -1448,7 +1448,7 @@ impl VaultBackend for RestBackend {
                                   computed"
                     .to_string())
             })?;
-        Ok(crate::vault_window::totp_add::code_at(&auth, now).map(|c| c.to_string()))
+        Ok(crate::totp::code_at(&auth, now).map(|c| c.to_string()))
     }
 
     /// **Computed here. No server endpoint exists for this at all**, which
@@ -3755,12 +3755,12 @@ pub mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("after 1970")
             .as_secs();
-        let here = crate::vault_window::totp_add::code_at(&auth, now).expect("a code");
+        let here = crate::totp::code_at(&auth, now).expect("a code");
         // The thirty-second step can turn over between the backend's read of
         // the clock and this one, so either side of the boundary is correct.
         // Asserting only one of them is a test that fails once in a while for
         // no reason, which is worse than not asserting it.
-        let next = crate::vault_window::totp_add::code_at(&auth, now + 30).expect("a code");
+        let next = crate::totp::code_at(&auth, now + 30).expect("a code");
         assert!(code == *here || code == *next, "{code} is neither {here:?} nor {next:?}");
     }
 

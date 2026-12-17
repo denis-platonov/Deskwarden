@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::app::FillShortcut;
-use crate::hotkey::Chord;
+use crate::fill_shortcut::FillShortcut;
+use crate::chord::Chord;
 
 /// Auto-lock timeout used when the stored value is absent. Matches the
 /// constant this replaces in `vault_window`, which was marked "hardcoded
@@ -895,8 +895,8 @@ impl Shortcuts {
     /// absent row, and an unreadable one, fall back to this, which is
     /// unbound, so there is nothing to register and nothing to retry.
     pub fn defaults_for(profile: Option<&crate::app_profile::Profile>) -> Self {
-        use crate::hotkey::Chord;
-        use global_hotkey::hotkey::{Code, Modifiers};
+        use crate::chord::Chord;
+        use crate::chord::{Code, Modifiers};
         if profile.is_some() {
             return Self { picker: None, username: None, password: None, totp: None, sequence: None };
         }
@@ -1368,16 +1368,16 @@ pub struct Settings {
     pub reveal_totp_seed: bool,
     /// The v2 sidebar's colours: navy (the design's default) or light.
     /// Missing from files written before 1.0, which read as navy.
-    pub sidebar_style: crate::kit::tokens::SidebarStyle,
+    pub sidebar_style: crate::look::SidebarStyle,
     /// General > Look > Theme. Missing from files written before slice 8, which
     /// read as light -- the only look they ever had.
     ///
     /// The default is `Light`, not the spec's `System`, until every surface
     /// follows the palette (see the slice 8 plan's Rulings): a user on a dark
     /// Windows would otherwise get a half-dark window on upgrade.
-    pub theme: crate::kit::tokens::ThemeChoice,
+    pub theme: crate::look::ThemeChoice,
     /// General > Look > Text size, applied as egui's zoom factor.
-    pub text_size: crate::kit::tokens::TextSize,
+    pub text_size: crate::look::TextSize,
     /// Security > Locking > "Lock when the computer sleeps". On by default (a
     /// file without the key keeps today's behaviour, which locks on suspend).
     /// Still gated by auto-lock being on: see `away_lock::locks_the_vault`.
@@ -1889,9 +1889,9 @@ impl Default for Settings {
             use_brand_logos: false,
             check_for_updates: true,
             reveal_totp_seed: false,
-            sidebar_style: crate::kit::tokens::SidebarStyle::Navy,
-            theme: crate::kit::tokens::ThemeChoice::Light,
-            text_size: crate::kit::tokens::TextSize::Default,
+            sidebar_style: crate::look::SidebarStyle::Navy,
+            theme: crate::look::ThemeChoice::Light,
+            text_size: crate::look::TextSize::Default,
             lock_on_sleep: true,
             lock_on_screen_lock: true,
             hide_on_screen_share: true,
@@ -2281,22 +2281,22 @@ mod tests {
     #[test]
     fn a_settings_file_without_a_sidebar_style_reads_as_navy() {
         let old: Settings = serde_json::from_str("{}").expect("an empty file parses");
-        assert_eq!(old.sidebar_style, crate::kit::tokens::SidebarStyle::Navy);
+        assert_eq!(old.sidebar_style, crate::look::SidebarStyle::Navy);
     }
 
     #[test]
     fn a_settings_file_without_the_slice_8_keys_keeps_todays_behaviour() {
         let old: Settings = serde_json::from_str("{}").expect("an empty file parses");
-        assert_eq!(old.theme, crate::kit::tokens::ThemeChoice::Light);
-        assert_eq!(old.text_size, crate::kit::tokens::TextSize::Default);
+        assert_eq!(old.theme, crate::look::ThemeChoice::Light);
+        assert_eq!(old.text_size, crate::look::TextSize::Default);
         assert!(old.lock_on_sleep && old.lock_on_screen_lock && old.hide_on_screen_share);
     }
 
     #[test]
     fn the_theme_and_text_size_are_saved_as_lowercase_words() {
         let chosen = Settings {
-            theme: crate::kit::tokens::ThemeChoice::System,
-            text_size: crate::kit::tokens::TextSize::Large,
+            theme: crate::look::ThemeChoice::System,
+            text_size: crate::look::TextSize::Large,
             ..Settings::default()
         };
         let json = serde_json::to_string(&chosen).unwrap();
@@ -2308,11 +2308,11 @@ mod tests {
 
     #[test]
     fn the_sidebar_style_is_saved_and_read_back() {
-        let chosen = Settings { sidebar_style: crate::kit::tokens::SidebarStyle::Light, ..Settings::default() };
+        let chosen = Settings { sidebar_style: crate::look::SidebarStyle::Light, ..Settings::default() };
         let json = serde_json::to_string(&chosen).unwrap();
         assert!(json.contains("\"sidebar_style\":\"light\""), "{json}");
         let back: Settings = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.sidebar_style, crate::kit::tokens::SidebarStyle::Light);
+        assert_eq!(back.sidebar_style, crate::look::SidebarStyle::Light);
     }
 
     /// The design's 1280 by 820, and a minimum that still leaves the detail
@@ -2482,7 +2482,7 @@ mod tests {
     fn a_profiled_copy_registers_only_the_chords_its_own_settings_name() {
         assert_eq!(registered_by("{}", Some("rc")), Vec::<u32>::new());
         let q = Chord::parse("CTRL+ALT+Q").unwrap();
-        assert_eq!(registered_by(r#"{"picker": "CTRL+ALT+Q"}"#, Some("rc")), vec![q.id()]);
+        assert_eq!(registered_by(r#"{"picker": "CTRL+ALT+Q"}"#, Some("rc")), vec![crate::hotkey::id_of(q)]);
         // An unreadable row falls back to the profile's default, which is
         // nothing -- not to the owner's chord.
         assert_eq!(registered_by(r#"{"picker": "nonsense"}"#, Some("rc")), Vec::<u32>::new());
@@ -2733,9 +2733,9 @@ mod tests {
             use_brand_logos: true,
             check_for_updates: false,
             reveal_totp_seed: true,
-            sidebar_style: crate::kit::tokens::SidebarStyle::Light,
-            theme: crate::kit::tokens::ThemeChoice::Dark,
-            text_size: crate::kit::tokens::TextSize::Larger,
+            sidebar_style: crate::look::SidebarStyle::Light,
+            theme: crate::look::ThemeChoice::Dark,
+            text_size: crate::look::TextSize::Larger,
             lock_on_sleep: false,
             lock_on_screen_lock: false,
             hide_on_screen_share: false,
@@ -3077,9 +3077,9 @@ mod tests {
             use_brand_logos: true,
             check_for_updates: false,
             reveal_totp_seed: true,
-            sidebar_style: crate::kit::tokens::SidebarStyle::Light,
-            theme: crate::kit::tokens::ThemeChoice::Dark,
-            text_size: crate::kit::tokens::TextSize::Larger,
+            sidebar_style: crate::look::SidebarStyle::Light,
+            theme: crate::look::ThemeChoice::Dark,
+            text_size: crate::look::TextSize::Larger,
             lock_on_sleep: false,
             lock_on_screen_lock: false,
             hide_on_screen_share: false,
@@ -3831,9 +3831,9 @@ mod tests {
             use_brand_logos: true,
             check_for_updates: false,
             reveal_totp_seed: true,
-            sidebar_style: crate::kit::tokens::SidebarStyle::Light,
-            theme: crate::kit::tokens::ThemeChoice::Dark,
-            text_size: crate::kit::tokens::TextSize::Larger,
+            sidebar_style: crate::look::SidebarStyle::Light,
+            theme: crate::look::ThemeChoice::Dark,
+            text_size: crate::look::TextSize::Larger,
             lock_on_sleep: false,
             lock_on_screen_lock: false,
             hide_on_screen_share: false,

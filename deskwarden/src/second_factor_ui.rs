@@ -237,36 +237,7 @@ pub fn unsupported_only_message(offered: &[SecondFactor]) -> Option<String> {
     Some(i18n::tf("second_factor.unsupported_only", &[("list", &list)]))
 }
 
-/// Why the prompt is showing a message.
-///
-/// Four variants and not one `String`, because the *behaviour* differs and not
-/// only the wording: a rejected code empties the box, a failed send does not,
-/// and an expired challenge ends the stage. A `String` error would put that
-/// decision in the caller, where nothing tests it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trouble {
-    /// The server said no to these digits.
-    CodeRejected,
-    /// [`crate::rest::api::RestClient::send_email_code`] failed, which
-    /// `rest::api` reports as its own [`crate::rest::api::RestError::
-    /// CodeNotSent`] precisely so it cannot be confused with this next one.
-    /// **Not** a rejected code: the user has nothing to check.
-    EmailSendFailed,
-    /// The challenge no longer resumes -- the server expired it, or the worker
-    /// holding it is gone. There is no hash left to retry with, so this one
-    /// ends the stage.
-    ChallengeExpired,
-    /// Neither the grant nor the send got an answer at all.
-    Unreachable,
-}
-
-impl Trouble {
-    /// Whether the stage can continue. `false` for exactly one variant, and it
-    /// is the variant with nothing on the worker to retry against.
-    pub fn is_fatal(self) -> bool {
-        matches!(self, Trouble::ChallengeExpired)
-    }
-}
+pub use crate::direct_login::Trouble;
 
 /// One line the user can act on, per trouble.
 pub fn message_for(trouble: Trouble) -> &'static str {

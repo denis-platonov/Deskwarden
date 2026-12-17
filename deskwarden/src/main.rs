@@ -28,6 +28,7 @@ use deskwarden::app::{
     fill_from_vault, handle_locked, handle_match, handle_no_match, match_entries,
     pump_windows_messages, HasPasswordField, Matched, NoMatchFollowUp, Open,
 };
+use deskwarden::app::ShortcutChoice as _;
 use deskwarden::backend_policy;
 use deskwarden::bw_path;
 // `BACKEND_OP_TIMEOUT`: the upper bound on how long a legitimate backend

@@ -1788,11 +1788,11 @@ mod a_stored_credential_can_list_sends {
             crate::backend_policy::install_env(crate::backend_policy::BackendEnv {
                 choice: crate::backend_policy::VaultBackendChoice::DirectRest,
                 credentials: Some(std::sync::Arc::new(move || store.load())),
-                direct: Some(crate::login_ui::DirectRestLogin {
+                direct: Some(crate::direct_login::DirectRestLogin {
                     server_url: server_url.to_string(),
                     email: "someone@example.com".to_string(),
                     device_id: "00000000-0000-0000-0000-000000000000".to_string(),
-                    second_factor: crate::login_ui::SecondFactorSeam {
+                    second_factor: crate::direct_login::SecondFactorSeam {
                         start: never,
                         ..crate::login_ui::PRODUCTION_SECOND_FACTOR
                     },

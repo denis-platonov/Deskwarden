@@ -2250,7 +2250,7 @@ mod tests {
     /// failure. Pinned by
     /// [`the_sha1_carve_out_is_only_the_name_and_only_that_file`].
     ///
-    /// **`vault_window/totp_add.rs` may use the CRATE, and that is a
+    /// **`core/totp.rs` may use the CRATE, and that is a
     /// deliberate re-pin of the claim above.** "This crate computes no HMAC at
     /// any point" stopped being true when the by-hand route to adding a
     /// one-time code landed: that screen shows a **live code beside a
@@ -2295,7 +2295,7 @@ mod tests {
         const NAME_ONLY_EXEMPT: &str = "core/otpauth.rs";
         /// The one file allowed BOTH needles: the live code on the "add a
         /// one-time code" confirmation. See this test's docs.
-        const HMAC_EXEMPT: &str = "vault_window/totp_add.rs";
+        const HMAC_EXEMPT: &str = "core/totp.rs";
         /// The other file allowed BOTH needles: RSA-OAEP-SHA1, which is the
         /// hash Bitwarden's `EncString` type 4 is already encrypted under.
         /// See this test's docs.
@@ -2376,7 +2376,7 @@ mod tests {
         //    exists, and it is load-bearing -- that file really does use the
         //    crate, so the guard above would fail without it. A carve-out for
         //    a file that no longer needs one is a hole nobody is watching.
-        const HMAC_EXEMPT: &str = "vault_window/totp_add.rs";
+        const HMAC_EXEMPT: &str = "core/totp.rs";
         let hmac = files
             .iter()
             .find(|(path, _)| path == HMAC_EXEMPT)

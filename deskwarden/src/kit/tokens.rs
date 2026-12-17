@@ -8,6 +8,7 @@
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke};
 
+pub use crate::look::{SidebarStyle, TextSize, ThemeChoice};
 use crate::theme::{BOLD, EXTRABOLD, REGULAR, SEMIBOLD};
 
 const fn rgb(hex: u32) -> Color32 {
@@ -266,39 +267,18 @@ fn sync_style(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// The design's two sidebars, chosen by a setting (General > Look). Saved
-/// as `"navy"` / `"light"`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SidebarStyle {
-    #[default]
-    Navy,
-    Light,
-}
-
-/// General > Look > Theme (spec D2). Saved as `"light"` / `"dark"` /
-/// `"system"`. `System` follows Windows' app theme.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ThemeChoice {
-    #[default]
-    Light,
-    Dark,
-    System,
-}
-
-impl ThemeChoice {
-    /// [`Self::palette`], asking Windows (`system_is_dark`) only when the
+impl Palette {
+    /// [`Self::of`], asking Windows (`system_is_dark`) only when the
     /// choice is `System`. The one rule every window follows: the egui windows
     /// through [`ThemeFollower`], the bare-Win32 cards through
     /// `gdi_palette::open_for_card`.
-    pub fn palette_with(self, system_is_dark: impl FnOnce() -> bool) -> Palette {
-        self.palette(self == ThemeChoice::System && system_is_dark())
+    pub fn asking(choice: ThemeChoice, system_is_dark: impl FnOnce() -> bool) -> Palette {
+        Palette::of(choice, choice == ThemeChoice::System && system_is_dark())
     }
 
-    /// The palette this choice paints, given whether Windows is in dark mode.
-    pub fn palette(self, system_is_dark: bool) -> Palette {
-        match self {
+    /// The palette `choice` paints, given whether Windows is in dark mode.
+    pub fn of(choice: ThemeChoice, system_is_dark: bool) -> Palette {
+        match choice {
             ThemeChoice::Light => Palette::LIGHT,
             ThemeChoice::Dark => Palette::DARK,
             ThemeChoice::System if system_is_dark => Palette::DARK,
@@ -323,33 +303,12 @@ impl ThemeFollower {
     /// `system_is_dark` only when the choice is `System`.
     pub fn apply_with(&self, ctx: &egui::Context, choice: ThemeChoice, system_is_dark: impl FnOnce() -> bool) {
         let dark = choice == ThemeChoice::System && self.watcher.dark_at(ctx.input(|i| i.time), system_is_dark);
-        set_palette(ctx, choice.palette(dark));
+        set_palette(ctx, Palette::of(choice, dark));
     }
 
     /// [`Self::apply_with`] against the real registry.
     pub fn apply(&self, ctx: &egui::Context, choice: ThemeChoice) {
         self.apply_with(ctx, choice, crate::system_theme::apps_use_dark);
-    }
-}
-
-/// General > Look > Text size. Saved as `"default"` / `"large"` / `"larger"`;
-/// applied as egui's zoom factor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TextSize {
-    #[default]
-    Default,
-    Large,
-    Larger,
-}
-
-impl TextSize {
-    pub fn zoom_factor(self) -> f32 {
-        match self {
-            TextSize::Default => 1.0,
-            TextSize::Large => 1.125,
-            TextSize::Larger => 1.25,
-        }
     }
 }
 
@@ -380,10 +339,11 @@ pub struct SidebarPalette {
     pub q1: Color32,
 }
 
-impl SidebarStyle {
-    pub fn palette(self) -> SidebarPalette {
+impl SidebarPalette {
+    /// The colours `style` stands for.
+    pub fn of(style: SidebarStyle) -> SidebarPalette {
         let white_at = |alpha| Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
-        match self {
+        match style {
             SidebarStyle::Navy => SidebarPalette {
                 bg: rgb(0x14307a),
                 text: rgb(0xffffff),
@@ -547,7 +507,7 @@ mod tests {
 
     #[test]
     fn navy_and_light_sidebars_match_the_design_table() {
-        let navy = SidebarStyle::Navy.palette();
+        let navy = SidebarPalette::of(SidebarStyle::Navy);
         assert_eq!(navy.bg, rgb(0x14307a));
         assert_eq!(navy.text, rgb(0xffffff));
         assert_eq!(navy.muted, white_at(128));
@@ -559,7 +519,7 @@ mod tests {
         assert_eq!(navy.new_fg, rgb(0x14307a));
         assert_eq!(navy.q1, rgb(0xffffff));
 
-        let light = SidebarStyle::Light.palette();
+        let light = SidebarPalette::of(SidebarStyle::Light);
         assert_eq!(light.bg, rgb(0xffffff));
         assert_eq!(light.text, rgb(0x201e1d));
         assert_eq!(light.muted, rgb(0x9b9797));
@@ -653,10 +613,10 @@ mod tests {
 
     #[test]
     fn the_theme_choice_picks_the_palette() {
-        assert_eq!(ThemeChoice::Light.palette(true), Palette::LIGHT);
-        assert_eq!(ThemeChoice::Dark.palette(false), Palette::DARK);
-        assert_eq!(ThemeChoice::System.palette(true), Palette::DARK);
-        assert_eq!(ThemeChoice::System.palette(false), Palette::LIGHT);
+        assert_eq!(Palette::of(ThemeChoice::Light, true), Palette::LIGHT);
+        assert_eq!(Palette::of(ThemeChoice::Dark, false), Palette::DARK);
+        assert_eq!(Palette::of(ThemeChoice::System, true), Palette::DARK);
+        assert_eq!(Palette::of(ThemeChoice::System, false), Palette::LIGHT);
     }
 
     #[test]

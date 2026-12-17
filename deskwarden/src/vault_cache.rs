@@ -2221,7 +2221,7 @@ impl VaultCache {
         // it buys is that a reader wanting names, usernames and websites
         // never opens a single sealed secret.
         //
-        // `crate::app::ItemFacts` is referenced from here rather than moved
+        // `crate::item_facts::ItemFacts` is referenced from here rather than moved
         // somewhere neutral, and that is a deliberate small debt: the type is
         // a decision about what the account picker needs, its constructor
         // reaches `key_sequence`, `favicon` and `app`'s own sequence lookup,
@@ -2233,11 +2233,11 @@ impl VaultCache {
         // single sealed item to get it.
         #[derive(serde::Serialize)]
         struct Facts<'a> {
-            items: Vec<crate::app::ItemFacts>,
+            items: Vec<crate::item_facts::ItemFacts>,
             folders: &'a [Folder],
         }
         let facts = Facts {
-            items: items.iter().map(crate::app::ItemFacts::of).collect(),
+            items: items.iter().map(crate::item_facts::ItemFacts::of).collect(),
             folders: &folders,
         };
         let facts_bytes = match serde_json::to_vec(&facts) {

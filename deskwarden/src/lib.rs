@@ -62,10 +62,14 @@ pub mod browser_url;
 /// source text to guard it, and nothing in it can ship.
 #[cfg(test)]
 pub mod debug_leak_guard;
+/// The types a direct sign-in is described with; `login_ui` runs it.
+pub mod direct_login;
 pub mod bw_acquire;
 pub mod bw_path;
 pub mod bw_serve;
 pub use deskwarden_core::card_brand;
+pub use deskwarden_core::chord;
+pub use deskwarden_core::fill_shortcut;
 pub mod card_mark;
 /// What changed in the vault the daemon holds, as a sequence-numbered feed a
 /// client long-polls. No transport, no window: `vault_api` serves it.
@@ -102,6 +106,8 @@ pub use deskwarden_core::invite_link;
 /// answers, no origin is fetched, no proxy is asked and no third party sees
 /// the item's host.
 pub mod item_icon;
+/// What the account picker is told about an item: names, never values.
+pub mod item_facts;
 pub mod job_object;
 pub mod key_sequence;
 pub mod kind_mark;
@@ -115,6 +121,8 @@ pub mod local_time;
 /// Why the vault is locked, for the lock screen's line under its title.
 pub mod lock_reason;
 pub use deskwarden_core::logging;
+pub use deskwarden_core::look;
+pub use deskwarden_core::multi_account;
 /// Design 3b: the locked-vault card, in bare Win32.
 pub mod login_ui;
 pub mod match_engine;
@@ -229,6 +237,7 @@ pub use deskwarden_core::test_http;
 /// built WITHOUT `cfg(test)`, and it has scratch directories of its own.
 #[cfg(any(test, feature = "test-support"))]
 pub use deskwarden_core::test_scratch;
+pub use deskwarden_core::totp;
 /// Seeding a [`vault_cache::VaultCache`] for a test with no backend at all --
 /// no mock server, no port, no round-trip. Test-only at the declaration,
 /// exactly like [`below_cut`], so nothing in it can ship; gated like

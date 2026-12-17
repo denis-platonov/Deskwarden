@@ -3401,7 +3401,14 @@ mod tests {
             // a BUILD dependency, moved here from the app's manifest with `i18n`.
             // Same FNV-1a/64 implementation, first run against the PREVIOUS pinned
             // pair (1504, 0xe4c9_e3ec_5cee_0796), which it reproduced.
-            (1643, 0x011d_7182_be53_fa4d_u64),
+            //
+            // **1806 bytes, new hash: `keyboard-types`, `sha1` and `sha2` are named
+            // here too**, for `chord.rs` and `totp.rs`, which moved in. All three
+            // were already in the app's tree at these versions; `Cargo.lock`
+            // gained three edges and no package. Same FNV-1a/64 implementation,
+            // first run against the PREVIOUS pinned pair (1643, 0x011d_7182_be53_fa4d),
+            // which it reproduced.
+            (1806, 0x6159_5879_bf6f_7a36_u64),
             "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
              dependency edit, re-pin the pair and say in the commit which dependency moved"
@@ -8398,7 +8405,6 @@ mod tests {
         "clone",
         "creation_flags",
         "current_exe",
-        "derive",
         "display",
         "env",
         "exists",
@@ -8442,12 +8448,10 @@ mod tests {
         "pubfnbw_command_in",
         "pubfnbw_job_command",
         "pubfnbw_job_command_in",
-        "pubfnexplanation",
         "pubfnget_args",
         "pubfnget_envs",
         "pubfnget_program",
         "pubfninto_jobless_command",
-        "pubfnis_available",
         "pubfnmulti_account_availability",
         "pubfnmulti_account_availability_from_exe",
         "pubfnmulti_account_from",
@@ -8475,12 +8479,14 @@ mod tests {
     ];
 
     /// Every macro production `bw_path.rs` invokes.
-    const BW_PATH_MACROS: &[&str] = &["debug", "format", "matches", "warn"];
+    const BW_PATH_MACROS: &[&str] = &["debug", "format", "warn"];
 
     /// Every `use` item production `bw_path.rs` has, in the `code_only` view.
     /// `std` and nothing else: this file reaches into the crate by `crate::`
     /// path only, which RULE 8 already pins.
     const BW_PATH_IMPORTS: &[&str] = &[
+        // Fenced as `core/multi_account.rs`.
+        "usedeskwarden_core::multi_account::MultiAccountAvailability",
         "usestd::ffi::OsStr",
         "usestd::os::windows::process::CommandExt",
         "usestd::path::{Path,PathBuf}",
@@ -8500,8 +8506,8 @@ mod tests {
     const FENCES: &[Fence] = &[
         Fence {
             file: "bw_path.rs",
-            last_production_item: "BlockedByUnknownCliPath => Some(",
-            min_code_len: 4400,
+            last_production_item: "multi_account_availability_from_exe(verified_bw_exe())",
+            min_code_len: 4100,
             callees: BW_PATH_CALLEES,
             // 113 -> 114: the bare `pub` token that `pub(crate) fn
             // install_bin_candidate` introduced. See the `"pub"` entry in the
@@ -8514,7 +8520,10 @@ mod tests {
             // path came back as "The system cannot find the path specified.
             // (os error 3)", which is what the owner read under the sign-in
             // button.
-            call_sites: 117,
+            //
+            // 117 -> 110: `MultiAccountAvailability` and its sentence moved to
+            // `core/multi_account.rs`, fenced below with the seven.
+            call_sites: 110,
             macros: BW_PATH_MACROS,
             imports: BW_PATH_IMPORTS,
             local_paths: BW_PATH_LOCAL_PATHS,
@@ -8532,6 +8541,20 @@ mod tests {
             local_paths: PRODUCTION_LOCAL_PATHS,
             unsafe_regions: 3,
             below_cut_min_lines: 500,
+        },
+        // `bw_path.rs` hands this one on: a type, and the sentence that says
+        // why there is no second account. In the core since the Mac plan's M0c.
+        Fence {
+            file: "core/multi_account.rs",
+            last_production_item: "Self::BlockedByUnknownCliPath => Some(",
+            min_code_len: 470,
+            callees: MULTI_ACCOUNT_CALLEES,
+            call_sites: 7,
+            macros: &["format", "matches"],
+            imports: &["usestd::path::PathBuf"],
+            local_paths: &[],
+            unsafe_regions: 0,
+            below_cut_min_lines: 20,
         },
         // **`send.rs`'s calendar, fenced because `REACHABLE` names it.**
         //
@@ -8573,6 +8596,17 @@ mod tests {
             unsafe_regions: 0,
             below_cut_min_lines: 100,
         },
+    ];
+
+    /// Every name production `core/multi_account.rs` calls: its own two
+    /// methods and formatting.
+    const MULTI_ACCOUNT_CALLEES: &[&str] = &[
+        "Some",
+        "derive",
+        "display",
+        "pubfnexplanation",
+        "pubfnis_available",
+        "to_string",
     ];
 
     /// See the `local_time.rs` [`Fence`]. Filled in from what the test

@@ -4956,7 +4956,7 @@ fn draw_kit_sheet(root: &mut egui::Ui) {
 
     // 1. Both sidebars, side by side.
     for (i, style) in [tokens::SidebarStyle::Navy, tokens::SidebarStyle::Light].into_iter().enumerate() {
-        let sb = style.palette();
+        let sb = deskwarden::kit::tokens::SidebarPalette::of(style);
         let strip = Rect::from_min_size(area.min + vec2(24.0 + i as f32 * 268.0, 24.0), vec2(252.0, 400.0));
         root.painter().rect_filled(strip, CornerRadius::same(tokens::R_CARD), sb.bg);
         root.scope_builder(UiBuilder::new().max_rect(strip.shrink2(vec2(14.0, 22.0))), |ui| {

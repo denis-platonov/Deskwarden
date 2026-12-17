@@ -191,7 +191,7 @@ pub(crate) fn one_available_account(email: &str) -> AccountsState {
     };
     let active = account.id.clone();
     AccountsState::new(
-        crate::bw_path::MultiAccountAvailability::Available,
+        crate::multi_account::MultiAccountAvailability::Available,
         vec![account],
         active,
     )
@@ -909,7 +909,7 @@ pub fn resolve_startup(
 ///
 /// One reason a switch may be unavailable, and every UI entry point needs the
 /// same answer to it:
-/// [`MultiAccountAvailability`](crate::bw_path::MultiAccountAvailability) — a
+/// [`MultiAccountAvailability`](crate::multi_account::MultiAccountAvailability) — a
 /// `bitwarden-cli` directory beside `bw.exe` makes the CLI ignore
 /// `BITWARDENCLI_APPDATA_DIR`, so every account would silently share one
 /// profile; and "we do not know where the CLI is" is the same refusal, because
@@ -950,7 +950,7 @@ impl AccountsState {
     /// this state; the alternative — no active account — would leave the app
     /// with no directory to point the CLI at.
     pub fn new(
-        availability: crate::bw_path::MultiAccountAvailability,
+        availability: crate::multi_account::MultiAccountAvailability,
         accounts: Vec<Account>,
         active: AccountId,
     ) -> Option<Self> {
@@ -1676,7 +1676,7 @@ mod tests {
         };
 
         let mut state = AccountsState::new(
-            crate::bw_path::MultiAccountAvailability::Available,
+            crate::multi_account::MultiAccountAvailability::Available,
             vec![official.clone(), self_hosted.clone()],
             official.id.clone(),
         )
@@ -1705,7 +1705,7 @@ mod tests {
     #[test]
     fn choosing_a_backend_in_preferences_writes_it_to_the_active_account() {
         let mut state = AccountsState::new(
-            crate::bw_path::MultiAccountAvailability::Available,
+            crate::multi_account::MultiAccountAvailability::Available,
             vec![account(A), account(B)],
             id(A),
         )
@@ -1988,7 +1988,7 @@ mod tests {
 
     mod accounts_state {
         use super::*;
-        use crate::bw_path::MultiAccountAvailability;
+        use crate::multi_account::MultiAccountAvailability;
 
         fn a() -> Account {
             account(A)
@@ -2150,7 +2150,7 @@ mod tests {
             // as "signed out" with the real vault untouched a few directories
             // away.
             for availability in [
-                crate::bw_path::MultiAccountAvailability::Available,
+                crate::multi_account::MultiAccountAvailability::Available,
                 MultiAccountAvailability::BlockedByUnknownCliPath,
                 trap(),
             ] {
@@ -2184,7 +2184,7 @@ mod tests {
             // A hand-edited `settings.json` again. Two entries with one id are
             // two menu items that switch to the same data directory.
             let s = state(
-                crate::bw_path::MultiAccountAvailability::Available,
+                crate::multi_account::MultiAccountAvailability::Available,
                 vec![a(), b(), b(), a()],
                 &a().id,
             );
@@ -2339,7 +2339,7 @@ mod tests {
                 use_official_bw_crypto: true,
             };
             let mut s = state(
-                crate::bw_path::MultiAccountAvailability::Available,
+                crate::multi_account::MultiAccountAvailability::Available,
                 vec![blank.clone(), b()],
                 &blank.id,
             );
@@ -2422,7 +2422,7 @@ mod tests {
                 use_official_bw_crypto: true,
             };
             let mut s = state(
-                crate::bw_path::MultiAccountAvailability::Available,
+                crate::multi_account::MultiAccountAvailability::Available,
                 vec![blank.clone(), b(), blank.clone()],
                 &blank.id,
             );
@@ -2866,7 +2866,7 @@ mod tests {
 
     mod adopting_an_account {
         use super::*;
-        use crate::bw_path::MultiAccountAvailability;
+        use crate::multi_account::MultiAccountAvailability;
 
         fn state(
             availability: MultiAccountAvailability,
@@ -2923,7 +2923,7 @@ mod tests {
             // on one directory.
             let (a, b) = (account(A), account(B));
             let mut s = state(
-                crate::bw_path::MultiAccountAvailability::Available,
+                crate::multi_account::MultiAccountAvailability::Available,
                 vec![a.clone(), b.clone()],
                 &a.id,
             );
@@ -2969,7 +2969,7 @@ mod tests {
 
     mod forgetting_an_account {
         use super::*;
-        use crate::bw_path::MultiAccountAvailability;
+        use crate::multi_account::MultiAccountAvailability;
 
         fn state(list: Vec<Account>, active: &AccountId) -> AccountsState {
             AccountsState::new(MultiAccountAvailability::Available, list, active.clone())

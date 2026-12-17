@@ -859,17 +859,6 @@ pub enum FillOrigin {
     Picked,
 }
 
-/// The stored auto-type sequence for `item`, or `""` if it has no app match
-/// or the match records none.
-///
-/// The sequence lives on the item's own `deskwarden:app-match` field, so this
-/// needs nothing but the item -- which is why [`fill_from_vault`] keeps its
-/// signature and why the hotkey path in `main` gets sequences without knowing
-/// they exist.
-pub fn sequence_for(item: &VaultItem) -> String {
-    extract_app_match(item).map(|m| m.sequence).unwrap_or_default()
-}
-
 /// What the user asked to be typed. Never persisted; never leaves a fill.
 ///
 /// One screen may want an email only (an SSO stop), the next a username and a
@@ -911,87 +900,12 @@ impl FillChoice {
     }
 }
 
-/// **Which global shortcut was pressed**, and therefore which
-/// [`FillChoice`] is fired at the matched item.
-///
-/// # Why this is here and not in `hotkey`
-///
-/// `hotkey` owns `RegisterHotKey` and nothing else: whether a chord could be
-/// claimed, whether it is still claimed, and which id a press arrives under.
-/// **What a press MEANS is a fill question**, and every other fill question in
-/// this app is answered in this file -- [`FillChoice`] is here, [`Trigger`] is
-/// here (and is itself about this very chord), and [`fill_choices`] is here.
-/// Putting the routing beside the thing it routes to is what stops a fifth
-/// shortcut being added with a fill path of its own.
-///
-/// # Four of the five are new; the fifth is not, and that is the design
-///
-/// [`Self::Picker`] is `CTRL+ALT+B` and behaves exactly as it always has. The
-/// other four are the same press against a *narrower* answer: one field, or
-/// the item's own stored sequence, typed at the item Deskwarden has already
-/// matched to the window in front of the user -- no overlay, no picker, no
-/// row to click.
-///
-/// **[`Self::Picker`] and [`Self::Sequence`] resolve to the same
-/// [`FillChoice`], and they are still two shortcuts.** The picker chord has
-/// always typed the stored sequence at an *armed* item (see `main`'s hotkey
-/// branch and `every_fill_call_site_passes_the_preserving_choice`), so there
-/// is nothing to invent for it. Where they part is the case with nothing
-/// armed, which is [`Self::opens_a_card_with_nothing_matched`]: the picker
-/// chord asks Deskwarden about the window in front of the user and gets a
-/// card; a direct action has no item to act on and does not manufacture one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FillShortcut {
-    /// `CTRL+ALT+B`, unchanged: fill the armed item, or -- with nothing armed
-    /// -- ask about the window in front of the user.
-    Picker,
-    /// Type the matched item's username, alone.
-    Username,
-    /// Type the matched item's password, alone.
-    Password,
-    /// Type the matched item's one-time code, alone.
-    Totp,
-    /// Type the matched item's own stored auto-type sequence.
-    Sequence,
-}
+pub use deskwarden_core::fill_shortcut::FillShortcut;
 
-impl FillShortcut {
-    /// The nav order, the settings order, and the order the Shortcuts page
-    /// draws its rows in -- one list, so the five cannot be listed in three
-    /// orders in three files.
-    ///
-    /// The picker first because it is the one that already existed and the one
-    /// a reader is looking for; then the three fields in the order
-    /// [`fill_choices`] offers them (username, password, one-time code), so a
-    /// user who has seen the overlay finds the page in the order they know;
-    /// then the stored sequence, which is the item-specific one and the odd one
-    /// out.
-    pub const ALL: [FillShortcut; 5] = [
-        FillShortcut::Picker,
-        FillShortcut::Username,
-        FillShortcut::Password,
-        FillShortcut::Totp,
-        FillShortcut::Sequence,
-    ];
-
-    /// `ALL.len()`, as a `const` so that arrays elsewhere can be sized by it.
-    pub const COUNT: usize = Self::ALL.len();
-
-    /// This shortcut's slot in every five-long array in this app: the settings
-    /// record, the registrations, the published statuses, the page's rows.
-    ///
-    /// Derived from [`Self::ALL`] rather than written out as a second `match`,
-    /// which is how the order in one of those arrays comes to disagree with
-    /// the order in another.
-    pub fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|which| *which == self)
-            // Unreachable: `ALL` is this enum's own variants. A `match`-free
-            // lookup is worth the arm.
-            .unwrap_or(0)
-    }
-
+/// The routing from a [`FillShortcut`] to a [`FillChoice`], as a method on the
+/// shortcut. A trait because the shortcut is the shared core's type and the
+/// answer is this file's.
+pub trait ShortcutChoice {
     /// **What this shortcut types at the matched item.**
     ///
     /// The whole of the routing, and it is deliberately a total function over
@@ -1004,67 +918,16 @@ impl FillShortcut {
     /// item that stores a sequence, quietly retiring every stored sequence on
     /// this path. See `main`'s hotkey branch, whose comment records that
     /// decision, and `every_fill_call_site_passes_the_preserving_choice`.
-    pub fn choice(self) -> FillChoice {
+    fn choice(self) -> FillChoice;
+}
+
+impl ShortcutChoice for FillShortcut {
+    fn choice(self) -> FillChoice {
         match self {
             Self::Picker | Self::Sequence => FillChoice::Saved,
             Self::Username => FillChoice::Just(key_sequence::FieldRef::Username),
             Self::Password => FillChoice::Just(key_sequence::FieldRef::Password),
             Self::Totp => FillChoice::Just(key_sequence::FieldRef::Totp),
-        }
-    }
-
-    /// **Whether pressing this with NOTHING matched puts something on the
-    /// screen.**
-    ///
-    /// True for [`Self::Picker`] alone, and this is the one behavioural
-    /// difference between it and the four direct actions.
-    ///
-    /// # What the picker does, and why the four must not
-    ///
-    /// With no item armed, `CTRL+ALT+B` dispatches the foreground window
-    /// through the one dispatcher with [`Trigger::Hotkey`], and
-    /// [`disposition`] answers `Open::NoMatch` (or `Open::Locked`) -- the 3a
-    /// "nothing saved for this app" card, or the unlock card. That is the
-    /// chord's whole job: *ask Deskwarden about this window*.
-    ///
-    /// The four direct actions ask a different question -- *type this field of
-    /// the item you have already matched* -- and with nothing matched there is
-    /// no item, no field, and nothing to type. Three answers were considered:
-    ///
-    /// * **Open the same card.** Rejected: it makes each of the four a second,
-    ///   slower spelling of `CTRL+ALT+B`, so four shortcuts would do one thing
-    ///   and the owner's "without going through the picker" would be false of
-    ///   all of them. It would also mean a user who pressed the password chord
-    ///   by accident at a browser got a save-this-login card about the browser.
-    /// * **A refusal dialog** through `injector::sequence::REAL_NOTIFIER`.
-    ///   Rejected: that is a topmost notice card that takes the foreground, and one for a
-    ///   mistyped chord is the interruption `hotkey`'s module doc refuses to
-    ///   put at startup, moved to a place it would happen far more often.
-    /// * **Nothing, and say so where the question is asked.** Taken. The press
-    ///   is logged, nothing is typed, and no window appears.
-    ///
-    /// **Silence is only acceptable because it is answered elsewhere**, which
-    /// is the same argument `hotkey::availability` makes: the Shortcuts page
-    /// is where a user goes to ask "why did that shortcut do nothing", and
-    /// each of the four rows says in its description that it needs a matched
-    /// window and names the picker chord as the one that does not. See
-    /// `prefs_ui::DIRECT_SHORTCUT_NOTE`.
-    pub fn opens_a_card_with_nothing_matched(self) -> bool {
-        matches!(self, Self::Picker)
-    }
-
-    /// The Shortcuts page's row label, and the word the log uses for this
-    /// shortcut.
-    ///
-    /// One spelling for both, so a log line about a shortcut names the row the
-    /// reader would go and look at.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Picker => crate::i18n::t("shortcut.picker"),
-            Self::Username => crate::i18n::t("shortcut.username"),
-            Self::Password => crate::i18n::t("shortcut.password"),
-            Self::Totp => crate::i18n::t("shortcut.totp"),
-            Self::Sequence => crate::i18n::t("shortcut.sequence"),
         }
     }
 }
@@ -3199,60 +3062,7 @@ pub fn set_icon_cache_dir(dir: std::path::PathBuf) {
     let _ = ICON_CACHE_DIR.set(dir);
 }
 
-/// What the account picker's second step offers for one item.
-///
-/// `key_sequence::field_palette`'s answer verbatim -- the presence-only
-/// question, which asks whether a value is there and never what it is, so
-/// building this reads no secret. `crate::picker_prompt::palette_rows` is what
-/// decides which of them become rows, and carries the bound that keeps a
-/// fixed-size card honest.
-/// **Everything the account picker needs about one vault item, and nothing
-/// a secret fits in.**
-///
-/// The picker used to run on `&[VaultItem]`, which meant the daemon cloned
-/// the whole vault -- every password included -- to answer "which of these
-/// look like the window in front of the user". It has never needed one: the
-/// card shows a name and a username, matches on URIs, and offers a *palette*
-/// of which fields exist. What it types is fetched at the moment it types it.
-///
-/// **A type of its own rather than a `VaultItem` with the password blanked.**
-/// A type that could carry a secret and happens not to is one edit away from
-/// carrying one again, with nothing failing. This one has no field a password,
-/// TOTP seed, note or card number fits in, which is the guarantee made
-/// structural instead of remembered.
-///
-/// The derived values are computed once here, under the cache's lock, rather
-/// than by the card: `palette` is `key_sequence::field_palette`, which tests
-/// only whether a field is non-empty and returns `FieldRef`s -- names, never
-/// values -- and `icon_domain` is the authority (host, and port when the URL
-/// has one) the favicon cache is keyed by: [`crate::favicon::icon_authority_for`],
-/// the same answer the vault window saves and reads its icons under.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ItemFacts {
-    pub id: String,
-    pub name: String,
-    /// Shown in full on the card: two accounts for one app cannot be told
-    /// apart by a masked username, which is design 2a's decision applied
-    /// here.
-    pub username: String,
-    /// Every saved website, with the match rule Bitwarden saved beside it:
-    /// `app_candidates` ranks on these -- by host against the executable's
-    /// name, and by [`crate::uri_match::matches`] against a browser's
-    /// address bar. A website is not a secret; it is what the card's icon
-    /// is already keyed by.
-    pub uris: Vec<crate::uri_match::SavedUri>,
-    /// Which fields this item has, as names. No values -- see
-    /// [`crate::key_sequence::field_palette`].
-    pub palette: Vec<crate::key_sequence::FieldRef>,
-    pub has_sequence: bool,
-    /// The favicon cache's keys, in the order the vault window tries them:
-    /// [`crate::favicon::icon_authorities_for`] -- every website, each
-    /// followed by its parent domains -- so `www.testpro.io:2087` and not a
-    /// bare host. The picker draws the first of these that has a cached
-    /// icon, which is the one the vault window settled on: it caches only
-    /// what it drew, and asks in this same order.
-    pub icon_domains: Vec<String>,
-}
+pub use crate::item_facts::{sequence_for, ItemFacts};
 
 /// A fixture's `VaultItem`s as the projection the picker actually runs on,
 /// through the production mapping rather than a second one written in a test
@@ -3266,38 +3076,13 @@ fn facts_of(items: &[VaultItem]) -> Vec<ItemFacts> {
     items.iter().map(ItemFacts::of).collect()
 }
 
-impl ItemFacts {
-    /// The projection, as a plain function so it can be passed to
-    /// [`crate::vault_cache::VaultCache::project`] without a closure that
-    /// captures anything.
-    #[must_use]
-    pub fn of(item: &VaultItem) -> Self {
-        Self {
-            id: item.id.clone(),
-            name: item.name.clone(),
-            username: item
-                .login
-                .as_ref()
-                .and_then(|l| l.username.clone())
-                .unwrap_or_default(),
-            uris: item
-                .login
-                .as_ref()
-                .map(|l| l.uris.iter().filter_map(crate::uri_match::SavedUri::of).collect())
-                .unwrap_or_default(),
-            palette: key_sequence::field_palette(item),
-            has_sequence: !sequence_for(item).is_empty(),
-            // `icon_authorities_for`, the keys the vault window SAVES icons
-            // under, in the order it tries them -- not `icon_domain_for`,
-            // which drops a port and so looked for `www.testpro.io.png`
-            // beside the `www.testpro.io_2087.png` the vault window had
-            // written. One function for both, so the picker and the read pane
-            // cannot disagree about a file name.
-            icon_domains: crate::favicon::icon_authorities_for(item),
-        }
-    }
-}
-
+/// What the account picker's second step offers for one item.
+///
+/// `key_sequence::field_palette`'s answer verbatim -- the presence-only
+/// question, which asks whether a value is there and never what it is, so
+/// building this reads no secret. `crate::picker_prompt::palette_rows` is what
+/// decides which of them become rows, and carries the bound that keeps a
+/// fixed-size card honest.
 pub fn picker_palette(item: &VaultItem) -> crate::picker_prompt::Palette {
     crate::picker_prompt::Palette {
         fields: key_sequence::field_palette(item),

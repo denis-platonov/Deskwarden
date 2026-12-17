@@ -23,7 +23,19 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::away_lock::AwayEvent;
+/// What the operating system said about the user leaving.
+///
+/// Two variants rather than one because they are two different claims and the
+/// log line should say which was made; both lead to the same lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwayEvent {
+    /// The workstation was locked, or the session was switched away from.
+    /// The strongest signal there is: the user pressed the key that means
+    /// "I am leaving".
+    WorkstationLocked,
+    /// The machine is suspending.
+    Suspending,
+}
 
 /// Why the vault was locked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

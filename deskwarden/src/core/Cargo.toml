@@ -40,6 +40,12 @@ env_logger = "0.11"
 zeroize = { version = "1", features = ["serde"] }
 getrandom = "0.2"
 regex = "1"
+# The names of keys and modifiers (chord.rs), the same types global-hotkey
+# takes.
+keyboard-types = "0.7"
+# One-time codes (totp.rs).
+sha1 = "0.10"
+sha2 = "0.10"
 # Unpacks a translation the first time it is asked for (i18n.rs).
 flate2 = "1"
 

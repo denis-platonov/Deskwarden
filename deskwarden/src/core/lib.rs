@@ -10,6 +10,8 @@
 
 pub mod app_match;
 pub mod card_brand;
+pub mod chord;
+pub mod fill_shortcut;
 pub mod fill_stats;
 pub mod generator_mode;
 pub mod http_agent;
@@ -20,6 +22,8 @@ pub mod invite_link;
 /// Civil dates. The machine's own time zone is the app's `SystemZone`.
 pub mod local_time;
 pub mod logging;
+pub mod look;
+pub mod multi_account;
 pub mod otpauth;
 pub mod password_strength;
 pub mod service_token;
@@ -27,6 +31,7 @@ pub mod service_token;
 pub mod test_http;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_scratch;
+pub mod totp;
 
 #[cfg(test)]
 mod tests {

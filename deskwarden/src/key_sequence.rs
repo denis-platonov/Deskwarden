@@ -60,7 +60,7 @@
 //! every branch of the parser against the live item on the frame it is drawn.
 
 use crate::vault_bridge::VaultItem;
-use crate::vault_window::detail::TotpState;
+use crate::totp::TotpState;
 use std::borrow::Cow;
 
 /// One key this app knows the name of.

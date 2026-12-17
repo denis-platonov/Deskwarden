@@ -251,7 +251,7 @@ pub struct BackendEnv {
     /// environment that said `DirectRest` with no way to log in would gate
     /// `bw serve` off and put nothing in its place, which is the one outcome
     /// this module's own docs have called worse than not shipping at all.
-    pub direct: Option<crate::login_ui::DirectRestLogin>,
+    pub direct: Option<crate::direct_login::DirectRestLogin>,
     /// How a worker thread reaches this account's live REST credentials.
     /// `Some` exactly when `choice` is [`VaultBackendChoice::DirectRest`],
     /// and paired by [`install_env`] for the same reason [`Self::direct`] is.
@@ -290,7 +290,7 @@ static ENV: std::sync::RwLock<Option<BackendEnv>> = std::sync::RwLock::new(None)
 /// Installs (or replaces) the process-wide [`BackendEnv`].
 ///
 /// Returns `false` and installs **nothing** when the environment is not
-/// self-consistent -- `DirectRest` with no [`crate::login_ui::DirectRestLogin`]
+/// self-consistent -- `DirectRest` with no [`crate::direct_login::DirectRestLogin`]
 /// -- because the safe direction on a malformed choice is the one that leaves
 /// `bw serve` running, which is what the previous, un-wired state did.
 ///
@@ -520,7 +520,7 @@ pub fn may_skip_the_readiness_probe(bw_serve_is_selected: bool, backend_is_liste
 /// environment installed, which is what makes the sign-in path byte-for-byte
 /// what it was before this branch on those accounts.
 #[must_use]
-pub fn direct_rest_login() -> Option<crate::login_ui::DirectRestLogin> {
+pub fn direct_rest_login() -> Option<crate::direct_login::DirectRestLogin> {
     with_env(|env| {
         // **Gated on the choice and not merely on the field.** The two are
         // kept in step by `install_env`, so this cannot differ from
@@ -670,7 +670,7 @@ pub mod tests {
 
     /// A direct-REST login with no server and no network behind it: every `fn`
     /// pointer refuses, and nothing here can call one anyway.
-    fn a_login() -> crate::login_ui::DirectRestLogin {
+    fn a_login() -> crate::direct_login::DirectRestLogin {
         fn never(
             _server_url: &str,
             _email: &str,
@@ -679,11 +679,11 @@ pub mod tests {
         ) -> Result<crate::rest::api::LoginOutcome, String> {
             Err("this fixture never logs in".to_string())
         }
-        crate::login_ui::DirectRestLogin {
+        crate::direct_login::DirectRestLogin {
             server_url: "https://vault.example.com".to_string(),
             email: "someone@example.com".to_string(),
             device_id: "00000000-0000-0000-0000-000000000000".to_string(),
-            second_factor: crate::login_ui::SecondFactorSeam {
+            second_factor: crate::direct_login::SecondFactorSeam {
                 start: never,
                 ..crate::login_ui::PRODUCTION_SECOND_FACTOR
             },

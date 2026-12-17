@@ -1434,7 +1434,18 @@ mod tests {
         /// does not open a window" is a decision someone has to make; a module
         /// missing from BOTH lists fails below rather than being quietly
         /// unguarded.
-        const OPENS_NO_WINDOW: [&str; 102] = [
+        const OPENS_NO_WINDOW: [&str; 109] = [
+            // Types and arithmetic, most of them the shared core's: a chord's
+            // spelling, the sign-in's message types, the five shortcuts, what
+            // the picker is told about an item, the look settings, whether a
+            // second account is possible, and one-time codes.
+            "chord",
+            "direct_login",
+            "fill_shortcut",
+            "item_facts",
+            "look",
+            "multi_account",
+            "totp",
             "accounts",
             // The API-key sign-in stage. It draws into `app_window`'s one
             // window, exactly as `second_factor_ui` and `login_ui`'s frame do

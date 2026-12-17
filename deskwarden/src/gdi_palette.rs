@@ -10,7 +10,7 @@
 //!
 //! **One source of truth**: the colours are `kit::tokens::Palette::LIGHT` and
 //! `DARK`, nothing else, chosen by the same `Settings.theme` and the same
-//! System-follows-Windows rule ([`ThemeChoice::palette_with`]) as the egui
+//! System-follows-Windows rule ([`Palette::asking`]) as the egui
 //! windows. [`crate::win32_draw::rgb`] is the one place a `Color32` becomes a
 //! `COLORREF`.
 
@@ -32,10 +32,10 @@ pub fn set_dark(dark: bool) {
     set(if dark { Palette::DARK } else { Palette::LIGHT });
 }
 
-/// Chooses this thread's palette for `choice`: [`ThemeChoice::palette_with`],
+/// Chooses this thread's palette for `choice`: [`Palette::asking`],
 /// the rule the egui windows' `ThemeFollower` applies too.
 pub fn choose_with(choice: ThemeChoice, system_dark: impl FnOnce() -> bool) {
-    set(choice.palette_with(system_dark));
+    set(Palette::asking(choice, system_dark));
 }
 
 /// The saved theme setting, from `settings.json` (light when there is none).

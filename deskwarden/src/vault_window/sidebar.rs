@@ -1043,7 +1043,7 @@ pub(crate) const PANEL_PAD_X: i8 = 14;
 /// A function because it is drawn in two places -- the window and the rail's
 /// own tests -- and they must be the same frame.
 pub fn panel_frame(style: crate::kit::tokens::SidebarStyle) -> egui::Frame {
-    egui::Frame::new().fill(style.palette().bg).inner_margin(egui::Margin {
+    egui::Frame::new().fill(crate::kit::tokens::SidebarPalette::of(style).bg).inner_margin(egui::Margin {
         left: PANEL_PAD_X,
         right: 0,
         top: 22,
@@ -1091,7 +1091,7 @@ pub fn settings_row_label() -> &'static str {
 /// user's style into the context (`kit::tokens::set_sidebar_style`), so the
 /// rail and every test that draws it read one answer.
 fn sb(ui: &egui::Ui) -> crate::kit::tokens::SidebarPalette {
-    crate::kit::tokens::sidebar_style(ui.ctx()).palette()
+    crate::kit::tokens::SidebarPalette::of(crate::kit::tokens::sidebar_style(ui.ctx()))
 }
 
 /// The glyph a filter's row wears: the design's own for the rows it draws, and
@@ -4666,7 +4666,7 @@ mod tests {
         // wash rather than by position: `sidebar_row` paints `BLUE_WASH` over
         // exactly the rect it allocated, so this is the row's real span and
         // not an inference from a label's x.
-        let active = crate::kit::tokens::SidebarStyle::Navy.palette().active;
+        let active = crate::kit::tokens::SidebarPalette::of(crate::kit::tokens::SidebarStyle::Navy).active;
         let row = rects
             .iter()
             .find(|r| r.fill == active && (r.rect.height() - ROW_HEIGHT).abs() < 0.5)
@@ -5392,7 +5392,7 @@ mod v2_rail_tests {
             set_sidebar_style(&ctx, style);
             let mut fixture = Fixture::new(vec![]);
             let rail = fixture.frame(&ctx, 0.0, vec![], "Locks in 11:42");
-            let sb = style.palette();
+            let sb = crate::kit::tokens::SidebarPalette::of(style);
             assert_eq!(rail.panel.width(), 252.0);
             assert!(
                 rail.painted.rects.iter().any(|r| r.fill == sb.bg && r.rect.width() >= 252.0),
@@ -5439,7 +5439,7 @@ mod v2_rail_tests {
                     .iter()
                     .find(|r| r.rect.left() >= lane && r.rect.right() <= rail.panel.right() + 0.01 && r.rect.height() > 20.0 && r.fill.a() > 0)
                     .unwrap_or_else(|| panic!("{style:?}: no bar on a rail of forty folders"));
-                let bg = channels(style.palette().bg);
+                let bg = channels(crate::kit::tokens::SidebarPalette::of(style).bg);
                 let handle = channels(bar.fill);
                 let shown: [f32; 3] = std::array::from_fn(|i| handle[i] + bg[i] * (1.0 - f32::from(bar.fill.a()) / 255.0));
                 let (a, b) = (luminance(shown), luminance(bg));
@@ -5552,7 +5552,7 @@ mod v2_rail_tests {
     fn the_active_row_is_painted_in_the_styles_active_colours() {
         let ctx = testing::ctx();
         let rail = Fixture::new(vec![]).frame(&ctx, 0.0, vec![], "Locks in 11:42");
-        let sb = SidebarStyle::Navy.palette();
+        let sb = crate::kit::tokens::SidebarPalette::of(crate::kit::tokens::SidebarStyle::Navy);
         let (_, ink, at) = rail.painted.text("All items").unwrap();
         assert_eq!(*ink, sb.active_fg);
         assert!(rail.painted.rects.iter().any(|r| r.fill == sb.active && r.rect.contains(at.center())));
@@ -5563,7 +5563,7 @@ mod v2_rail_tests {
     fn rows_are_44_tall_and_two_apart() {
         let ctx = testing::ctx();
         let rail = Fixture::new(vec![]).frame(&ctx, 0.0, vec![], "Locks in 11:42");
-        let sb = SidebarStyle::Navy.palette();
+        let sb = crate::kit::tokens::SidebarPalette::of(crate::kit::tokens::SidebarStyle::Navy);
         let active = rail.painted.rects.iter().find(|r| r.fill == sb.active).expect("the active row");
         assert_eq!(active.rect.height(), ROW_HEIGHT);
         assert_eq!(ROW_HEIGHT, 44.0);
