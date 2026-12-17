@@ -126,6 +126,7 @@ pub fn apply(ctx: &egui::Context) {
             v.override_text_color = Some(p.ink);
             v.selection.bg_fill = p.selected;
             v.selection.stroke = Stroke::new(1.0, p.blue);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.hairline);
             for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
                 w.corner_radius = CornerRadius::same(8);
                 w.bg_stroke = Stroke::new(1.0, p.border);

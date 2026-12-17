@@ -304,7 +304,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        # `xcode-27` is GitHub's macOS 27 machine.
+        os: [macos-15, macos-26, xcode-27]
     steps:
       - uses: actions/checkout@v5
 

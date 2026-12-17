@@ -379,7 +379,7 @@ impl MacWindow {
                 }
                 go = boxes.iter().any(|b| b.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter));
                 trouble(ui, p, form.trouble.as_deref());
-                go |= primary(ui, p, if form.busy { "Signing in…" } else { "Sign in" }, true);
+                go |= primary(ui, p, if form.busy { "Signing in…" } else { "Sign in" });
             });
         });
         if go {
@@ -430,7 +430,7 @@ impl MacWindow {
                     ui.label(RichText::new(note).color(p.muted));
                 }
                 let entered = code.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                let pressed = primary(ui, p, if form.busy { "Checking…" } else { "Continue" }, true);
+                let pressed = primary(ui, p, if form.busy { "Checking…" } else { "Continue" });
                 if (entered || pressed) && !form.code.trim().is_empty() {
                     let code = Zeroizing::new(std::mem::take(&mut form.code));
                     ask = Some(WorkerAsk::Code { factor: chosen.clone(), code });
@@ -687,7 +687,7 @@ fn draw_guard(ui: &mut Ui, p: &Palette, open: &mut OpenItem, session: &Worker) {
         let typed = labelled(ui, p, "Master password", "", &mut open.password, true);
         trouble(ui, p, open.trouble.as_deref());
         let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let pressed = primary(ui, p, if open.checking { "Checking…" } else { "Show" }, true);
+        let pressed = primary(ui, p, if open.checking { "Checking…" } else { "Show" });
         if (entered || pressed) && !open.password.is_empty() {
             open.checking = true;
             open.trouble = None;
@@ -801,8 +801,8 @@ fn labelled(ui: &mut Ui, p: &Palette, label: &str, hint: &str, text: &mut String
     .labelled_by(name.id)
 }
 
-fn primary(ui: &mut Ui, p: &Palette, label: &str, wide: bool) -> bool {
-    let width = if wide { ui.available_width() } else { 0.0 };
+fn primary(ui: &mut Ui, p: &Palette, label: &str) -> bool {
+    let width = ui.available_width();
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         for (state, fill) in
@@ -812,7 +812,8 @@ fn primary(ui: &mut Ui, p: &Palette, label: &str, wide: bool) -> bool {
             state.bg_stroke = Stroke::NONE;
         }
         let text = RichText::new(label).font(semibold(14.0)).color(Color32::WHITE);
-        ui.add(egui::Button::new(text).min_size(egui::vec2(width, 36.0))).clicked()
+        // `add_sized` centres the label; a button's own `min_size` does not.
+        ui.add_sized(egui::vec2(width, 36.0), egui::Button::new(text)).clicked()
     })
     .inner
 }

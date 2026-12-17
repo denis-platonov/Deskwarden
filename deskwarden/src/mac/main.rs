@@ -6,6 +6,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Deskwarden")
+            // Empty means "leave the bundle's own icon alone"; unset, eframe
+            // puts its logo in the Dock.
+            .with_icon(eframe::egui::IconData::default())
             .with_inner_size([1040.0, 680.0])
             .with_min_inner_size([820.0, 480.0]),
         ..Default::default()
