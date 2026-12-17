@@ -22,7 +22,7 @@ thread_local! {
     /// The hover tints of the [`card`] being laid out, or `None` outside one:
     /// a row does not know whether it touches its card's rounded corners, so
     /// the card paints the tints once its own rect is known.
-    pub(crate) static TINTS: std::cell::RefCell<Option<Vec<(egui::layers::ShapeIdx, Rect, Color32)>>> =
+    pub static TINTS: std::cell::RefCell<Option<Vec<(egui::layers::ShapeIdx, Rect, Color32)>>> =
         const { std::cell::RefCell::new(None) };
 }
 

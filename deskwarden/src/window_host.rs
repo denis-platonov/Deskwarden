@@ -202,6 +202,7 @@ impl WindowLook {
 
     /// Sets `ctx`'s palette for this window's theme.
     pub fn apply(&self, ctx: &egui::Context) {
+        use crate::system_theme::FollowWindows as _;
         self.follower.apply(ctx, self.choice);
     }
 }

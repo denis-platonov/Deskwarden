@@ -35,6 +35,8 @@ pub enum WorkerAsk {
 
 pub enum WorkerTold {
     Unlocked(VaultSnapshot),
+    /// The email or the password, the server does not say which.
+    WrongPassword,
     SignInFailed(String),
     /// The password was right, and the account wants one of these too.
     NeedsCode(Vec<SecondFactor>),
@@ -148,6 +150,7 @@ impl WorkerState {
                         self.challenge = Some(challenge);
                         WorkerTold::NeedsCode(factors)
                     }
+                    Err(RestError::InvalidCredentials) => WorkerTold::WrongPassword,
                     Err(e) => WorkerTold::SignInFailed(rest_message(&e)),
                 }
             }
@@ -217,7 +220,6 @@ impl WorkerState {
 fn rest_message(error: &RestError) -> String {
     log::warn!("the server refused or did not answer: {error}");
     match error {
-        RestError::InvalidCredentials => "The email or master password is wrong.".into(),
         RestError::Transport(_) => {
             "The server couldn't be reached. Check the address and your connection.".into()
         }
@@ -330,8 +332,7 @@ pub(crate) mod tests {
             .create();
         let session = Worker::start(|| {});
         session.ask(sign_in(&server.url()));
-        let WorkerTold::SignInFailed(why) = wait(&session) else { panic!("signed in") };
-        assert_eq!(why, "The email or master password is wrong.");
+        assert!(matches!(wait(&session), WorkerTold::WrongPassword));
     }
 
     #[test]

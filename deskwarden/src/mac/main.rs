@@ -9,8 +9,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Empty means "leave the bundle's own icon alone"; unset, eframe
             // puts its logo in the Dock.
             .with_icon(eframe::egui::IconData::default())
-            .with_inner_size([1040.0, 680.0])
-            .with_min_inner_size([820.0, 480.0]),
+            // The window draws up to its top edge; macOS's three buttons float
+            // over the rail. See `look::TITLE_BAR`.
+            .with_title_shown(false)
+            .with_titlebar_shown(false)
+            .with_fullsize_content_view(true)
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([960.0, 620.0]),
         ..Default::default()
     };
     eframe::run_native(

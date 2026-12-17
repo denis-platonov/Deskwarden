@@ -108,7 +108,7 @@ pub use deskwarden_core::invite_link;
 /// it syncs. Read before anything in [`favicon`] routes a request: when it
 /// answers, no origin is fetched, no proxy is asked and no third party sees
 /// the item's host.
-pub mod item_icon;
+pub use deskwarden_ui::item_icon;
 /// What the account picker is told about an item: names, never values.
 pub use deskwarden_core::item_facts;
 pub mod job_object;
@@ -116,7 +116,7 @@ pub use deskwarden_core::key_sequence;
 pub mod kind_mark;
 /// The v2 design's widget kit: tokens, motion, icons, controls, cards, tips
 /// and toasts. Screens move onto it slice by slice; `theme` stays the v1 look.
-pub mod kit;
+pub use deskwarden_ui::kit;
 pub mod loading_ui;
 /// Civil dates, and the one place a stored UTC instant becomes the wall clock
 /// the user is reading. Store UTC, display local, never print "UTC".
@@ -136,6 +136,8 @@ pub mod notice_card;
 pub use deskwarden_core::otpauth;
 #[cfg(test)]
 mod core_seam_tests;
+#[cfg(test)]
+mod gdi_text_fit_tests;
 #[cfg(test)]
 mod otpauth_wipe_tests;
 /// This crate's own password generator -- the one vault operation no server
@@ -251,7 +253,7 @@ pub use deskwarden_core::totp;
 #[cfg(any(test, feature = "test-support"))]
 pub use deskwarden_core::test_vault;
 pub mod system_theme;
-pub mod theme;
+pub use deskwarden_ui::theme;
 pub mod tray;
 pub mod tray_popup;
 pub mod update_panel;

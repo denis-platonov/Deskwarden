@@ -28,6 +28,18 @@ enum ClipJob {
     Quit(Sender<()>),
 }
 
+/// Where [`copy_selected`] sends: the window's own clipboard worker.
+static SELECTED: std::sync::Mutex<Option<Sender<ClipJob>>> = std::sync::Mutex::new(None);
+
+/// Copies text that was selected on screen, through the same worker as the
+/// copy buttons, so it too is marked and taken back.
+pub fn copy_selected(text: &str) {
+    let to = SELECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(jobs) = to.as_ref() {
+        let _ = jobs.send(ClipJob::Copy(Zeroizing::new(text.to_string())));
+    }
+}
+
 /// The app's end of the clipboard worker.
 pub struct Clip {
     jobs: Sender<ClipJob>,
@@ -35,7 +47,9 @@ pub struct Clip {
 
 impl Clip {
     pub fn system() -> Self {
-        Self::over(system_board, KEEP_FOR)
+        let clip = Self::over(system_board, KEEP_FOR);
+        *SELECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clip.jobs.clone());
+        clip
     }
 
     /// `make` runs on the worker, so the board never crosses a thread.

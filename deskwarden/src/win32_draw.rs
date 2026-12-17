@@ -2583,7 +2583,7 @@ mod tests {
             CYRILLIC_GDI_FACES.len()
         );
 
-        let theme = std::fs::read_to_string(src.join("theme.rs")).unwrap();
+        let theme = std::fs::read_to_string(src.join("ui/theme.rs")).unwrap();
         assert!(
             theme.contains("CYRILLIC_FACES"),
             "control: theme.rs no longer has a CYRILLIC_FACES table, so this pin is comparing \

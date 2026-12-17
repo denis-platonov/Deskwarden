@@ -39,20 +39,22 @@ path = "src/lib.rs"
 name = "Deskwarden"
 path = "src/main.rs"
 
-# One workspace, two crates. `default-members` names both so that a bare
+# One workspace. `default-members` names the shared crates too, so that a bare
 # `cargo test` -- what CI and the release gate run -- still tests every module
 # in the tree, including the ones that have moved into the core. `src/mac`,
 # the macOS app, is a member and NOT a default one: nothing that builds the
 # Windows app builds it, and CI's Mac job asks for it by name.
 [workspace]
-members = ["src/core", "src/mac"]
-default-members = [".", "src/core"]
+members = ["src/core", "src/ui", "src/mac"]
+default-members = [".", "src/core", "src/ui"]
 
 [dependencies]
 # The operating-system-independent half of this app, in this same repository;
 # see src/core/Cargo.toml. The second deliberate path dependency in this
 # manifest, after the self-reference in [dev-dependencies].
 deskwarden-core = { path = "src/core" }
+# Its theme and widget kit, likewise; see src/ui/Cargo.toml.
+deskwarden-ui = { path = "src/ui" }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
@@ -522,7 +524,7 @@ regex = "1"
 # compiled, and nothing outside a test target ever turns it on -- the
 # dev-dependency below is the only thing that does.
 # It passes itself on to the core, where `test_http` and `test_scratch` live.
-test-support = ["deskwarden-core/test-support"]
+test-support = ["deskwarden-core/test-support", "deskwarden-ui/test-support"]
 
 # The Microsoft Store edition (off by default; the MSIX is built with it on --
 # scripts/store/build-msix.ps1). Store policy forbids an app updating itself

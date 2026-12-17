@@ -295,7 +295,7 @@ impl Palette {
 /// Windows' app theme, asked at most once a second.
 #[derive(Debug, Default)]
 pub struct ThemeFollower {
-    watcher: crate::system_theme::Watcher,
+    watcher: crate::theme_watch::Watcher,
 }
 
 impl ThemeFollower {
@@ -304,11 +304,6 @@ impl ThemeFollower {
     pub fn apply_with(&self, ctx: &egui::Context, choice: ThemeChoice, system_is_dark: impl FnOnce() -> bool) {
         let dark = choice == ThemeChoice::System && self.watcher.dark_at(ctx.input(|i| i.time), system_is_dark);
         set_palette(ctx, Palette::of(choice, dark));
-    }
-
-    /// [`Self::apply_with`] against the real registry.
-    pub fn apply(&self, ctx: &egui::Context, choice: ThemeChoice) {
-        self.apply_with(ctx, choice, crate::system_theme::apps_use_dark);
     }
 }
 

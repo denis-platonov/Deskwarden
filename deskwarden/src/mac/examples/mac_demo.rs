@@ -15,8 +15,9 @@ use deskwarden_mac::{clip::Clip, window::MacWindow};
 use eframe::egui;
 use serde_json::json;
 
-/// Frames drawn before a picture, so fonts and layout have settled.
-const SETTLE: u32 = 8;
+/// How long each screen is drawn before its picture: the design's entrances
+/// take up to half a second.
+const SETTLE: Duration = Duration::from_millis(1500);
 
 /// The pictures, in order: a file name and the item open in it.
 const SHOTS: &[(&str, Option<&str>)] = &[
@@ -25,6 +26,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("3-login", Some("GitHub")),
     ("4-protected", Some("Bank")),
     ("5-card", Some("Everyday Visa")),
+    ("6-locked", None),
 ];
 
 fn vault() -> MockServer {
@@ -73,7 +75,7 @@ struct Demo {
     server: MockServer,
     into: PathBuf,
     shot: usize,
-    frames: u32,
+    since: Instant,
     asked: bool,
     started: Instant,
 }
@@ -81,11 +83,12 @@ struct Demo {
 impl Demo {
     fn next(&mut self, ctx: &egui::Context) {
         self.shot += 1;
-        self.frames = 0;
+        self.since = Instant::now();
         self.asked = false;
         match SHOTS.get(self.shot) {
             None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Some((_, Some(item))) => self.window.open_item(item),
+            Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in(&self.server.url(), fixtures::EMAIL, "master"),
         }
     }
@@ -99,11 +102,11 @@ impl eframe::App for Demo {
         self.window.draw(ui);
         ctx.request_repaint();
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
-        if self.shot > 0 && !self.window.is_unlocked() {
+        if (1..5).contains(&self.shot) && !self.window.is_unlocked() {
+            self.since = Instant::now();
             return;
         }
-        self.frames += 1;
-        if self.frames >= SETTLE && !self.asked {
+        if self.since.elapsed() >= SETTLE && !self.asked {
             self.asked = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
         }
@@ -134,7 +137,7 @@ fn main() -> eframe::Result {
     let into = PathBuf::from(std::env::args().nth(1).expect("the folder to put the pictures in"));
     std::fs::create_dir_all(&into).expect("the pictures' folder");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 680.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -142,7 +145,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let window = MacWindow::new(&cc.egui_ctx, None, Clip::system());
-            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, frames: 0, asked: false, started: Instant::now() }))
+            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now() }))
         }),
     )
 }

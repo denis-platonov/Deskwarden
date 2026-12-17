@@ -91,7 +91,10 @@ Each is one Windows module today; each gets a macOS twin.
   - **Not there yet:** editing, Touch ID and the Keychain, the menu bar, shortcuts, filling, website icons, languages other than English. Nothing secret is stored, so unlocking is a full sign-in, second factor included.
   - **Self-hosted servers only:** bitwarden.com and .eu are refused with a reason, because `bw` serves them on Windows and the built-in client is unproven there.
   - **How it is built:** `scripts/mac/bundle.sh` makes the `.app` and a `.dmg`, signed ad hoc, so macOS warns the first time. CI's "Mac app" job tests it, photographs each screen on a real Mac, starts it and keeps the `.dmg` for 14 days.
-  - **Not shared yet:** it draws with its own few widgets. The `ui` crate (the kit, then the screens) replaces them, and M1's traits come as each feature needs one.
+- **M0e, done 2026-12-17: the look is shared.** The owner opened M2a on macOS 27.2 and found it plain and its icons wrong, because it drew with a few widgets of its own. `deskwarden-ui` (`src/ui/`) now holds `theme`, the whole `kit`, `item_icon`, and what both windows paint: an item's tile (`item_look`), a list row (`kit::item_row`), the rail's rows (`kit::nav`) and the code ring (`kit::code`). The Windows app re-exports them under their old paths. Its tests of GDI text widths stayed behind in `gdi_text_fit_tests`, and what asks the registry for dark mode is `system_theme::FollowWindows`.
+  - The Mac window is redrawn with them: the split sign-in, the lock screen, the six-box code step, the navy rail, the top bar, the list and the open item, with website pictures, card networks and bank marks. Its own title bar is see-through, with macOS's three buttons over the rail.
+  - **Still the Mac's own:** how the screens are put together (`auth_view`, `vault_view`). Moving the Windows screens themselves into `ui` is the next step of that half.
+  - CI opens the app as a double-click does on macOS 15, 26 and 27 and requires a window on screen.
 
 ## What will differ on macOS
 

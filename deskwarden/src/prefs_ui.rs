@@ -5828,6 +5828,7 @@ pub fn run(settings: Settings) -> Settings {
     let state_for_closure = state.clone();
     let mut styled = false;
     let mut window_reveal = crate::window_host::Reveal::hidden();
+    use crate::system_theme::FollowWindows as _;
     let theme_follower = crate::kit::tokens::ThemeFollower::default();
 
     let options = eframe::NativeOptions {

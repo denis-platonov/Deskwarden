@@ -24,10 +24,19 @@ const HINT_GAP: f32 = 8.0;
 /// hint shows: egui's own tooltip delay, so crossing rows does not flash one.
 pub const ROW_HINT_DELAY: f32 = 0.5;
 
-/// What a key is called on this platform: the design's `Mod` is Ctrl on
-/// Windows.
+/// Set by an app whose `Mod` is the Command key; see [`key_label`].
+static COMMAND_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here on this process calls `Mod` by the Mac's sign for it.
+pub fn use_command_key() {
+    COMMAND_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// What a key is called on this platform: the design's `Mod` is Ctrl, or the
+/// Command key for an app that said [`use_command_key`].
 pub fn key_label(key: &str) -> &str {
     match key {
+        "Mod" if COMMAND_KEY.load(std::sync::atomic::Ordering::Relaxed) => "\u{2318}",
         "Mod" => "Ctrl",
         other => other,
     }

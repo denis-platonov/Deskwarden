@@ -3,13 +3,18 @@
 //! * [`sign_in`]: which server, and what is remembered between launches.
 //! * [`session`]: the worker that talks to the server and holds the keys.
 //! * [`clip`]: copying, and taking it back.
+//! * [`icons`]: the websites' pictures.
 //! * [`items`]: what an item looks like in the list and in the pane.
-//! * [`look`]: fonts and colours.
+//! * [`look`]: what this window adds to `deskwarden-ui`'s look.
+//! * [`auth_view`] and [`vault_view`]: the screens.
 //! * [`window`]: the egui window over all of them.
 
+pub mod auth_view;
 pub mod clip;
+pub mod icons;
 pub mod items;
 pub mod look;
 pub mod session;
 pub mod sign_in;
+pub mod vault_view;
 pub mod window;

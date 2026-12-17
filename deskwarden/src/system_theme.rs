@@ -37,48 +37,24 @@ pub fn apps_use_dark() -> bool {
     dark_from_value(read_apps_use_light_theme())
 }
 
-/// Windows' answer, re-read at most once a second: the vault window paints
-/// every frame and the registry should not be opened on each.
-#[derive(Debug, Default)]
-pub struct Watcher(std::cell::Cell<Option<(f64, bool)>>);
+pub use deskwarden_ui::theme_watch::Watcher;
 
-impl Watcher {
-    /// How often the registry is asked, in seconds.
-    pub const EVERY: f64 = 1.0;
+/// [`ThemeFollower`](crate::kit::tokens::ThemeFollower) against the real
+/// registry, which the kit does not know about.
+pub trait FollowWindows {
+    /// Sets `ctx`'s palette for `choice`, asking Windows when it is `System`.
+    fn apply(&self, ctx: &eframe::egui::Context, choice: crate::look::ThemeChoice);
+}
 
-    /// Whether Windows is dark at `now` (seconds on any steady clock), asking
-    /// `read` only when the last answer is [`Self::EVERY`] old or there is
-    /// none.
-    pub fn dark_at(&self, now: f64, read: impl FnOnce() -> bool) -> bool {
-        match self.0.get() {
-            Some((at, dark)) if now - at < Self::EVERY && now >= at => dark,
-            _ => {
-                let dark = read();
-                self.0.set(Some((now, dark)));
-                dark
-            }
-        }
+impl FollowWindows for crate::kit::tokens::ThemeFollower {
+    fn apply(&self, ctx: &eframe::egui::Context, choice: crate::look::ThemeChoice) {
+        self.apply_with(ctx, choice, apps_use_dark);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_watcher_asks_once_a_second_not_once_a_frame() {
-        let watcher = Watcher::default();
-        let asked = std::cell::Cell::new(0);
-        let read = |answer: bool| {
-            asked.set(asked.get() + 1);
-            answer
-        };
-        assert!(watcher.dark_at(10.0, || read(true)));
-        assert!(watcher.dark_at(10.4, || read(false)), "asked again inside the second");
-        assert_eq!(asked.get(), 1);
-        assert!(!watcher.dark_at(11.1, || read(false)), "a change is picked up after the second");
-        assert_eq!(asked.get(), 2);
-    }
 
     #[test]
     fn only_a_zero_means_dark() {

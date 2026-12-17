@@ -5,6 +5,8 @@ use deskwarden_core::otpauth::OtpAuth;
 use deskwarden_core::totp;
 use deskwarden_core::vault_bridge::{reprompt_protected, ItemKind, VaultField, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
+use deskwarden_ui::item_look::card_last_four;
+use deskwarden_ui::kit::card::TagKind;
 use zeroize::Zeroizing;
 
 /// The custom fields this app keeps its own settings in; no client's user
@@ -14,12 +16,15 @@ const OWN_FIELD_PREFIX: &str = "deskwarden:";
 /// An item as the list shows it. It holds no secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListEntry {
+    /// Where it is in the snapshot it was made from.
+    pub index: usize,
     pub id: String,
     pub name: String,
     pub subtitle: String,
     pub kind: ItemKind,
     pub folder: Option<String>,
     pub favorite: bool,
+    pub tags: Vec<TagKind>,
     /// Name, subtitle and websites, in lower case.
     haystack: String,
 }
@@ -46,34 +51,52 @@ impl ListFilter {
 
 /// Every item in the order the list shows them: by name, ignoring case.
 pub fn entries(vault: &VaultSnapshot) -> Vec<ListEntry> {
-    let mut all: Vec<ListEntry> = vault.items.iter().map(entry).collect();
+    let mut all: Vec<ListEntry> = vault.items.iter().enumerate().map(|(i, item)| entry(i, item)).collect();
     all.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
     all
 }
 
-fn entry(item: &VaultItem) -> ListEntry {
+fn entry(index: usize, item: &VaultItem) -> ListEntry {
     let kind = ItemKind::of(item);
-    let subtitle = match kind {
-        ItemKind::Login => item.login.as_ref().and_then(|l| l.username.clone()).unwrap_or_default(),
-        ItemKind::Card => item.card.as_ref().and_then(|c| c.cardholder_name.clone()).unwrap_or_default(),
-        ItemKind::Identity => full_name(item),
-        ItemKind::SecureNote | ItemKind::SshKey | ItemKind::Unknown(_) => String::new(),
+    let username = item.login.as_ref().and_then(|l| l.username.clone()).unwrap_or_default();
+    let holder = item.card.as_ref().and_then(|c| c.cardholder_name.clone()).unwrap_or_default();
+    let subtitle = match card_last_four(item) {
+        Some(last) => format!("\u{2022}\u{2022}\u{2022}\u{2022} {last}"),
+        None => username,
     };
-    let subtitle = if subtitle.trim().is_empty() { kind.label() } else { subtitle };
-    let mut haystack = format!("{}\n{subtitle}", item.name);
+    let mut haystack = format!("{}\n{subtitle}\n{holder}\n{}", item.name, full_name(item));
     for uri in websites(item) {
         haystack.push('\n');
         haystack.push_str(uri);
     }
     ListEntry {
+        index,
         id: item.id.clone(),
         name: if item.name.trim().is_empty() { "(no name)".into() } else { item.name.clone() },
         subtitle,
         kind,
         folder: item.folder_id.clone(),
         favorite: item.favorite,
+        tags: tags(item),
         haystack: haystack.to_lowercase(),
     }
+}
+
+/// The tags this app can tell: a one-time code and a passkey.
+pub fn tags(item: &VaultItem) -> Vec<TagKind> {
+    let mut tags = Vec::new();
+    if item.login.as_ref().is_some_and(|l| l.totp.as_ref().is_some_and(|s| !s.trim().is_empty())) {
+        tags.push(TagKind::TwoFa);
+    }
+    if has_passkey(item) {
+        tags.push(TagKind::Passkey);
+    }
+    tags
+}
+
+fn has_passkey(item: &VaultItem) -> bool {
+    let saved = item.login.as_ref().and_then(|l| l.other.get("fido2Credentials"));
+    saved.and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty())
 }
 
 /// The entries `filter` takes that contain every word of `query`.
@@ -108,8 +131,19 @@ fn joined(parts: &[&Option<String>], with: &str) -> String {
         .join(with)
 }
 
+/// Which of the pane's cards a row is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Main,
+    Code,
+    Sites,
+    Custom,
+    Notes,
+}
+
 /// One labelled value of the open item.
 pub struct ItemRow {
+    pub group: Group,
     pub label: String,
     pub value: RowValue,
 }
@@ -127,30 +161,32 @@ pub enum RowValue {
 
 /// Everything the pane shows of `item`, in order. Empty values have no row.
 pub fn rows(item: &VaultItem) -> Vec<ItemRow> {
-    let mut out = ItemRows(Vec::new());
+    let mut out = ItemRows { rows: Vec::new(), group: Group::Main };
     if let Some(login) = &item.login {
         out.plain("Username", login.username.as_deref());
         out.secret("Password", login.password.as_ref());
+        if has_passkey(item) {
+            out.push("Passkey", RowValue::Note("Saved with this login"));
+        }
         if let Some(seed) = login.totp.as_ref().filter(|s| !s.trim().is_empty()) {
+            out.group = Group::Code;
             out.push(
-                "One-time code",
+                "2FA code",
                 match totp::read_seed(seed) {
                     Some(auth) => RowValue::Code(auth),
-                    None => RowValue::Note("This kind of code isn't supported yet."),
+                    None => RowValue::Note("This kind of code isn't supported yet"),
                 },
             );
         }
-        if login.other.get("fido2Credentials").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty()) {
-            out.push("Passkey", RowValue::Note("Saved with this login."));
-        }
+        out.group = Group::Sites;
         for uri in websites(item) {
             out.plain("Website", Some(uri));
         }
     }
     if let Some(card) = &item.card {
-        out.plain("Cardholder", card.cardholder_name.as_deref());
+        out.plain("Name on card", card.cardholder_name.as_deref());
         out.plain("Brand", card.brand.as_deref());
-        out.secret("Number", card.number.as_ref());
+        out.secret("Card number", card.number.as_ref());
         out.plain("Expires", Some(&joined(&[&card.exp_month, &card.exp_year], " / ")));
         out.secret("Security code", card.code.as_ref());
     }
@@ -172,24 +208,30 @@ pub fn rows(item: &VaultItem) -> Vec<ItemRow> {
         out.plain("Fingerprint", key.key_fingerprint.as_deref());
         out.secret("Private key", key.private_key.as_ref());
     }
+    out.group = Group::Custom;
     for field in &item.fields {
         out.custom(field);
     }
     // Plain on an ordinary item, as every Bitwarden client shows them; a
     // protected item's notes wait for the password like its secrets.
+    out.group = Group::Notes;
     if reprompt_protected(item) {
         out.secret("Notes", item.notes.as_ref());
     } else {
         out.plain("Notes", item.notes.as_ref().map(|n| n.as_str()));
     }
-    out.0
+    out.rows
 }
 
-struct ItemRows(Vec<ItemRow>);
+struct ItemRows {
+    rows: Vec<ItemRow>,
+    /// The card the next row goes in.
+    group: Group,
+}
 
 impl ItemRows {
     fn push(&mut self, label: &str, value: RowValue) {
-        self.0.push(ItemRow { label: label.to_string(), value });
+        self.rows.push(ItemRow { group: self.group, label: label.to_string(), value });
     }
 
     fn plain(&mut self, label: &str, value: Option<&str>) {
@@ -276,8 +318,8 @@ mod tests {
             pairs(&[
                 ("Username", "ann"),
                 ("Password", "secret:pw"),
-                ("One-time code", "code:6"),
-                ("Passkey", "note:Saved with this login."),
+                ("Passkey", "note:Saved with this login"),
+                ("2FA code", "code:6"),
                 ("Website", "https://shop.example"),
                 ("Branch", "42"),
                 ("PIN", "secret:1234"),
@@ -305,8 +347,8 @@ mod tests {
         assert_eq!(
             shown(&rows(&card)),
             pairs(&[
-                ("Cardholder", "Ann"),
-                ("Number", "secret:4111"),
+                ("Name on card", "Ann"),
+                ("Card number", "secret:4111"),
                 ("Expires", "4 / 2030"),
                 ("Security code", "secret:999"),
             ])

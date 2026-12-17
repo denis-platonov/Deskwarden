@@ -875,7 +875,7 @@ mod tests {
             }
         }
         let mut hits = Vec::new();
-        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut hits, &needles);
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), &mut hits, &needles);
         assert!(hits.is_empty(), "these open an egui menu without kit::menu:\n{}", hits.join("\n"));
     }
 

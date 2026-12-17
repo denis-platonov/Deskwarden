@@ -13,7 +13,7 @@ use crate::i18n;
 use crate::kit::icon::{self, glyph};
 use crate::kit::motion;
 use crate::kit::tokens::{self, palette, Role, PAGE_TITLE};
-use crate::login_ui::{ChromeAction, CloseControl};
+use crate::chrome::{ChromeAction, CloseControl};
 use crate::theme::{self, BOLD, EXTRABOLD, SEMIBOLD};
 
 /// The brand half's headline (spec C 5.2, verbatim).
@@ -243,18 +243,23 @@ pub fn wide_button(
 /// centred on the right half. Below [`COMPACT_BELOW`] the brand half is
 /// dropped. Returns what the caption buttons were asked.
 pub fn split(ui: &mut Ui, full: Rect, close: CloseControl, add_form: impl FnOnce(&mut Ui)) -> ChromeAction {
-    split_timed(ui, full, close, (0.08, 0.45), add_form)
+    split_timed(ui, full, Some(close), (0.08, 0.45), add_form)
 }
 
 /// The same shell for the lock screen (the design's `dw-up .3s`, no delay):
 /// the account is already known, so its column rises as soon as the window
 /// does.
 pub fn lock_split(ui: &mut Ui, full: Rect, close: CloseControl, add_form: impl FnOnce(&mut Ui)) -> ChromeAction {
-    split_timed(ui, full, close, (0.0, 0.3), add_form)
+    split_timed(ui, full, Some(close), (0.0, 0.3), add_form)
+}
+
+/// [`split`] without caption buttons, for a window whose system draws its own.
+pub fn split_plain(ui: &mut Ui, full: Rect, add_form: impl FnOnce(&mut Ui)) {
+    split_timed(ui, full, None, (0.08, 0.45), add_form);
 }
 
 /// [`split`] with the form column's rise as `(delay, duration)` seconds.
-fn split_timed(ui: &mut Ui, full: Rect, close: CloseControl, (delay, duration): (f32, f32), add_form: impl FnOnce(&mut Ui)) -> ChromeAction {
+fn split_timed(ui: &mut Ui, full: Rect, close: Option<CloseControl>, (delay, duration): (f32, f32), add_form: impl FnOnce(&mut Ui)) -> ChromeAction {
     let ctx = ui.ctx().clone();
     let p = palette(&ctx);
     ui.painter().rect_filled(full, CornerRadius::ZERO, p.card);
@@ -266,7 +271,7 @@ fn split_timed(ui: &mut Ui, full: Rect, close: CloseControl, (delay, duration): 
         brand_panel(ui, Rect::from_min_max(full.min, pos2(mid, full.bottom())));
         Rect::from_min_max(pos2(mid, full.top()), full.max)
     };
-    let action = caption_buttons(ui, full, p.text_icon, close);
+    let action = close.map_or(ChromeAction::None, |close| caption_buttons(ui, full, p.text_icon, close));
 
     let width = FORM_WIDTH.min((form_half.width() - 48.0).max(0.0));
     let id = egui::Id::new("kit-auth-form-height");

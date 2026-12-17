@@ -1,0 +1,64 @@
+//! The look of Deskwarden on every operating system: the theme's type and
+//! colours, and the v2 design's widget kit. It draws with egui and asks the
+//! system for nothing; what only one system knows is handed in by its app.
+//!
+//! The app re-exports [`kit`] and [`theme`] under their old paths.
+
+pub use deskwarden_core::{
+    app_match, card_brand, favicon, generator_mode, i18n, local_time, look, password_strength, record, vault_bridge,
+};
+
+pub mod chrome;
+pub mod item_icon;
+pub mod item_look;
+pub mod kit;
+pub mod theme;
+pub mod theme_watch;
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("the crate's own source").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The core's rule, for the crate above it: egui is this crate's business,
+    /// an operating system is not.
+    #[test]
+    fn this_crate_knows_no_operating_system() {
+        // Split so this file does not match itself.
+        let needles = [
+            concat!("windows", "::"),
+            concat!("windows", "_sys"),
+            concat!("objc", "2"),
+            concat!("target", "_os"),
+            concat!("cfg(", "windows"),
+            concat!("cfg(", "unix"),
+            concat!("std::os::", "windows"),
+            concat!("std::os::", "unix"),
+        ];
+        let offences = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .filter(|line| needles.iter().any(|n| line.contains(n)))
+                .map(|line| line.trim().to_string())
+                .collect()
+        };
+        assert_eq!(offences(concat!("use windows", "::Win32;")).len(), 1, "control");
+        let mut files = Vec::new();
+        sources(Path::new(env!("CARGO_MANIFEST_DIR")), &mut files);
+        assert!(files.len() >= 24, "the walk found only {} files", files.len());
+        for file in files {
+            let found = offences(&std::fs::read_to_string(&file).unwrap());
+            assert!(found.is_empty(), "{} knows its operating system: {found:?}", file.display());
+        }
+    }
+}

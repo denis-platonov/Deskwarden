@@ -1869,12 +1869,14 @@ mod tests {
 
         let declared: Vec<&str> = include_str!("lib.rs")
             .lines()
-            // `pub use deskwarden_core::x;` is a module too: it moved to the
-            // shared core and is reached here under its old name.
+            // `pub use deskwarden_core::x;` and `deskwarden_ui::x` are modules
+            // too: they moved to a shared crate and are reached here under
+            // their old names.
             .filter_map(|line| {
                 let line = line.trim();
                 line.strip_prefix("pub mod ")
                     .or_else(|| line.strip_prefix("pub use deskwarden_core::"))
+                    .or_else(|| line.strip_prefix("pub use deskwarden_ui::"))
             })
             .filter_map(|rest| rest.strip_suffix(';'))
             .collect();

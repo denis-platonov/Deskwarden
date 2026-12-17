@@ -1,0 +1,38 @@
+[package]
+name = "deskwarden-ui"
+# The look of Deskwarden on every operating system: theme and widget kit.
+# The `ui` half of phase M0 of
+# docs/superpowers/plans/2026-11-19-mac-version.md; the screens follow.
+#
+# It lives inside the app's `src/` for the core's reason (see
+# src/core/Cargo.toml): the source guards walk `src/` off disk.
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Deskwarden's theme and widgets."
+
+[lib]
+name = "deskwarden_ui"
+path = "lib.rs"
+
+# Spelled as the app spells them; the reasons are written there. Pinned by
+# content in job_object.rs.
+[dependencies]
+deskwarden-core = { path = "../core" }
+eframe = { version = "0.35", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+log = "0.4"
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+deskwarden-core = { path = "../core", features = ["test-support"] }
+
+[features]
+# Un-gates `kit::testing` and `theme::icon_probe` for the app's own tests.
+test-support = ["deskwarden-core/test-support"]

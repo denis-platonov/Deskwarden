@@ -284,3 +284,31 @@ mod tests {
         assert!(READ_DEADLINE < crate::bw_serve::BACKEND_OP_TIMEOUT);
     }
 }
+
+/// The kit's palette, and the vault window's views that read it.
+#[cfg(test)]
+mod kit_palette {
+    use crate::kit::testing;
+    use crate::kit::tokens::{set_palette, Palette};
+    use eframe::egui::{self, Rect};
+
+    #[test]
+    fn the_vault_windows_converted_views_take_their_colours_from_the_dark_palette() {
+        let d = Palette::DARK;
+        // Send pills.
+        assert_eq!(crate::vault_window::send_ui::field_tone(&d).fill, d.blue_wash);
+        assert_eq!(crate::vault_window::send_ui::secret_field_tone(&d).ink, d.danger_ink);
+        assert_eq!(crate::vault_window::send_ui::state_tone(&d, crate::send::SendState::Used).fill, d.done_wash);
+        // The new-item cards.
+        assert_eq!(crate::vault_window::new_item_modal::choices(&d)[0].kind, crate::vault_bridge::ItemKind::Login);
+        // The splash: the dark ground, not the navy one.
+        let ctx = testing::ctx();
+        set_palette(&ctx, d);
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
+        let painted = testing::frame(&ctx, 0.0, egui::vec2(400.0, 300.0), vec![], |ui| {
+            crate::vault_window::splash::paint(ui.ctx(), rect, false, 0.0);
+        });
+        assert!(painted.rects.iter().any(|r| r.fill == d.window_bg && r.rect == rect), "the splash is not on the dark ground");
+        assert!(!painted.rects.iter().any(|r| r.fill == Palette::LIGHT.blue_deep), "the navy sheet is still there");
+    }
+}

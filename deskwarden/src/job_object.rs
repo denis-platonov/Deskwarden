@@ -1383,10 +1383,12 @@ mod tests {
         // it exists for.
         ("clipboard.rs", 1),
         ("core/http_agent.rs", 4),
-        // The Mac app's two: the worker that owns the clipboard and clears it,
-        // and the one that talks to the server and holds the keys. Both live as
-        // long as the window, so each is one thread as well as one site.
+        // The Mac app's three: the worker that owns the clipboard and clears
+        // it, the one that fetches website icons, and the one that talks to
+        // the server and holds the keys. Each lives as long as the window, so
+        // each is one thread as well as one site.
         ("mac/clip.rs", 1),
+        ("mac/icons.rs", 1),
         ("mac/session.rs", 1),
         ("injector/mod.rs", 1),
         ("injector/sequence.rs", 1),
@@ -3388,7 +3390,15 @@ mod tests {
             // it. No dependency of this crate was added or re-pointed. Same
             // FNV-1a/64 implementation, first run against the PREVIOUS pinned
             // pair (31960, 0xcffb_d278_1c17_245e), which it reproduced.
-            (32121, 0x982e_baf6_5f25_5653_u64),
+            //
+            // **32274 bytes, new hash: `deskwarden-ui`, the theme and the widget
+            // kit, is a crate of its own in `src/ui`.** This repository's own
+            // code again, a default member like the core, with its manifest
+            // pinned below. Nothing joined `Cargo.lock` but the crate itself and
+            // no registry name was re-pointed. Same FNV-1a/64 implementation,
+            // first run against the PREVIOUS pinned pair
+            // (32121, 0x982e_baf6_5f25_5653), which it reproduced.
+            (32274, 0x7dc2_edee_ccc1_fffd_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
@@ -3445,6 +3455,17 @@ mod tests {
              dependency edit, re-pin the pair and say in the commit which dependency moved"
         );
 
+        // THE SHARED LOOK'S, the same way: egui and nothing that is a system's.
+        let ui_manifest = std::fs::read_to_string(src.join("ui/Cargo.toml")).unwrap().replace("\r\n", "\n");
+        assert!(ui_manifest.contains("name = \"deskwarden-ui\""), "control: not the look's manifest");
+        assert!(!ui_manifest.contains("build ="), "the look has no build script");
+        assert_eq!(
+            (ui_manifest.len(), fnv1a64(&ui_manifest)),
+            (1140, 0x306f_3c82_0784_504d_u64),
+            "`src/ui/Cargo.toml` is not the file this module pinned. Read the message on the \
+             `Cargo.toml` pin above: the same rule applies."
+        );
+
         // THE MAC APP'S, for the same reason: `cargo` reads every member's
         // manifest whichever one it is asked to build. It has no build script
         // and no build dependency. New here: `objc2-app-kit` and
@@ -3456,7 +3477,8 @@ mod tests {
         assert!(!mac_manifest.contains("build ="), "the Mac app has no build script");
         assert_eq!(
             (mac_manifest.len(), fnv1a64(&mac_manifest)),
-            (1678, 0x5445_c113_924c_c9d7_u64),
+            // `deskwarden-ui`, pinned above, joined it; before that (1678, 0x5445_c113_924c_c9d7).
+            (1713, 0xf2ae_bfc2_57c9_cedc_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );
@@ -3871,10 +3893,11 @@ mod tests {
                 "locales/vi.txt",
                 "locales/zh-Hans.txt",
                 "locales/zh-Hant.txt",
-                // The shared core's manifest and the Mac app's, pinned by content
+                // The shared crates' manifests and the Mac app's, pinned by content
                 // above. The only non-Rust files under `src/`.
                 "src/core/Cargo.toml",
                 "src/mac/Cargo.toml",
+                "src/ui/Cargo.toml",
             ],
             "the set of NON-Rust files in this crate changed. rustc does not care what a module \
              file is called -- `#[path = \"aid.txt\"] mod aid;` compiles, and that exact mutant \

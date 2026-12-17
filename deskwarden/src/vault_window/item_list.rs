@@ -7,10 +7,11 @@
 use super::detail::{kind_offers_edit, kind_offers_fill};
 use super::detail_edit::assignable_folders;
 use super::sidebar::{FilterSource, OutOfVault, SidebarFilter};
-use crate::card_brand::{brand_for_number, CardBrand};
+pub use deskwarden_ui::item_look::{card_last_four, card_net, card_network, initials, item_bank};
+pub(crate) use deskwarden_ui::item_look::row_look;
+pub use crate::kit::item_row::{AVATAR_SIZE, ROW_PAD_X, ROW_RADIUS, ROW_TILE_HEIGHT};
 use crate::theme;
 use crate::vault_bridge::{Folder, ItemKind, VaultItem};
-use crate::kit::logos::{Bank, Mark, Net};
 use crate::kit::{self, motion, tokens};
 use eframe::egui::{self, CornerRadius, Margin, RichText, Sense, Stroke};
 use std::collections::HashMap;
@@ -758,110 +759,6 @@ pub(super) fn move_menu(item: &VaultItem, folders: &[Folder], may_unfile: bool) 
     )
 }
 
-/// **The last four digits of a card's number, and the ONE place they are
-/// worked out.**
-///
-/// Both the row's `(*4545)` suffix ([`card_number_suffix`]) and the search
-/// arm in [`matches_filter`] read this. They are deliberately not two
-/// extractions: a card findable by digits it does not display, or displaying
-/// digits that do not find it, is a disagreement no user could diagnose and
-/// nothing but a third test comparing the two could catch. One function, and
-/// the two behaviours are the same fact by construction.
-///
-/// **Keyed on [`ItemKind`], not on the presence of a number.** A login whose
-/// name is `4545` is not a card and grows neither a suffix nor a digit match.
-///
-/// **Fewer than four digits stored gives `None`, not a partial.** The rule is
-/// `docs/superpowers/specs/2026-08-17-card-art-design.md` §4's, quoted
-/// straight: revealing "the last four" of a six-digit fragment discloses a
-/// larger fraction of it than the last four of a real number does, and a
-/// partial number is a data-entry state rather than a card.
-///
-/// **Non-digits are skipped** -- a number the user typed as `4242 4242 4242
-/// 4242` or with dashes has the same last four as one typed bare.
-///
-/// The full number is never materialised into a plain `String`. It lives in a
-/// `Zeroizing` on the item, and this walks its `chars` twice rather than
-/// collecting them, so the only copy this function makes is of the four
-/// digits it answers with -- which are the digits already painted on the row.
-pub fn card_last_four(item: &VaultItem) -> Option<String> {
-    if ItemKind::of(item) != ItemKind::Card {
-        return None;
-    }
-    let number = item.card.as_ref()?.number.as_ref()?;
-    let digits = || number.chars().filter(char::is_ascii_digit);
-    let count = digits().count();
-    if count < 4 {
-        return None;
-    }
-    Some(digits().skip(count - 4).collect())
-}
-
-/// The network whose badge belongs on `item`'s tile, or `None` when this app
-/// cannot name one.
-///
-/// **The stored `brand` is the authority, read case-insensitively** -- the
-/// vault carries both `"Visa"` and `"visa"`, and it is the field every other
-/// Bitwarden client writes and the only one a user can correct by hand.
-///
-/// **The number is the fallback, not the override.** A card saved by another
-/// client with no `brand` at all still reads as what it is, but a hand-picked
-/// brand is never second-guessed by the digits -- the same rule the edit
-/// form's "a hand-picked brand survives a later edit to the number" holds.
-///
-/// **Only the leading digits leave the `Zeroizing`.** The longest prefix rule
-/// in [`brand_for_number`] is four digits long, so eight is already more than
-/// the decision can use; the rest of the number is never copied into a plain
-/// `String` here. Those leading digits are the card's issuer prefix, which is
-/// what the badge then paints in public anyway.
-pub fn card_network(item: &VaultItem) -> Option<CardBrand> {
-    if ItemKind::of(item) != ItemKind::Card {
-        return None;
-    }
-    let card = item.card.as_ref()?;
-    // A brand that is stored answers on its own, whether or not this app can
-    // name it. Naming it draws the badge; failing to draws NOTHING, per the
-    // design spec: a card the user has labelled "Ledger Coin" is not secretly
-    // a Visa because its digits start with a 4, and a placeholder badge on an
-    // item the user already knows the identity of is noise. The number is
-    // consulted only where the brand is genuinely absent.
-    if let Some(brand) = card.brand.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
-        return CardBrand::from_canonical(brand);
-    }
-    let prefix: String =
-        card.number.as_ref()?.chars().filter(char::is_ascii_digit).take(8).collect();
-    brand_for_number(&prefix)
-}
-
-/// The network mark a card shows (design 1e): [`card_network`]'s answer as a
-/// [`Net`], with **Mir added**. Mir is not one of Bitwarden's ten brands, so
-/// it can be read only off the digits: a card with no stored brand, or the
-/// brand "Other" (which says "not one of the ten"), and a Mir number is a Mir.
-/// A card whose stored brand names another network keeps it.
-pub fn card_net(item: &VaultItem) -> Option<Net> {
-    if ItemKind::of(item) != ItemKind::Card {
-        return None;
-    }
-    let card = item.card.as_ref()?;
-    let prefix = || -> String {
-        card.number.as_ref().map(|n| n.chars().filter(char::is_ascii_digit).take(8).collect()).unwrap_or_default()
-    };
-    match card.brand.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
-        None => Net::for_number(&prefix()),
-        Some(stored) => match CardBrand::from_canonical(stored) {
-            Some(CardBrand::Other) => Net::for_number(&prefix()).filter(|n| *n == Net::Mir),
-            Some(brand) => Net::from_brand(brand),
-            None => None,
-        },
-    }
-}
-
-/// The bank an item is for (design 1e): a card's `deskwarden:bank-domain`, or
-/// a login's website, when either is one of the banks that have a mark.
-pub fn item_bank(item: &VaultItem) -> Option<Bank> {
-    crate::favicon::icon_domain_for(item).as_deref().and_then(Bank::for_domain)
-}
-
 /// The row's title suffix for `item`, exactly as painted: `(*4545)`.
 ///
 /// A pure function of the item so the rendering rule -- one asterisk, four
@@ -1183,40 +1080,6 @@ fn draw_list_placeholder(ui: &mut egui::Ui, placeholder: ListPlaceholder) {
 /// "Nothing matches": 17/700.
 const PLACEHOLDER_TITLE: tokens::Role = tokens::Role { size: 17.0, face: theme::BOLD, tracking_em: 0.0 };
 
-/// The design's avatar/favicon tile: `width: 32px; height: 32px`.
-///
-/// `pub(crate)` only so the detail pane can PIN its own `HEADER_AVATAR` equal
-/// to it (`the_header_tile_is_the_list_row_tile`). The two panes draw one tile
-/// at one size by the owner's decision, and a number agreed by two private
-/// constants is a number that can quietly stop agreeing. Nothing outside this
-/// module lays anything out with it.
-pub(crate) const AVATAR_SIZE: f32 = 44.0;
-
-/// Design 2b's row box, in full: `padding: 10px 12px` around a 32px avatar,
-/// plus the 1px border every row carries. egui's `Frame` sizes itself
-/// `content + inner_margin + 2 * stroke.width`, which is the same box CSS's
-/// content-box model produces -- 32 + 10 + 10 + 1 + 1.
-///
-/// This is what `ScrollArea::show_rows` is virtualized against, so it has to
-/// be the height the rows really paint at; `consecutive_row_tiles_sit_exactly_
-/// one_design_gap_apart_and_span_the_pane` asserts that from painted output
-/// rather than trusting the arithmetic above.
-pub(crate) const ROW_TILE_HEIGHT: f32 = AVATAR_SIZE + 2.0 * ROW_PAD_Y + 2.0 * ROW_BORDER;
-/// The row's `padding: 10px 12px` and its border. **`pub(crate)`, with the
-/// three below it, because the Sent list is drawn to
-/// this row's shape.** The two columns swap places in one window, and the
-/// owner's report was that a Send's row was not a record's row -- a 54pt band
-/// with a 32pt tile beside a 62pt band with a 40pt one, its own padding, its
-/// own radius. `send_ui` reads these rather than spelling its own, so the two
-/// rows cannot drift apart again.
-pub(crate) const ROW_PAD_Y: f32 = 12.0;
-pub(crate) const ROW_PAD_X: f32 = 12.0;
-/// v2 rows carry no border; the selected one wears a ring painted outside it.
-pub(crate) const ROW_BORDER: f32 = 0.0;
-/// The row's `gap: 11px`, between the avatar, the title column and the badge.
-pub(crate) const ROW_GAP_X: f32 = 14.0;
-/// The row's `border-radius: 10px`.
-pub(crate) const ROW_RADIUS: u8 = 14;
 /// The list container's `gap: 6px`.
 pub(crate) const ROW_GAP: f32 = 4.0;
 /// The list container's `padding: 10px`.
@@ -1940,7 +1803,6 @@ pub struct RowMarks<'a> {
 /// draws; a size stated twice would drift. `pub(crate)` for the row geometry's
 /// reason: the Sent list's rows set their two lines in these.
 pub(crate) const TITLE_SIZE: f32 = 16.0;
-pub(crate) const TITLE_GAP_Y: f32 = 3.0;
 
 /// What one drawn row reports back to [`draw_item_list`].
 struct RowOutcome {
@@ -2033,7 +1895,13 @@ fn item_row(
 ) -> RowOutcome {
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_TILE_HEIGHT), Sense::click_and_drag());
-    paint_row(ui, rect, item, selected, icon, marks, pose, response.hovered());
+    let row = kit::item_row::Row {
+        look: &row_look(item, icon),
+        title: &item.name,
+        subtitle: &row_subtitle(item),
+        tags: &row_tags(item, marks),
+    };
+    kit::item_row::paint(ui, rect, &row, selected, pose, response.hovered());
     // `click_and_drag`, not `click`: the row is both the selection control it
     // has always been AND the handle for dragging the item onto a folder.
     //
@@ -2360,52 +2228,6 @@ impl Entrance {
     }
 }
 
-/// A row's initials (spec 3.2): two words give their first letters, one word
-/// its first two, nothing a `?`; upper-cased.
-pub fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace();
-    let text: String = match (words.next(), words.next()) {
-        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect(),
-        (Some(a), None) => a.chars().take(2).collect(),
-        _ => "?".to_string(),
-    };
-    text.to_uppercase()
-}
-
-/// What a row's 44pt tile shows: the website's own icon, else the app's mark
-/// for a bank it knows, else a card's network tile, else initials on the
-/// name's colour. The same order as `detail::bank_look`, so one bank wears one
-/// icon in the list, the header, the card face and the bank list.
-pub(crate) fn row_look(item: &VaultItem, icon: Option<&egui::TextureHandle>) -> kit::avatar::Look {
-    // Spec B 1.2: a chosen colour wins over everything automatic -- the
-    // card's network tile and the website's icon -- as it does in the editor.
-    if let Some((bg, fg)) = crate::item_icon::chosen_colours(item) {
-        return kit::avatar::Look::Initials { text: initials(&item.name), bg, fg };
-    }
-    // Design 1e: a bank is the main badge and the card's network a chip on
-    // it; with no bank the network is the badge.
-    let net = card_net(item);
-    if let Some(texture) = icon {
-        match net {
-            None => return kit::avatar::Look::Favicon(texture.clone()),
-            // A card with a bank; one without keeps its network's tile.
-            Some(_) if crate::favicon::icon_domain_for(item).is_some() => {
-                return kit::avatar::Look::BankIcon { texture: texture.clone(), chip: net };
-            }
-            Some(_) => {}
-        }
-    }
-    // The stand-in until the bank's own icon has loaded, or when it has none.
-    if let Some(bank) = item_bank(item) {
-        return kit::avatar::Look::Brand { mark: Mark::Bank(bank), chip: net };
-    }
-    if let Some(net) = net {
-        return kit::avatar::Look::Brand { mark: Mark::Net(net), chip: None };
-    }
-    let (bg, fg) = kit::avatar::initials_colours(&item.name);
-    kit::avatar::Look::Initials { text: initials(&item.name), bg, fg }
-}
-
 /// A row's subtitle: a card's masked last four, or the login's username.
 /// Spec C §3: a trashed row says when it went, from `deletedDate`.
 pub(crate) fn deleted_line(item: &VaultItem, today: i64) -> Option<String> {
@@ -2460,85 +2282,6 @@ pub(crate) fn row_tags(item: &VaultItem, marks: RowMarks<'_>) -> Vec<kit::card::
     }
     tags
 }
-
-/// The selected row's lift: `0 2px 8px rgba(32,30,29,.08)`.
-const SELECTED_ROW_SHADOW: egui::Shadow =
-    egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: egui::Color32::from_rgba_premultiplied(3, 2, 2, 20) };
-
-/// Paints one row into `rect`: spec 3.1's tile, avatar, title and the
-/// subtitle line with its tags. Allocates nothing.
-#[allow(clippy::too_many_arguments)]
-fn paint_row(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    item: &VaultItem,
-    selected: bool,
-    icon: Option<&egui::TextureHandle>,
-    marks: RowMarks<'_>,
-    pose: motion::Pose,
-    hovered: bool,
-) {
-    use egui::epaint::RectShape;
-    let p = tokens::palette(ui.ctx());
-    let mut painter = ui.painter().clone();
-    painter.multiply_opacity(pose.opacity);
-    let rect = rect.translate(egui::vec2(pose.dx, pose.dy));
-    let radius = CornerRadius::same(ROW_RADIUS);
-    if selected {
-        painter.add(SELECTED_ROW_SHADOW.as_shape(rect, radius));
-        // The ring is painted INSIDE the row: outside it, the scroll area
-        // clips the first row's top edge.
-        painter.add(RectShape::new(rect, radius, p.card, Stroke::new(2.0, p.blue), egui::StrokeKind::Inside));
-    } else if hovered {
-        painter.rect_filled(rect, radius, p.hover);
-    }
-
-    let tile = egui::Rect::from_min_size(
-        egui::pos2(rect.left() + ROW_PAD_X, rect.center().y - AVATAR_SIZE / 2.0),
-        egui::Vec2::splat(AVATAR_SIZE),
-    );
-    kit::avatar::paint(&painter, tile, &row_look(item, icon), 12);
-
-    let left = tile.right() + ROW_GAP_X;
-    let width = (rect.right() - ROW_PAD_X - left).max(1.0);
-    let ctx = ui.ctx();
-    let title_h = tokens::font_height(ctx, tokens::ROW_TITLE);
-    let subtitle = row_subtitle(item);
-    let tags = row_tags(item, marks);
-    let tag_sizes: Vec<egui::Vec2> =
-        tags.iter().map(|t| kit::card::tag_size(ctx, *t, kit::card::TagSize::List)).collect();
-    let second_line = !subtitle.is_empty() || !tags.is_empty();
-    let sub_h = tokens::font_height(ctx, tokens::SUBTITLE);
-    let line_h = tag_sizes.iter().map(|s| s.y).fold(sub_h, f32::max);
-    let column_h = if second_line { title_h + TITLE_GAP_Y + line_h } else { title_h };
-    let top = rect.center().y - column_h / 2.0;
-
-    let mut title = tokens::job(tokens::ROW_TITLE, &item.name, p.ink);
-    title.wrap = egui::text::TextWrapping::truncate_at_width(width);
-    painter.galley(egui::pos2(left, top), painter.layout_job(title), p.ink);
-    if !second_line {
-        return;
-    }
-    let line_top = top + title_h + TITLE_GAP_Y;
-    let tags_width: f32 = tag_sizes.iter().map(|s| s.x).sum::<f32>() + TAG_GAP * tags.len() as f32;
-    let mut x = left;
-    if !subtitle.is_empty() {
-        let room = (width - tags_width).max(1.0);
-        let mut job = tokens::job(tokens::SUBTITLE, &subtitle, p.text_faint);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-        let galley = painter.layout_job(job);
-        let at = egui::pos2(x, line_top + (line_h - galley.size().y) / 2.0);
-        x += galley.size().x + TAG_GAP;
-        painter.galley(at, galley, p.text_faint);
-    }
-    for (tag, size) in tags.iter().zip(&tag_sizes) {
-        kit::card::paint_tag(&painter, egui::pos2(x, line_top + (line_h - size.y) / 2.0), *tag, kit::card::TagSize::List);
-        x += size.x + TAG_GAP;
-    }
-}
-
-/// Spec 3.1's subtitle row `gap: 6`.
-const TAG_GAP: f32 = 6.0;
 
 /// The inline "that move did not happen" band. Returns whether it was
 /// clicked, which dismisses it.
@@ -3747,6 +3490,8 @@ mod row_tile_tests {
     //! `RectShape`s and galleys, so fills, stroke colours, corner radii and
     //! geometry are all asserted from what egui actually emitted.
     use super::*;
+    use crate::card_brand::CardBrand;
+    use crate::kit::logos::{Bank, Mark, Net};
     use crate::theme;
     use eframe::egui::epaint::RectShape;
 

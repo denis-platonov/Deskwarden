@@ -1665,6 +1665,7 @@ pub fn build_frame_with_search(
     let (theme_at_open, text_size_at_open, hide_share_at_open) =
         (look_at_open.theme, look_at_open.text_size, look_at_open.hide_on_screen_share);
     let screen_share_applied = crate::screen_share::Applied::default();
+    use crate::system_theme::FollowWindows as _;
     let theme_follower = crate::kit::tokens::ThemeFollower::default();
     // Whether an item's DOMAIN may be sent to the icon service at all, read
     // the same way and live-editable for the same reason -- but defaulting
