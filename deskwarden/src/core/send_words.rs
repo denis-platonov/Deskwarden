@@ -15,7 +15,7 @@
 
 use crate::i18n;
 use crate::local_time::{self, LocalOffset};
-use crate::send::{deletion_instant, SendClock, SendError, SendLifetime};
+use crate::send_model::{deletion_instant, SendClock, SendError, SendLifetime};
 
 /// Sentences with nothing in them to fill. Each key's English is the exact
 /// sentence the producing module writes.
@@ -247,9 +247,10 @@ mod tests {
         let mut checked = 0;
         let mut unknown: Vec<String> = Vec::new();
         for (file, source) in [
-            ("send.rs", include_str!("../../send.rs")),
-            ("rest/send.rs", include_str!("../../rest/send.rs")),
-            ("rest/send_link.rs", include_str!("../../rest/send_link.rs")),
+            ("send.rs", include_str!("../send.rs")),
+            ("core/send_model.rs", include_str!("send_model.rs")),
+            ("rest/send.rs", include_str!("../rest/send.rs")),
+            ("rest/send_link.rs", include_str!("../rest/send_link.rs")),
         ] {
             for sentence in literals_handed_to_errors(source) {
                 // A template's holes stand for anything.
@@ -272,7 +273,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert!(unknown.is_empty(), "no key in send_ui/words.rs words these sentences, so they are English in every language:
+        assert!(unknown.is_empty(), "no key in send_words.rs words these sentences, so they are English in every language:
 {}", unknown.join("
 "));
         assert!(checked > 30, "control: the scan found only {checked} sentences, so it is not looking at the producers");
@@ -327,14 +328,14 @@ mod tests {
         assert_eq!(lifetime_label(SendLifetime::Never, &Utc), "Never");
     }
 
-    const NOW: crate::send::FixedClock = crate::send::FixedClock(1_786_408_997_148);
+    const NOW: crate::send_model::FixedClock = crate::send_model::FixedClock(1_786_408_997_148);
 
     /// The refusal for a lifetime that is not on the picker's row.
     fn choices_sentence() -> &'static str {
-        crate::send::validate_access(SendLifetime::Hours(3), None, None, &NOW).expect("an off-row lifetime is refused")
+        crate::send_model::validate_access(SendLifetime::Hours(3), None, None, &NOW).expect("an off-row lifetime is refused")
     }
 
-    use crate::send::{deletion_date, validate_access, LIFETIME_CHOICES};
+    use crate::send_model::{deletion_date, validate_access, LIFETIME_CHOICES};
 
     /// **The refusal names every lifetime the picker offers**, which is what
     /// makes a `&'static str` safe to hand-write beside an array.

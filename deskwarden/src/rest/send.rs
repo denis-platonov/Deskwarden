@@ -20,7 +20,7 @@ use crate::rest::api::{
 use crate::rest::crypto::{decrypt, encrypt, CryptoError, EncString};
 use crate::rest::send_crypto::{access_url, SendKey};
 use crate::rest::sync::VaultKeys;
-use crate::send::{validate_plan, SendClock, SendError, SendPlan, SendSummary};
+use crate::send_model::{validate_plan, SendClock, SendError, SendPlan, SendSummary};
 use serde_json::{json, Value};
 
 /// A server-ready Send body, and the key it was built with.
@@ -78,7 +78,7 @@ fn build(plan: &SendPlan, keys: &VaultKeys, now: &dyn SendClock) -> Result<Mappe
         },
         "file": Value::Null,
         "maxAccessCount": plan.max_access_count,
-        "deletionDate": crate::send::deletion_date(plan.lifetime, now),
+        "deletionDate": crate::send_model::deletion_date(plan.lifetime, now),
         "expirationDate": Value::Null,
         "password": plan.password.as_ref().map(|p| key.password_hash(p).to_string()),
         "emails": Value::Null,
@@ -225,7 +225,7 @@ pub fn create(
     keys: &VaultKeys,
     plan: &SendPlan,
     now: &dyn SendClock,
-) -> Result<crate::send::CreatedSend, SendError> {
+) -> Result<crate::send_model::CreatedSend, SendError> {
     let mapped = encrypt_plan(plan, keys, now)?;
     let answer = client
         .create_send(session, &mapped)
@@ -238,7 +238,7 @@ pub fn create(
         return Err(SendError::CreatedButUnreadable);
     };
 
-    Ok(crate::send::CreatedSend {
+    Ok(crate::send_model::CreatedSend {
         id: id.to_string(),
         name: plan.name.trim().to_string(),
         access_url: access_url(client.base_url(), access_id, mapped.key()),
@@ -246,7 +246,7 @@ pub fn create(
             .get("deletionDate")
             .and_then(Value::as_str)
             .map(str::to_string)
-            .unwrap_or_else(|| crate::send::deletion_date(plan.lifetime, now)),
+            .unwrap_or_else(|| crate::send_model::deletion_date(plan.lifetime, now)),
     })
 }
 
@@ -427,7 +427,7 @@ pub fn set_disabled(
 // ---- pushing a Send's dates out ---------------------------------------------
 
 /// One server row, as the body that writes it back with its dates moved by
-/// [`crate::send::extend_dates`] -- and the new deletion instant, for the
+/// [`crate::send_model::extend_dates`] -- and the new deletion instant, for the
 /// caller to check the server's echo against.
 ///
 /// **[`disabled_from_row`] does the writing**, handed the row with its dates
@@ -440,24 +440,24 @@ pub fn set_disabled(
 ///
 /// # Errors
 ///
-/// [`crate::send::extend_dates`]'s refusals, and [`disabled_from_row`]'s.
+/// [`crate::send_model::extend_dates`]'s refusals, and [`disabled_from_row`]'s.
 pub fn extended_from_row(
     row: &Value,
     now: &dyn SendClock,
 ) -> Result<(MappedSendUpdate, i64), SendError> {
     let mut moved = row.clone();
-    let asked = crate::send::extend_dates(&mut moved, now)?;
+    let asked = crate::send_model::extend_dates(&mut moved, now)?;
     let disabled = row.get("disabled").and_then(Value::as_bool).unwrap_or(false);
     Ok((disabled_from_row(&moved, disabled)?, asked))
 }
 
-/// Pushes one Send's dates out by [`crate::send::EXTEND_BY_DAYS`].
+/// Pushes one Send's dates out by [`crate::send_model::EXTEND_BY_DAYS`].
 ///
 /// [`set_disabled`]'s shape and its reasons: **no vault key and no
 /// `/api/sync`** -- nothing is encrypted or decrypted, only copied, with two
 /// dates moved -- a read and a write both [`Ambiguity::Safe`], and **the
 /// answer is checked**: the server's echoed deletion date must be the one
-/// asked for ([`crate::send::extend_confirmed`]), because a `200` on a request
+/// asked for ([`crate::send_model::extend_confirmed`]), because a `200` on a request
 /// that did not take would otherwise be reported as a link that now lasts
 /// longer.
 pub fn extend(
@@ -470,7 +470,7 @@ pub fn extend(
     let (update, asked) = extended_from_row(&row, now)?;
     let answer =
         client.update_send(session, id, &update).map_err(|e| map_error(e, Ambiguity::Safe))?;
-    if crate::send::extend_confirmed(&answer, asked) {
+    if crate::send_model::extend_confirmed(&answer, asked) {
         Ok(())
     } else {
         Err(SendError::Rejected(
@@ -566,7 +566,7 @@ fn vault_keys(
 pub fn create_on_active_account(
     plan: &SendPlan,
     now: &dyn SendClock,
-) -> Result<crate::send::CreatedSend, SendError> {
+) -> Result<crate::send_model::CreatedSend, SendError> {
     // Validated before anything reaches the network, so a refused plan costs
     // no round trip and answers in the composer's own sentence.
     if let Some(problem) = validate_plan(plan, now) {
@@ -839,7 +839,7 @@ pub fn receive_on_active_account(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::send::FixedClock;
+    use crate::send_model::FixedClock;
     use zeroize::Zeroizing;
 
     const NOW: FixedClock = FixedClock(1_786_408_997_148);
@@ -853,7 +853,7 @@ pub mod tests {
             name: "Wi-Fi password".to_string(),
             text: Zeroizing::new("correct-horse-battery-staple".to_string()),
             hidden: true,
-            lifetime: crate::send::SendLifetime::Hours(24 * 7),
+            lifetime: crate::send_model::SendLifetime::Hours(24 * 7),
             password: Some(Zeroizing::new("share-pw-9271".to_string())),
             max_access_count: Some(3),
         }
@@ -915,7 +915,7 @@ pub mod tests {
         assert_eq!(body["disabled"], false);
         assert_eq!(
             body["deletionDate"].as_str().expect("a deletion date"),
-            crate::send::deletion_date(crate::send::SendLifetime::Hours(24 * 7), &NOW),
+            crate::send_model::deletion_date(crate::send_model::SendLifetime::Hours(24 * 7), &NOW),
             "the two backends must stamp the same instant in the same format"
         );
         assert!(
@@ -1181,7 +1181,7 @@ pub mod tests {
         assert_eq!(body["expirationDate"], json!("2026-09-12T00:00:00.000Z"), "not a week later");
         assert_eq!(
             Some(asked),
-            crate::send::parse_iso_utc_millis("2026-09-13T00:43:17.000Z"),
+            crate::send_model::parse_iso_utc_millis("2026-09-13T00:43:17.000Z"),
             "the instant handed back is not the one written"
         );
         for field in ["type", "name", "notes", "key", "text", "file", "maxAccessCount", "hideEmail", "disabled"] {

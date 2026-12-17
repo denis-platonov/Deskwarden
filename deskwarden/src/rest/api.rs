@@ -4489,7 +4489,7 @@ mod tests {
         let mapped = crate::rest::send::encrypt_plan(
             &crate::rest::send::tests::a_plan(),
             &crate::rest::send::tests::keys(),
-            &crate::send::FixedClock(1_786_408_997_148),
+            &crate::send_model::FixedClock(1_786_408_997_148),
         )
         .expect("the plan maps");
         client.create_send(&mut session, &mapped).expect("the create answers");
@@ -4702,7 +4702,7 @@ mod tests {
         crate::rest::send::encrypt_plan(
             &crate::rest::send::tests::a_plan(),
             &crate::rest::send::tests::keys(),
-            &crate::send::FixedClock(0),
+            &crate::send_model::FixedClock(0),
         )
         .expect("the plan maps")
     }

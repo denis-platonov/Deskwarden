@@ -3293,7 +3293,7 @@ impl Sharing {
         let expired = member
             .invitation_expires
             .as_deref()
-            .and_then(crate::send::parse_iso_utc_millis)
+            .and_then(crate::send_model::parse_iso_utc_millis)
             .is_some_and(|at| at < now_millis());
         if expired {
             return Err(SharingError::Refused(invitation_expired(&email)));
@@ -3386,13 +3386,13 @@ fn person_state(member: Option<&Member>, collection_id: &str, held: &Held) -> Pe
 /// the server named, is not expired.
 fn invitation_ran_out(member: &Member, now: i64) -> bool {
     member.status == MemberStatus::Invited
-        && member.invitation_expires.as_deref().and_then(crate::send::parse_iso_utc_millis).is_some_and(|at| at < now)
+        && member.invitation_expires.as_deref().and_then(crate::send_model::parse_iso_utc_millis).is_some_and(|at| at < now)
 }
 
 /// Now, UTC milliseconds.
 pub(crate) fn now_millis() -> i64 {
-    use crate::send::SendClock;
-    crate::send::SystemClock.now_unix_millis()
+    use crate::send_model::SendClock;
+    crate::send_model::SystemClock.now_unix_millis()
 }
 
 #[cfg(test)]

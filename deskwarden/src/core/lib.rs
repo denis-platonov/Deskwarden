@@ -30,6 +30,10 @@ pub mod look;
 pub mod multi_account;
 pub mod otpauth;
 pub mod password_strength;
+/// A Bitwarden Send as both back ends see it.
+pub mod send_model;
+/// The sentences a Send's errors and dates are told in.
+pub mod send_words;
 pub mod service_token;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_http;

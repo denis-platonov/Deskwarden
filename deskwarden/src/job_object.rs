@@ -5137,9 +5137,21 @@ mod tests {
         let whole = |f: &str| {
             std::fs::read_to_string(src.join(f)).unwrap().replace("\r\n", "\n")
         };
-        let (governed, _descendants) = mod_closure(
+        let (mut governed, _descendants) = mod_closure(
             &RUNNERS.iter().map(|f| (*f).to_string()).collect::<Vec<_>>(),
             &|f| code_only(&whole(f)),
+        );
+        // ...and what a runner takes from the shared core is governed with it:
+        // `send.rs`'s model moved to `core/send_model.rs`, and code does not
+        // leave these rules by moving.
+        let in_core: Vec<String> =
+            governed.iter().flat_map(|f| core_modules_named(&code_only(&whole(f)))).collect();
+        governed.extend(in_core);
+        governed.sort();
+        governed.dedup();
+        assert!(
+            governed.contains(&"core/send_model.rs".to_string()),
+            "control: the closure no longer follows `send.rs` into the shared core"
         );
         for runner in RUNNERS {
             assert!(

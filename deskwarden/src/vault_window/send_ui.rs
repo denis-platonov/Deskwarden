@@ -84,7 +84,7 @@ use crate::theme;
 use eframe::egui::{self, CornerRadius};
 
 mod shared_page;
-pub mod words;
+pub use deskwarden_core::send_words as words;
 
 /// The Shared page's own title. The rail row now says the same word (the
 /// design has one name for the screen), so it no longer proves the PANE drew.
@@ -8077,6 +8077,14 @@ mod source_pins {
                 }
             }
         }
+        // The half of the module that lives in the shared core: the model,
+        // which `send.rs` hands on by name. Counted and pinned with the rest.
+        let model = "core/send_model.rs";
+        assert!(
+            has(model) && out.iter().any(|f| files.iter().any(|(p, t)| p == f && t.contains("deskwarden_core::send_model"))),
+            "control: `crate::send` no longer takes its model from `src/{model}`"
+        );
+        out.push(model.to_string());
         out
     }
 
@@ -10075,71 +10083,9 @@ mod source_pins {
     /// in source order. See
     /// [`the_public_surface_of_the_send_module_is_exactly_these_items`].
     const SEND_PUBLIC_SURFACE: &[&str] = &[
-        // **Re-pinned by the nine-choice lifetime pass, and a widening of
-        // nothing this wall guards.** The lifetime stopped being a `u32` of
-        // hours -- a duration cannot say "3 months" without lying about how
-        // long a month is, cannot say "the 14th of March" at all, and cannot
-        // say "never" except as a sentinel wearing a duration's clothes -- so
-        // it is an enum of the four shapes that answer is given in, with the
-        // choices, the default, the wire sentinel, the picker's bound and the
-        // two special labels beside it.
-        //
-        // Not one of these reaches a runner, an invocation or a child. They
-        // are read by `validate_access`, by `deletion_date`'s arithmetic and
-        // by the control that draws them; the enum's two `impl` methods below
-        // are civil-date arithmetic and nothing else.
-        "send.rs: pub enum SendLifetime {",
-        "send.rs: pub const LIFETIME_CHOICES: [Option<SendLifetime>; 9] = [",
-        "send.rs: pub const DEFAULT_LIFETIME: SendLifetime = SendLifetime::Hours(24 * 7);",
-        "send.rs: pub const NEVER_DELETION_DATE: &str = \" \";",
-        "send.rs: pub const MAX_PICKED_MONTHS: u32 = 12;",
-        "send.rs: pub struct SendPlan {",
-        "send.rs: pub name: String,",
-        "send.rs: pub text: Zeroizing<String>,",
-        "send.rs: pub hidden: bool,",
-        "send.rs: pub lifetime: SendLifetime,",
-        "send.rs: pub password: Option<Zeroizing<String>>,",
-        "send.rs: pub max_access_count: Option<u32>,",
-        "send.rs: pub fn validate_plan(plan: &SendPlan, now: &dyn SendClock) -> Option<&'static str> {",
-        // **Added by the design §5a Access block, deliberately, and it is the
-        // second and last item that work adds to this wall.** It is
-        // `validate_plan`'s own last three rules, split out so that
-        // `record_ui`'s composer -- which has an Access block and no name or
-        // body yet, because the record is re-resolved by id at submit time --
-        // can run exactly the rules that apply to it. The two alternatives
-        // were both worse and are written out on the function: restate the
-        // three sentences in `record_ui`, or hand `validate_plan` an invented
-        // name and body, which meant cloning a share password out of a
-        // `Zeroizing` buffer on every frame that validated.
-        //
-        // It is not a door in the sense this list guards. It takes three
-        // scalars and a `&str`, returns a `&'static str`, reaches no runner,
-        // no invocation and no child, and `validate_plan` -- already on this
-        // list, one line up -- is now written in terms of it.
-        "send.rs: pub fn validate_access(",
-        "send.rs: pub trait SendClock {",
-        "send.rs: pub struct FixedClock(pub i64);",
-        "send.rs: pub struct SystemClock;",
-        // Re-pinned by `2026-08-30-sends-without-the-cli`, and a
-        // widening of exactly nothing that this wall guards: it computes
-        // a date string and reaches no runner, no invocation and no
-        // child. It went from private to `pub(crate)` so that
-        // `crate::rest::send` stamps the SAME instant in the SAME format
-        // as the CLI path, rather than growing a second copy of the
-        // arithmetic that the two backends could then disagree over.
-        "send.rs: pub(crate) fn deletion_date(lifetime: SendLifetime, now: &dyn SendClock) -> String {",
-        // The instant behind `deletion_date`, which the Send words file reads to say the day.
-        "send.rs: pub(crate) fn deletion_instant(lifetime: SendLifetime, now: &dyn SendClock) -> Option<i64> {",
-        // The enum's own two methods, and the window the calendar offers.
-        // `on_local_day` is the single place a picked `(year, month, day)`
-        // becomes an instant; `local_day` is the inverse, for a calendar that
-        // has to open on the answer already in force; `pickable_window` is the
-        // bound `validate_access` enforces, stated once so the control and the
-        // validator cannot disagree. All three are integer arithmetic over a
-        // clock and an offset that are both injected.
-        "send.rs: pub fn on_local_day(year: i64, month: u32, day: u32, zone: &dyn LocalOffset) -> Self {",
-        "send.rs: pub fn local_day(self, now: &dyn SendClock, zone: &dyn LocalOffset) -> Option<(i64, u32, u32)> {",
-        "send.rs: pub fn pickable_window(",
+        // The model, handed on from `core/send_model.rs`, whose own items are
+        // pinned at the end of this list.
+        "send.rs: pub use deskwarden_core::send_model::{",
         "send.rs: pub struct SendInvocation {",
         "send.rs: pub fn args(&self) -> &[String] {",
         "send.rs: pub fn stdin_json_b64(&self) -> &str {",
@@ -10155,81 +10101,10 @@ mod source_pins {
         // `SendInvocation` starts no process, and there is still no `pub`
         // implementation of `SendRunner` in this crate to hand one to.
         "send.rs: pub fn receive_invocation(url: &str, password: Option<&str>) -> SendInvocation {",
-        "send.rs: pub struct CreatedSend {",
-        "send.rs: pub id: String,",
-        "send.rs: pub name: String,",
-        "send.rs: pub access_url: String,",
-        "send.rs: pub deletion_date: String,",
-        "send.rs: pub struct SendSummary {",
-        "send.rs: pub id: String,",
-        "send.rs: pub name: String,",
-        "send.rs: pub access_url: String,",
-        "send.rs: pub deletion_date: String,",
-        "send.rs: pub is_file: bool,",
-        // **The five fields and two functions the §5b/§5c states pass adds,
-        // deliberately, and it is the whole of what that work adds to this
-        // wall.**
-        //
-        // The five fields are the server's own answer, which this client
-        // already received on every `bw send list` and every `GET /api/sends`
-        // and then dropped on the floor. They are read by
-        // `send_state` below them and by the row's subtitle, and not one of
-        // them reaches a runner, an invocation or a child -- they are two
-        // integers, two flags and a date string.
-        //
-        // **`has_password` is a `bool` where the wire carries a hash**, and
-        // that is a narrowing rather than a widening: the server's `password`
-        // field is a credential verifier, so the choice was between a new
-        // `String` on a type whose `Debug` is hand-written precisely because
-        // it already carries one secret, and the single bit the screen
-        // actually draws. It is the bit.
-        "send.rs: pub max_access_count: Option<u32>,",
-        "send.rs: pub access_count: u32,",
-        "send.rs: pub disabled: bool,",
-        "send.rs: pub expiration_date: String,",
-        "send.rs: pub has_password: bool,",
-        // The derivation and its four answers. A pure function of a summary
-        // and a clock, returning a fieldless enum: no runner, no invocation,
-        // no child, and nothing behind the door but four comparisons. It is
-        // `pub` rather than `pub(crate)` for the reason `lifetime_label`
-        // above it is -- the screen that draws the pill is a different module
-        // -- and it is in THIS module rather than in `send_ui` so that the
-        // rule lives beside the fields it reads.
-        "send.rs: pub enum SendState {",
-        // **`is_live`, added with `Opened`, deliberately.** A `bool` read off
-        // a fieldless enum: "does this link still answer" asked once, rather
-        // than `== Waiting` in five places that would each have called an
-        // opened link dead. No runner, no invocation, no child.
-        "send.rs: pub fn is_live(self) -> bool {",
-        "send.rs: pub fn send_state(send: &SendSummary, now: &dyn SendClock) -> SendState {",
-        // **Moved here from `send_ui`, and the move is the point.** It was
-        // the Sends screen's own date parser, and `send_state` needs the same
-        // bytes read the same way against the same clock. Two parsers for one
-        // wire format agree only by coincidence, which is the exact reason
-        // `lifetime_label` is on this list a few rows up. `send_ui`
-        // re-exports this one under its old name, so `record_ui` -- the only
-        // caller outside that file -- is untouched.
-        //
-        // Integer arithmetic over a `&str` and one call to
-        // `crate::local_time::days_from_civil`, which this file already made
-        // for the other direction.
-        "send.rs: pub fn parse_iso_utc_millis(text: &str) -> Option<i64> {",
-        // Re-pinned deliberately. `ElidedAccessUrl` is a zero-sized `Debug`
-        // stand-in and NOT a door out of the module in the sense this wall
-        // guards: it carries no data, reaches no `bw` child, and its whole
-        // behaviour is to write one sentence saying a URL was withheld. It
-        // was widened from private to `pub(crate)` so the vault window's
-        // `SendCreateReport` -- which holds a copy of an access URL and used
-        // to derive `Debug` over it -- elides that URL through the same type,
-        // rather than growing a second stand-in beside a second copy of the
-        // "do not split on `#`" reasoning.
-        "send.rs: pub(crate) struct ElidedAccessUrl;",
         "send.rs: pub struct RawOutput {",
         "send.rs: pub exit_code: Option<i32>,",
         "send.rs: pub stdout: String,",
         "send.rs: pub stderr: String,",
-        "send.rs: pub enum SendError {",
-        "send.rs: pub fn is_ambiguous(&self) -> bool {",
         "send.rs: pub fn classify_failure(exit_code: Option<i32>, stdout: &str, stderr: &str) -> SendError {",
         "send.rs: pub fn parse_created_send(stdout: &str) -> Result<CreatedSend, SendError> {",
         "send.rs: pub fn parse_send_list(stdout: &str) -> Result<Vec<SendSummary>, SendError> {",
@@ -10237,17 +10112,6 @@ mod source_pins {
         "send.rs: pub fn create_send<R: SendRunner>(",
         "send.rs: pub(crate) fn list_sends<R: SendRunner>(runner: &R) -> Result<Vec<SendSummary>, SendError> {",
         "send.rs: pub fn delete_send<R: SendRunner>(runner: &R, id: &str) -> Result<(), SendError> {",
-        // **Added by design 5b's Extend, deliberately, and none of the three
-        // is a door in the sense this wall guards.** The period is a number.
-        // `extend_dates` moves two date strings on a JSON object it is handed
-        // and `extend_confirmed` reads one back; both are `pub(crate)` for
-        // `deletion_date`'s reason, so `crate::rest::send` extends through the
-        // same arithmetic as the CLI path rather than a second copy of it.
-        // None reaches a runner, an invocation or a child -- the generic
-        // `extend_send` beside them is private, like `receive_send`.
-        "send.rs: pub const EXTEND_BY_DAYS: i64 = 7;",
-        "send.rs: pub(crate) fn extend_dates(",
-        "send.rs: pub(crate) fn extend_confirmed(answer: &serde_json::Value, asked: i64) -> bool {",
         "send.rs: pub const SEND_TIMEOUT: Duration = Duration::from_secs(60);",
         "send.rs: pub enum WaitDecision {",
         "send.rs: pub fn wait_decision(exited: bool, elapsed: Duration, cap: Duration) -> WaitDecision {",
@@ -10295,6 +10159,163 @@ mod source_pins {
         // authenticated. Its one caller is sealed by
         // `extend_is_one_worker_verb_and_one_door_on_each_backend`.
         "send.rs: pub fn cli_send_extend(",
+        // **Re-pinned by the nine-choice lifetime pass, and a widening of
+        // nothing this wall guards.** The lifetime stopped being a `u32` of
+        // hours -- a duration cannot say "3 months" without lying about how
+        // long a month is, cannot say "the 14th of March" at all, and cannot
+        // say "never" except as a sentinel wearing a duration's clothes -- so
+        // it is an enum of the four shapes that answer is given in, with the
+        // choices, the default, the wire sentinel, the picker's bound and the
+        // two special labels beside it.
+        //
+        // Not one of these reaches a runner, an invocation or a child. They
+        // are read by `validate_access`, by `deletion_date`'s arithmetic and
+        // by the control that draws them; the enum's two `impl` methods below
+        // are civil-date arithmetic and nothing else.
+        "core/send_model.rs: pub enum SendLifetime {",
+        "core/send_model.rs: pub const LIFETIME_CHOICES: [Option<SendLifetime>; 9] = [",
+        "core/send_model.rs: pub const DEFAULT_LIFETIME: SendLifetime = SendLifetime::Hours(24 * 7);",
+        "core/send_model.rs: pub const NEVER_DELETION_DATE: &str = \" \";",
+        "core/send_model.rs: pub const MAX_PICKED_MONTHS: u32 = 12;",
+        // Two limits and three sentences, private while the tests that read
+        // them were in the same file.
+        "core/send_model.rs: pub const LIFETIME_CHOICES_SENTENCE: &str =",
+        "core/send_model.rs: pub const LIFETIME_DATE_PASSED: &str = \" \";",
+        "core/send_model.rs: pub const LIFETIME_DATE_TOO_FAR: &str =",
+        "core/send_model.rs: pub const MAX_NAME_LEN: usize = 200;",
+        "core/send_model.rs: pub const MAX_TEXT_LEN: usize = 100_000;",
+        "core/send_model.rs: pub struct SendPlan {",
+        "core/send_model.rs: pub name: String,",
+        "core/send_model.rs: pub text: Zeroizing<String>,",
+        "core/send_model.rs: pub hidden: bool,",
+        "core/send_model.rs: pub lifetime: SendLifetime,",
+        "core/send_model.rs: pub password: Option<Zeroizing<String>>,",
+        "core/send_model.rs: pub max_access_count: Option<u32>,",
+        // Private in effect: what `SendInvocation`'s `Debug` prints in place of
+        // a secret, a count of its bytes.
+        "core/send_model.rs: pub struct Redacted(pub usize);",
+        "core/send_model.rs: pub fn validate_plan(plan: &SendPlan, now: &dyn SendClock) -> Option<&'static str> {",
+        // **Added by the design §5a Access block, deliberately, and it is the
+        // second and last item that work adds to this wall.** It is
+        // `validate_plan`'s own last three rules, split out so that
+        // `record_ui`'s composer -- which has an Access block and no name or
+        // body yet, because the record is re-resolved by id at submit time --
+        // can run exactly the rules that apply to it. The two alternatives
+        // were both worse and are written out on the function: restate the
+        // three sentences in `record_ui`, or hand `validate_plan` an invented
+        // name and body, which meant cloning a share password out of a
+        // `Zeroizing` buffer on every frame that validated.
+        //
+        // It is not a door in the sense this list guards. It takes three
+        // scalars and a `&str`, returns a `&'static str`, reaches no runner,
+        // no invocation and no child, and `validate_plan` -- already on this
+        // list, one line up -- is now written in terms of it.
+        "core/send_model.rs: pub fn validate_access(",
+        "core/send_model.rs: pub trait SendClock {",
+        "core/send_model.rs: pub struct FixedClock(pub i64);",
+        "core/send_model.rs: pub struct SystemClock;",
+        // Re-pinned by `2026-08-30-sends-without-the-cli`, and a
+        // widening of exactly nothing that this wall guards: it computes
+        // a date string and reaches no runner, no invocation and no
+        // child. It went from private to `pub(crate)` so that
+        // `crate::rest::send` stamps the SAME instant in the SAME format
+        // as the CLI path, rather than growing a second copy of the
+        // arithmetic that the two backends could then disagree over.
+        "core/send_model.rs: pub fn deletion_date(lifetime: SendLifetime, now: &dyn SendClock) -> String {",
+        // The instant behind `deletion_date`, which the Send words file reads to say the day.
+        "core/send_model.rs: pub fn deletion_instant(lifetime: SendLifetime, now: &dyn SendClock) -> Option<i64> {",
+        // The enum's own two methods, and the window the calendar offers.
+        // `on_local_day` is the single place a picked `(year, month, day)`
+        // becomes an instant; `local_day` is the inverse, for a calendar that
+        // has to open on the answer already in force; `pickable_window` is the
+        // bound `validate_access` enforces, stated once so the control and the
+        // validator cannot disagree. All three are integer arithmetic over a
+        // clock and an offset that are both injected.
+        "core/send_model.rs: pub fn on_local_day(year: i64, month: u32, day: u32, zone: &dyn LocalOffset) -> Self {",
+        "core/send_model.rs: pub fn local_day(self, now: &dyn SendClock, zone: &dyn LocalOffset) -> Option<(i64, u32, u32)> {",
+        "core/send_model.rs: pub fn pickable_window(",
+        "core/send_model.rs: pub struct CreatedSend {",
+        "core/send_model.rs: pub id: String,",
+        "core/send_model.rs: pub name: String,",
+        "core/send_model.rs: pub access_url: String,",
+        "core/send_model.rs: pub deletion_date: String,",
+        "core/send_model.rs: pub struct SendSummary {",
+        "core/send_model.rs: pub id: String,",
+        "core/send_model.rs: pub name: String,",
+        "core/send_model.rs: pub access_url: String,",
+        "core/send_model.rs: pub deletion_date: String,",
+        "core/send_model.rs: pub is_file: bool,",
+        // **The five fields and two functions the §5b/§5c states pass adds,
+        // deliberately, and it is the whole of what that work adds to this
+        // wall.**
+        //
+        // The five fields are the server's own answer, which this client
+        // already received on every `bw send list` and every `GET /api/sends`
+        // and then dropped on the floor. They are read by
+        // `send_state` below them and by the row's subtitle, and not one of
+        // them reaches a runner, an invocation or a child -- they are two
+        // integers, two flags and a date string.
+        //
+        // **`has_password` is a `bool` where the wire carries a hash**, and
+        // that is a narrowing rather than a widening: the server's `password`
+        // field is a credential verifier, so the choice was between a new
+        // `String` on a type whose `Debug` is hand-written precisely because
+        // it already carries one secret, and the single bit the screen
+        // actually draws. It is the bit.
+        "core/send_model.rs: pub max_access_count: Option<u32>,",
+        "core/send_model.rs: pub access_count: u32,",
+        "core/send_model.rs: pub disabled: bool,",
+        "core/send_model.rs: pub expiration_date: String,",
+        "core/send_model.rs: pub has_password: bool,",
+        // The derivation and its four answers. A pure function of a summary
+        // and a clock, returning a fieldless enum: no runner, no invocation,
+        // no child, and nothing behind the door but four comparisons. It is
+        // `pub` rather than `pub(crate)` for the reason `lifetime_label`
+        // above it is -- the screen that draws the pill is a different module
+        // -- and it is in THIS module rather than in `send_ui` so that the
+        // rule lives beside the fields it reads.
+        "core/send_model.rs: pub enum SendState {",
+        // **`is_live`, added with `Opened`, deliberately.** A `bool` read off
+        // a fieldless enum: "does this link still answer" asked once, rather
+        // than `== Waiting` in five places that would each have called an
+        // opened link dead. No runner, no invocation, no child.
+        "core/send_model.rs: pub fn is_live(self) -> bool {",
+        "core/send_model.rs: pub fn send_state(send: &SendSummary, now: &dyn SendClock) -> SendState {",
+        // **Moved here from `send_ui`, and the move is the point.** It was
+        // the Sends screen's own date parser, and `send_state` needs the same
+        // bytes read the same way against the same clock. Two parsers for one
+        // wire format agree only by coincidence, which is the exact reason
+        // `lifetime_label` is on this list a few rows up. `send_ui`
+        // re-exports this one under its old name, so `record_ui` -- the only
+        // caller outside that file -- is untouched.
+        //
+        // Integer arithmetic over a `&str` and one call to
+        // `crate::local_time::days_from_civil`, which this file already made
+        // for the other direction.
+        "core/send_model.rs: pub fn parse_iso_utc_millis(text: &str) -> Option<i64> {",
+        // Re-pinned deliberately. `ElidedAccessUrl` is a zero-sized `Debug`
+        // stand-in and NOT a door out of the module in the sense this wall
+        // guards: it carries no data, reaches no `bw` child, and its whole
+        // behaviour is to write one sentence saying a URL was withheld. It
+        // was widened from private to `pub(crate)` so the vault window's
+        // `SendCreateReport` -- which holds a copy of an access URL and used
+        // to derive `Debug` over it -- elides that URL through the same type,
+        // rather than growing a second stand-in beside a second copy of the
+        // "do not split on `#`" reasoning.
+        "core/send_model.rs: pub struct ElidedAccessUrl;",
+        "core/send_model.rs: pub enum SendError {",
+        "core/send_model.rs: pub fn is_ambiguous(&self) -> bool {",
+        // **Added by design 5b's Extend, deliberately, and none of the three
+        // is a door in the sense this wall guards.** The period is a number.
+        // `extend_dates` moves two date strings on a JSON object it is handed
+        // and `extend_confirmed` reads one back; both are `pub(crate)` for
+        // `deletion_date`'s reason, so `crate::rest::send` extends through the
+        // same arithmetic as the CLI path rather than a second copy of it.
+        // None reaches a runner, an invocation or a child -- the generic
+        // `extend_send` beside them is private, like `receive_send`.
+        "core/send_model.rs: pub const EXTEND_BY_DAYS: i64 = 7;",
+        "core/send_model.rs: pub fn extend_dates(",
+        "core/send_model.rs: pub fn extend_confirmed(answer: &serde_json::Value, asked: i64) -> bool {",
     ];
 
     /// **Nothing waits on the Sends channel from the frame's own thread.**

@@ -189,6 +189,7 @@ pub mod screen_share;
 /// `Challenge`, which stays on the sign-in worker thread.
 pub mod second_factor_ui;
 pub mod send;
+pub use deskwarden_core::send_model;
 /// Who may call what, for the local vault service: one pure function over a
 /// method, a path and a credential. Binds nothing, and speaks `bw serve`'s
 /// API rather than a new one.

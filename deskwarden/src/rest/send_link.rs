@@ -25,7 +25,7 @@
 //! caller of the one host reader this crate has, and not a fourth copy of it.
 
 use crate::rest::send_crypto::SendKey;
-use crate::send::SendError;
+use crate::send_model::SendError;
 
 /// Bitwarden's send key is 128 bits, so its fragment is 22 unpadded base64url
 /// characters. Not a parameter: see [`SendKey`]'s own note on the length.

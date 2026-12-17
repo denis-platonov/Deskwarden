@@ -1434,7 +1434,9 @@ mod tests {
         /// does not open a window" is a decision someone has to make; a module
         /// missing from BOTH lists fails below rather than being quietly
         /// unguarded.
-        const OPENS_NO_WINDOW: [&str; 112] = [
+        const OPENS_NO_WINDOW: [&str; 113] = [
+            // What a Send is: dates, states and refusals.
+            "send_model",
             // How a secret is wrapped on disk, what the vault cache asks of
             // Windows, and the watcher's report as a plain record.
             "at_rest",

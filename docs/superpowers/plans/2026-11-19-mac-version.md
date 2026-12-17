@@ -82,7 +82,9 @@ Each is one Windows module today; each gets a macOS twin.
      **Done 2026-12-16.** Five became core modules (`chord`, `fill_shortcut`, `look`, `multi_account`, `totp`). The rest depend on the vault model, so they sit in app files that will move with it: `item_facts`, `direct_login`, `uri_match` and `lock_reason`. Colours stay in `kit::tokens` (`Palette::of`, `SidebarPalette::of`), and what a shortcut types stays in `app` (`ShortcutChoice`).
   2. Real system calls, to hand in from the app: `protect` / `unprotect` (`session_store`), the app folders (`app_profile`), the key-credential check (`vault_disk_cache`), `fill_recall::rekey_production`.
      **Done 2026-12-16.** `core::at_rest::AtRest` is the wrapping, passed by value; `session_store::DPAPI` is Windows' and the Mac's will be a Keychain key. `app_profile`'s names, rules and folders are in the core, its kernel objects in the app. `disk_cache_env` holds what the vault cache asks of Windows. `fill_recall` needed no hook: it moved whole, with `window_event`.
-  3. `send` and `vault_export` start `bw` inside a job object; they wait for M1's `ChildProcesses` trait.
+  3. `send` mixed what a Send is with the code that runs `bw`.
+     **Done 2026-12-16.** `send_model` and `send_words` are in the core; `send` keeps the invocations and the private runner, and waits for M1's `ChildProcesses` with `vault_export`. Every guard on `send` now reads both halves.
+- **M0d, next:** nothing in the server, vault, cache and settings block names Windows or egui any more, so it can move in one piece: `accounts`, `backend_policy`, `change_feed`, `daemon_link`, `direct_login`, `favicon`, `item_facts`, `key_sequence`, `password_gen`, `record`, `rest`, `sent_history`, `settings`, `sharing_state`, `uri_match`, `user_key_store`, `vault_backend`, `vault_bridge`, `vault_cache` and `vault_disk_cache`. What is left is in their tests: the allocator probe lives in `login_ui`, and a few name `hotkey`, `session_store`, `vault_api` and `vault_host`.
 
 ## What will differ on macOS
 
