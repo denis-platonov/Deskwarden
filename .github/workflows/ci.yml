@@ -277,7 +277,7 @@ jobs:
   # GitHub's runner always, never the self-hosted switch: that one is Windows.
   core-on-mac:
     name: Shared core on macOS
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 

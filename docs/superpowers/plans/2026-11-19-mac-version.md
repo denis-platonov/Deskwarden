@@ -59,7 +59,7 @@ Each is one Windows module today; each gets a macOS twin.
 | `Updater` | own downloader + Inno installer (`updater`, `update_panel`) | Sparkle 2 (EdDSA-signed appcast), or the same own downloader replacing the `.app` — decide in M7 |
 | `CliPath` — where `bw` lives / how it is verified | `bw_path`, `bw_acquire` (Authenticode) | `bw` from Bitwarden's macOS zip, verified by its Apple code signature |
 
-## Phases (each ends green on Windows CI; from M2 also on a `macos-14` runner)
+## Phases (each ends green on Windows CI; from M2 also on a `macos-15` runner)
 
 - **M0 — Workspace split on Windows, no behaviour change.** Move `core` modules first (they already touch no OS), then `ui`. Guard tests for the no-OS rule. Every existing test moves with its module. Done when `cargo test --workspace` on Windows equals today's counts.
 - **M1 — Traits, Windows behind them.** Introduce `deskwarden-platform`; move each Windows module into `deskwarden-win` behind its trait, one trait per commit. `ui` and `app` call traits only. Done when the guard test passes and the 0.x/1.0 behaviour suite is unchanged.

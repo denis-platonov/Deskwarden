@@ -54,7 +54,7 @@ the Mac plan already takes:
    so the ticket travels with the app and Gatekeeper opens it offline.
 4. **DMG** (a universal arm64 + x86_64 `.app`, Applications link, a signed and
    notarized disk image) attached to the GitHub release next to the Windows
-   installer; the release workflow gets a `macos-14` job (Mac plan M7).
+   installer; the release workflow gets a `macos-15` job (Mac plan M7).
 5. **Updates**: Sparkle 2 (EdDSA-signed appcast) or the app's own downloader
    replacing the `.app` (open decision 1 in the Mac plan). Both are allowed
    outside the store.
@@ -77,7 +77,7 @@ default on current macOS, so notarization is not optional.
   signing request made on a Mac; an **App Store Connect API key** (or an
   app-specific password) for `notarytool`; a registered **bundle identifier**
   (for example `app.deskwarden.mac`, owner's choice: it is permanent).
-- A **Mac** to build and sign on (or a `macos-14` GitHub runner holding the
+- A **Mac** to build and sign on (or a `macos-15` GitHub runner holding the
   certificate and API key as repository secrets; the owner decides whether to
   put signing secrets in CI).
 
