@@ -426,6 +426,15 @@ impl MasterKey {
         Self(Zeroizing::new(bytes))
     }
 
+    /// [`MasterKey::from_bytes`], for a test in another crate that needs a key
+    /// with no login behind it. The production constructor stays
+    /// `pub(crate)`; this exists only under `cfg(test)` or the `test-support`
+    /// feature, which nothing outside a test target turns on.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture_from_bytes(bytes: [u8; MASTER_KEY_LEN]) -> Self {
+        Self::from_bytes(bytes)
+    }
+
     /// **Key stretching**: HKDF-SHA256 *expand* over the master key.
     ///
     /// Expand only -- there is no extract step, and that is correct rather
@@ -1129,38 +1138,18 @@ fn divide_in_place(number: &mut [u8], divisor: u32) -> u32 {
 
 #[cfg(test)]
 pub mod tests {
+    pub use super::fixtures::*;
     use super::*;
     use std::str::FromStr;
 
-    // ---- fixtures shared with `rest::sync`'s tests -------------------------
+    // ---- fixtures ------------------------------------------------------------
     //
-    // `pub` on this module, and on the six items below, exists for one
-    // reason: the sync mapper's tests need to *build* ciphertext, and every
-    // field this type has is private to this file. The alternatives were both
-    // worse -- widening `SymmetricKey`'s production API with a
-    // bytes-out accessor nothing in the app would call, or a `cfg(test)` seam
-    // in production code, which this crate bans outright. Test helpers
-    // sharing a `pub mod tests` is neither: no production item changed
-    // visibility, and nothing outside a test build compiles.
-    //
-    // Nothing here is reachable from the shipped binary.
-
-    /// Hex to bytes, for transcribing a published vector unchanged.
-    pub fn hex(text: &str) -> Vec<u8> {
-        assert!(text.len().is_multiple_of(2), "a hex vector has an even number of digits");
-        (0..text.len() / 2)
-            .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).expect("hex digits"))
-            .collect()
-    }
-
-    /// Standard base64 with padding. The inverse of the crate's
-    /// [`base64_from`], used only to *build* the `EncString` text a fixture
-    /// is parsed from.
-    fn b64(bytes: &[u8]) -> String {
-        let mut out = String::new();
-        crate::record::seal::base64_into(&mut out, bytes);
-        out
-    }
+    // The helpers other modules' tests build ciphertext with -- `hex`,
+    // `key_from_64`, `seal`, `base64` and the OpenSSL fixture key -- are in
+    // [`fixtures`] below, re-exported here under the paths they have always
+    // had. They moved so the app's tests, which stand up the same fake
+    // servers, can use them: this module is compiled only for this crate's own
+    // tests, `fixtures` also under the `test-support` feature.
 
     #[test]
     fn the_hex_helper_is_not_the_thing_under_test() {
@@ -1479,48 +1468,6 @@ pub mod tests {
 
     // ---- EncString parsing ------------------------------------------------
 
-    /// A valid type-2 string, assembled from the NIST vector so that its
-    /// ciphertext is not this file's invention.
-    /// A [`SymmetricKey`] from 64 known bytes: the first 32 the encryption
-    /// key, the last 32 the MAC key. The split
-    /// `a_protected_keys_plaintext_is_the_encryption_key_then_the_mac_key`
-    /// pins against Bitwarden's own vector.
-    pub fn key_from_64(bytes: &[u8; SYMMETRIC_KEY_LEN]) -> SymmetricKey {
-        SymmetricKey::from_64(bytes).expect("64 bytes is exactly a symmetric key")
-    }
-
-    /// Seals bytes into a type-2 `EncString`, the way a Bitwarden server's
-    /// stored value looks.
-    ///
-    /// **This is production [`encrypt`]'s output, not a second
-    /// implementation of it.** It calls [`encrypt_with_iv`] -- the whole of
-    /// `encrypt` below the IV generation -- and renders the result with
-    /// [`EncString`]'s own `Display`, so a fixture and the real encryptor
-    /// cannot drift apart. It used to be a separate encryptor, written when
-    /// this module was decrypt-only; that is no longer true and the copy is
-    /// gone.
-    ///
-    /// It still proves nothing about whether *Bitwarden* arranges an
-    /// `EncString` this way -- that question is answered, as far as it can
-    /// be, by the published vectors above, and what is left of it is listed
-    /// in `the_composition_is_still_not_fully_pinned_and_here_is_what_is_left`.
-    /// What it is for is building a payload the *mapper* can be tested
-    /// against.
-    ///
-    /// The IV is fixed rather than random: a fixture wants to be
-    /// reproducible, and nothing here is protecting anything.
-    pub fn seal(key: &SymmetricKey, plain: &[u8]) -> String {
-        encrypt_with_iv(key, [0x5au8; BLOCK], plain)
-            .expect("a padded plaintext is always whole blocks")
-            .to_string()
-    }
-
-    /// Base64 with padding, exported alongside [`seal`] so a caller can build
-    /// a type-4 string out of the OpenSSL fixture below.
-    pub fn base64(bytes: &[u8]) -> String {
-        b64(bytes)
-    }
-
     fn nist_backed_enc_string(mac_key: &[u8; 32]) -> (SymmetricKey, String) {
         let enc_key: [u8; 32] = hex(NIST_KEY).try_into().expect("32 bytes");
         let iv = hex(NIST_IV);
@@ -1676,72 +1623,6 @@ pub mod tests {
         };
         assert!(matches!(decrypt_rsa(&[0; 8], &sym), Err(CryptoError::Unsupported(_))));
     }
-
-    /// A throwaway RSA-2048 private key in PKCS#8 DER, generated with
-    /// **OpenSSL** for `rsa_oaep_sha1_opens_a_ciphertext_openssl_produced`:
-    /// `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`, then
-    /// `openssl pkcs8 -topk8 -nocrypt -outform DER`. The second step is not
-    /// decoration: `genpkey -outform DER` emits a **PKCS#1** `RSAPrivateKey`,
-    /// which [`decrypt_rsa`] refuses -- as it should, and as this test
-    /// observed before the key was converted.
-    ///
-    /// It guards nothing and exists only in this file.
-    pub const ORG_KEY_PRIVATE_PKCS8_DER: &str = concat!(
-        "308204be020100300d06092a864886f70d0101010500048204a8308204a40201",
-        "000282010100bca69338a4fdb8d0ccf16c0c1c02f8ffa5ec1b20376b43b28b34",
-        "dbbce1dd377487dbe11b36075941a6c9fe418affc3081e790fa792d2f6dd36de",
-        "0152d1739ecb8f6c9963e3f016c3d94c8cb7ee74f83ee29521caf6c1cbcb0e4b",
-        "d28fe1864519e2b1acf45402a740c7fdb893c28906aa27bd0615a25370dfdbb1",
-        "0bd35a5ee6643504c5d551a047acd05fa60d50e135d54f27ad5a2ae708b939b4",
-        "7d7a760b43ab99a505f70ca10c782eaa512797019cf667f26780b7b00dfd26d6",
-        "27ce053784d97207aac954af97cc2bbe1a47a1327c7837f7f665cbe36bfe20b3",
-        "fb0594f753f7b316db286ec5f9b23bab3227286bd25ef9e3041d79e48668e7b1",
-        "488f9626fd990203010001028201004a8ae79172606f2ed24c730d35e456cf6d",
-        "98a5ff4ce6ad91574043b396ebfa85a94950e197afbfad1962a77cee97b150fb",
-        "f98a1e04fe275db1d8775d6a35ed8131e30f9950f0058ecdc659b4341d341a65",
-        "1dd884828c8122733bb2aff7c53e78c402c0fcaa5582112ef52a81f8547cb5af",
-        "8e1961630ae5870f201e341d79723f674d7b1d50dab8642e272241196486b7da",
-        "f90dab6528997e7bb221e092455c48d4948c5fe3d256432b1e615d20660cd0a3",
-        "7a9d21179597921977e9f893bdc2fb30a63e03f76b62d1af1cc4bcb29658df0d",
-        "940f10f42afca38d1a732a516edc66a237a75c4afc3a47c3e1e73bf03369d076",
-        "7dec6f2d9146beeb9a969f989061a102818100f8f12ac269ba0e082e5f271644",
-        "ac9427a7a94a0d97937859ca3e523e56f2de2306b3732eca06784fcee0534d40",
-        "873d71ca02b21e40edd7cf8c3a18ac1d28766cfd43c72f7c76159e81b19be040",
-        "a2edb1147271ba909481f7a3c00457a7b904e2bddc977c5c42fccacade0c93b8",
-        "62cfb20a781b66ca4904b379f659960fe988db02818100c1ffcf7add38efb57e",
-        "10779b96b5393df7fe6bcbe0143acfaf83cbac394b0691d186b825578a1bbc2b",
-        "e4c1df10c5b0ac3c64464fd50aa9912993901dbcd0bfe1dcbfa1b36a24d854df",
-        "2169d3bb29a94c18d07208c207f767bf025ac12d9b7e3ddbdba9930ede5bd8ab",
-        "776320372dd82b12dd28a4b6b87d0a6c22327e0030b39b02818100e2c33c420f",
-        "f0ed2b42a266868053fc390b1ec8580d44c6127489c47d08d2feca45265dbbb7",
-        "47a17c8164123d82942ec262538650ccb05b2fb1fa91d2e6549f5bb4707316ac",
-        "771c4660b99ad5f1caf85d9fd488087bfeeb4cdb1ae459bc6c6b28e7edf307d3",
-        "3b29eec850f07ff72bfb29a123bb422cedca9c7a728f34849624950281810088",
-        "66937c00952abd823093d85a837b06de1a0db2e00f79365362a84ea44de3059d",
-        "bb4a383f2f84c6ae59fe1217d9d7999230b2db28a0818ee61bb1a5a6ff631aac",
-        "3a34b850362dc0a6cdf8797d4c1293c592b1cb0499d3532792c13ab8156f1291",
-        "460619b6c792ee69c8dc7267399d96d3819a350d9ff392e36abbf3a9b0946702",
-        "818043aba77daf1feec0386385cc678f2ca09382657d23649da0d7b5fc22e277",
-        "da3e4676611049e8904a766f134983434e6a847013eaf660d6735226713fe836",
-        "21fa9dad6390a2d6ae4cab8a16f4291017a94f1501013cc5f7e77e41eae3be04",
-        "5d396e345fa34b0915e3f66f17760343869308500e4a4e43c30aaae69adc550c",
-        "71ca",
-    );
-
-    /// The 64 bytes `00 01 .. 3f` wrapped to the key above, by **OpenSSL**
-    /// and not by this crate: `openssl pkeyutl -encrypt -keyform DER -pkeyopt
-    /// rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha1 -pkeyopt
-    /// rsa_mgf1_md:sha1`.
-    pub const ORG_KEY_WRAPPED_OAEP_SHA1: &str = concat!(
-        "005691be74361eb94a830d8968f704a8396c5b1bf3c3c6a6ceb39554a293c17c",
-        "74685bc7652f3314b17f1096567d23a69da164094c6094dcc1b58cdac20414c0",
-        "a302882cdc41c712bd574f51a1fc125e20a9a37238f77650b533ed8aff6a45c8",
-        "8d1c52f9122bb48ab7f19a7a500cca748e0408d15742b6e09887f1f8cd4376ac",
-        "48b49336164c9190d4e9875e05a6decbba33e05a1cc654d8535abf48d495676e",
-        "02d8f294f046fbafe88b4c834dfe5e9717a988ed1f6be69657fc542788fa0748",
-        "03597ac6ab107f69b9e7ac1f62c830173e591cbb51d073c83386e0f3b48000cd",
-        "fc5415d5345114f6aff930b0d165286a7da7250836d24d49df0f826599296f7a",
-    );
 
     /// **RSA-OAEP-SHA1, against a ciphertext this code did not produce.**
     ///
@@ -2528,13 +2409,6 @@ pub mod tests {
 
     // ---- asymmetric encryption and key generation (personal sharing) ------
 
-    /// The OpenSSL fixture's PUBLIC half, as SPKI DER, derived by this module's
-    /// own [`public_key_of`] -- which the test below checks against the private
-    /// half by round-tripping through [`decrypt_rsa`], the OpenSSL-pinned side.
-    pub fn fixture_public_spki() -> Vec<u8> {
-        public_key_of(&hex(ORG_KEY_PRIVATE_PKCS8_DER)).expect("the fixture's public half")
-    }
-
     /// **RSA-OAEP-SHA1 out, checked by the side that is pinned to OpenSSL.**
     ///
     /// OAEP is randomised, so there is no ciphertext to record. What makes this
@@ -2650,7 +2524,7 @@ pub mod tests {
     fn the_fingerprint_phrase_matches_bitwardens_published_vector() {
         let key = SDK_FINGERPRINT_KEY;
         let words = crate::rest::eff_wordlist::verify(
-            &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/eff_large_wordlist.txt"))
+            &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/eff_large_wordlist.txt"))
                 .expect("the committed EFF list"),
         )
         .expect("it verifies");
@@ -2664,5 +2538,150 @@ pub mod tests {
             fingerprint_phrase("b09726a0-9590-49d1-a5f5-afe300b6a515", key, &words).expect("a phrase"),
             SDK_FINGERPRINT_PHRASE
         );
+    }
+}
+
+/// **Fixtures other modules' tests build ciphertext with** -- this file's
+/// private types have no constructor from bytes, and a production accessor
+/// that took them out would be a far wider door than this.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's, which stands up the same fake servers. Nothing in it is
+/// compiled into a shipped build, and nothing here is a key to anything: the
+/// RSA key is a throwaway generated for a test vector.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+
+    /// Hex to bytes, for transcribing a published vector unchanged.
+    pub fn hex(text: &str) -> Vec<u8> {
+        assert!(text.len().is_multiple_of(2), "a hex vector has an even number of digits");
+        (0..text.len() / 2)
+            .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).expect("hex digits"))
+            .collect()
+    }
+
+    /// Standard base64 with padding. The inverse of the crate's
+    /// [`base64_from`], used only to *build* the `EncString` text a fixture
+    /// is parsed from.
+    pub fn b64(bytes: &[u8]) -> String {
+        let mut out = String::new();
+        crate::record::seal::base64_into(&mut out, bytes);
+        out
+    }
+
+    /// A valid type-2 string, assembled from the NIST vector so that its
+    /// ciphertext is not this file's invention.
+    /// A [`SymmetricKey`] from 64 known bytes: the first 32 the encryption
+    /// key, the last 32 the MAC key. The split
+    /// `a_protected_keys_plaintext_is_the_encryption_key_then_the_mac_key`
+    /// pins against Bitwarden's own vector.
+    pub fn key_from_64(bytes: &[u8; SYMMETRIC_KEY_LEN]) -> SymmetricKey {
+        SymmetricKey::from_64(bytes).expect("64 bytes is exactly a symmetric key")
+    }
+
+    /// Seals bytes into a type-2 `EncString`, the way a Bitwarden server's
+    /// stored value looks.
+    ///
+    /// **This is production [`encrypt`]'s output, not a second
+    /// implementation of it.** It calls [`encrypt_with_iv`] -- the whole of
+    /// `encrypt` below the IV generation -- and renders the result with
+    /// [`EncString`]'s own `Display`, so a fixture and the real encryptor
+    /// cannot drift apart. It used to be a separate encryptor, written when
+    /// this module was decrypt-only; that is no longer true and the copy is
+    /// gone.
+    ///
+    /// It still proves nothing about whether *Bitwarden* arranges an
+    /// `EncString` this way -- that question is answered, as far as it can
+    /// be, by the published vectors above, and what is left of it is listed
+    /// in `the_composition_is_still_not_fully_pinned_and_here_is_what_is_left`.
+    /// What it is for is building a payload the *mapper* can be tested
+    /// against.
+    ///
+    /// The IV is fixed rather than random: a fixture wants to be
+    /// reproducible, and nothing here is protecting anything.
+    pub fn seal(key: &SymmetricKey, plain: &[u8]) -> String {
+        encrypt_with_iv(key, [0x5au8; BLOCK], plain)
+            .expect("a padded plaintext is always whole blocks")
+            .to_string()
+    }
+
+    /// Base64 with padding, exported alongside [`seal`] so a caller can build
+    /// a type-4 string out of the OpenSSL fixture below.
+    pub fn base64(bytes: &[u8]) -> String {
+        b64(bytes)
+    }
+
+    /// A throwaway RSA-2048 private key in PKCS#8 DER, generated with
+    /// **OpenSSL** for `rsa_oaep_sha1_opens_a_ciphertext_openssl_produced`:
+    /// `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`, then
+    /// `openssl pkcs8 -topk8 -nocrypt -outform DER`. The second step is not
+    /// decoration: `genpkey -outform DER` emits a **PKCS#1** `RSAPrivateKey`,
+    /// which [`decrypt_rsa`] refuses -- as it should, and as this test
+    /// observed before the key was converted.
+    ///
+    /// It guards nothing and exists only in this file.
+    pub const ORG_KEY_PRIVATE_PKCS8_DER: &str = concat!(
+        "308204be020100300d06092a864886f70d0101010500048204a8308204a40201",
+        "000282010100bca69338a4fdb8d0ccf16c0c1c02f8ffa5ec1b20376b43b28b34",
+        "dbbce1dd377487dbe11b36075941a6c9fe418affc3081e790fa792d2f6dd36de",
+        "0152d1739ecb8f6c9963e3f016c3d94c8cb7ee74f83ee29521caf6c1cbcb0e4b",
+        "d28fe1864519e2b1acf45402a740c7fdb893c28906aa27bd0615a25370dfdbb1",
+        "0bd35a5ee6643504c5d551a047acd05fa60d50e135d54f27ad5a2ae708b939b4",
+        "7d7a760b43ab99a505f70ca10c782eaa512797019cf667f26780b7b00dfd26d6",
+        "27ce053784d97207aac954af97cc2bbe1a47a1327c7837f7f665cbe36bfe20b3",
+        "fb0594f753f7b316db286ec5f9b23bab3227286bd25ef9e3041d79e48668e7b1",
+        "488f9626fd990203010001028201004a8ae79172606f2ed24c730d35e456cf6d",
+        "98a5ff4ce6ad91574043b396ebfa85a94950e197afbfad1962a77cee97b150fb",
+        "f98a1e04fe275db1d8775d6a35ed8131e30f9950f0058ecdc659b4341d341a65",
+        "1dd884828c8122733bb2aff7c53e78c402c0fcaa5582112ef52a81f8547cb5af",
+        "8e1961630ae5870f201e341d79723f674d7b1d50dab8642e272241196486b7da",
+        "f90dab6528997e7bb221e092455c48d4948c5fe3d256432b1e615d20660cd0a3",
+        "7a9d21179597921977e9f893bdc2fb30a63e03f76b62d1af1cc4bcb29658df0d",
+        "940f10f42afca38d1a732a516edc66a237a75c4afc3a47c3e1e73bf03369d076",
+        "7dec6f2d9146beeb9a969f989061a102818100f8f12ac269ba0e082e5f271644",
+        "ac9427a7a94a0d97937859ca3e523e56f2de2306b3732eca06784fcee0534d40",
+        "873d71ca02b21e40edd7cf8c3a18ac1d28766cfd43c72f7c76159e81b19be040",
+        "a2edb1147271ba909481f7a3c00457a7b904e2bddc977c5c42fccacade0c93b8",
+        "62cfb20a781b66ca4904b379f659960fe988db02818100c1ffcf7add38efb57e",
+        "10779b96b5393df7fe6bcbe0143acfaf83cbac394b0691d186b825578a1bbc2b",
+        "e4c1df10c5b0ac3c64464fd50aa9912993901dbcd0bfe1dcbfa1b36a24d854df",
+        "2169d3bb29a94c18d07208c207f767bf025ac12d9b7e3ddbdba9930ede5bd8ab",
+        "776320372dd82b12dd28a4b6b87d0a6c22327e0030b39b02818100e2c33c420f",
+        "f0ed2b42a266868053fc390b1ec8580d44c6127489c47d08d2feca45265dbbb7",
+        "47a17c8164123d82942ec262538650ccb05b2fb1fa91d2e6549f5bb4707316ac",
+        "771c4660b99ad5f1caf85d9fd488087bfeeb4cdb1ae459bc6c6b28e7edf307d3",
+        "3b29eec850f07ff72bfb29a123bb422cedca9c7a728f34849624950281810088",
+        "66937c00952abd823093d85a837b06de1a0db2e00f79365362a84ea44de3059d",
+        "bb4a383f2f84c6ae59fe1217d9d7999230b2db28a0818ee61bb1a5a6ff631aac",
+        "3a34b850362dc0a6cdf8797d4c1293c592b1cb0499d3532792c13ab8156f1291",
+        "460619b6c792ee69c8dc7267399d96d3819a350d9ff392e36abbf3a9b0946702",
+        "818043aba77daf1feec0386385cc678f2ca09382657d23649da0d7b5fc22e277",
+        "da3e4676611049e8904a766f134983434e6a847013eaf660d6735226713fe836",
+        "21fa9dad6390a2d6ae4cab8a16f4291017a94f1501013cc5f7e77e41eae3be04",
+        "5d396e345fa34b0915e3f66f17760343869308500e4a4e43c30aaae69adc550c",
+        "71ca",
+    );
+
+    /// The 64 bytes `00 01 .. 3f` wrapped to the key above, by **OpenSSL**
+    /// and not by this crate: `openssl pkeyutl -encrypt -keyform DER -pkeyopt
+    /// rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha1 -pkeyopt
+    /// rsa_mgf1_md:sha1`.
+    pub const ORG_KEY_WRAPPED_OAEP_SHA1: &str = concat!(
+        "005691be74361eb94a830d8968f704a8396c5b1bf3c3c6a6ceb39554a293c17c",
+        "74685bc7652f3314b17f1096567d23a69da164094c6094dcc1b58cdac20414c0",
+        "a302882cdc41c712bd574f51a1fc125e20a9a37238f77650b533ed8aff6a45c8",
+        "8d1c52f9122bb48ab7f19a7a500cca748e0408d15742b6e09887f1f8cd4376ac",
+        "48b49336164c9190d4e9875e05a6decbba33e05a1cc654d8535abf48d495676e",
+        "02d8f294f046fbafe88b4c834dfe5e9717a988ed1f6be69657fc542788fa0748",
+        "03597ac6ab107f69b9e7ac1f62c830173e591cbb51d073c83386e0f3b48000cd",
+        "fc5415d5345114f6aff930b0d165286a7da7250836d24d49df0f826599296f7a",
+    );
+
+    /// The OpenSSL fixture's PUBLIC half, as SPKI DER, derived by this module's
+    /// own [`public_key_of`] -- which the test below checks against the private
+    /// half by round-tripping through [`decrypt_rsa`], the OpenSSL-pinned side.
+    pub fn fixture_public_spki() -> Vec<u8> {
+        public_key_of(&hex(ORG_KEY_PRIVATE_PKCS8_DER)).expect("the fixture's public half")
     }
 }

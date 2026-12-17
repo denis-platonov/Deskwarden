@@ -181,8 +181,8 @@ fn served_by_the_official_cli_by_default() -> bool {
 /// one of those files would weaken a guard rather than satisfy it, so the
 /// fixture lives on this side of the line and the window's test asks for a
 /// state rather than deciding what one should say.
-#[cfg(test)]
-pub(crate) fn one_available_account(email: &str) -> AccountsState {
+#[cfg(any(test, feature = "test-support"))]
+pub fn one_available_account(email: &str) -> AccountsState {
     let account = Account {
         id: AccountId::generate(),
         email: email.to_string(),
@@ -466,7 +466,7 @@ pub fn account_label(account: &Account) -> &str {
 /// Duplicating the two-field test beside that call site would be a second
 /// opinion of what a fresh account looks like, drifting from this one -- the
 /// same defect the doc above is written against.
-pub(crate) fn is_a_fresh_mint(account: &Account) -> bool {
+pub fn is_a_fresh_mint(account: &Account) -> bool {
     account.email.is_empty() && account.server_url.is_none()
 }
 
@@ -986,7 +986,7 @@ impl AccountsState {
     /// does — including `switchable`, through the one [`switch_targets`],
     /// rather than filtering the list a second time.
     /// `the_test_constructor_agrees_with_the_real_one` pins the two together.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_blocked_reason(
         accounts: Vec<Account>,
         active: AccountId,
@@ -1205,6 +1205,13 @@ mod tests {
 
     const A: &str = "0123456789abcdef0123456789abcdef";
     const B: &str = "fedcba9876543210fedcba9876543210";
+
+    /// A path from its components, so an expectation reads the same on a system
+    /// whose separator is not `\`. It is a literal list of components, not the
+    /// `join` chain the code under test uses.
+    fn path_of(parts: &[&str]) -> PathBuf {
+        parts.iter().collect()
+    }
 
     fn id(s: &str) -> AccountId {
         AccountId::parse(s).unwrap_or_else(|| panic!("{s:?} should be a valid id"))
@@ -1737,20 +1744,20 @@ mod tests {
         // Literal expectations throughout: building the expected path with the
         // same `join` chain the production code uses would pass for any layout
         // at all.
-        let cfg = Path::new(r"C:\cfg");
+        let cfg = Path::new("cfg");
         let a = id(A);
-        assert_eq!(accounts_root(cfg), PathBuf::from(r"C:\cfg\accounts"));
+        assert_eq!(accounts_root(cfg), path_of(&["cfg", "accounts"]));
         assert_eq!(
             data_dir_for(cfg, &a),
-            PathBuf::from(r"C:\cfg\accounts\0123456789abcdef0123456789abcdef")
+            path_of(&["cfg", "accounts", "0123456789abcdef0123456789abcdef"])
         );
         assert_eq!(
             session_path_for(cfg, &a),
-            PathBuf::from(r"C:\cfg\accounts\0123456789abcdef0123456789abcdef\session.bin")
+            path_of(&["cfg", "accounts", "0123456789abcdef0123456789abcdef", "session.bin"])
         );
         assert_eq!(
             hello_blob_path_for(cfg, &a),
-            PathBuf::from(r"C:\cfg\accounts\0123456789abcdef0123456789abcdef\hello.bin")
+            path_of(&["cfg", "accounts", "0123456789abcdef0123456789abcdef", "hello.bin"])
         );
         // Component-wise too, so a layout with the right string but an extra
         // level (`accounts\0123...\0123...\session.bin`) cannot pass.
@@ -1760,8 +1767,6 @@ mod tests {
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>(),
             vec![
-                "C:".to_string(),
-                "\\".to_string(),
                 "cfg".to_string(),
                 "accounts".to_string(),
                 A.to_string()
@@ -1774,7 +1779,7 @@ mod tests {
         // Pins the composition: both blob paths are `data_dir_for(..)` plus one
         // leaf. A second copy of the layout expression inside
         // `session_path_for` would drift the first time the layout changed.
-        let cfg = Path::new(r"C:\cfg");
+        let cfg = Path::new("cfg");
         for a in [id(A), id(B), AccountId::generate()] {
             let dir = data_dir_for(cfg, &a);
             assert_eq!(session_path_for(cfg, &a).parent(), Some(dir.as_path()));
@@ -1802,25 +1807,25 @@ mod tests {
         // in `config_dir`. Nothing does now -- if one account's blob resolved
         // back to the shared directory it would be found (and deleted, and
         // overwritten) by every other account.
-        let cfg = Path::new(r"C:\cfg");
+        let cfg = Path::new("cfg");
         for raw in [A, B, &"0".repeat(32), &"f".repeat(32)] {
             let a = id(raw);
-            assert_ne!(session_path_for(cfg, &a), PathBuf::from(r"C:\cfg\session.bin"));
-            assert_ne!(hello_blob_path_for(cfg, &a), PathBuf::from(r"C:\cfg\hello.bin"));
+            assert_ne!(session_path_for(cfg, &a), path_of(&["cfg", "session.bin"]));
+            assert_ne!(hello_blob_path_for(cfg, &a), path_of(&["cfg", "hello.bin"]));
             assert!(session_path_for(cfg, &a).starts_with(accounts_root(cfg)));
             assert!(hello_blob_path_for(cfg, &a).starts_with(accounts_root(cfg)));
             // The master key is the strongest of the three -- unlike a session
             // token it does not expire -- so the rule that keeps one account's
             // secret out of the shared directory is asserted for it too rather
             // than left to be inferred from the other two.
-            assert_ne!(user_key_path_for(cfg, &a), PathBuf::from(r"C:\cfg\userkey.bin"));
+            assert_ne!(user_key_path_for(cfg, &a), path_of(&["cfg", "userkey.bin"]));
             assert!(user_key_path_for(cfg, &a).starts_with(accounts_root(cfg)));
             assert!(data_dir_for(cfg, &a).starts_with(accounts_root(cfg)));
             // Positive control on `starts_with` itself, which answers `true`
             // for a prefix that is a whole component: the shared config
             // directory is NOT under the accounts root, so the assertions
             // above are discriminating rather than vacuous.
-            assert!(!PathBuf::from(r"C:\cfg\session.bin").starts_with(accounts_root(cfg)));
+            assert!(!path_of(&["cfg", "session.bin"]).starts_with(accounts_root(cfg)));
         }
     }
 
@@ -1831,7 +1836,7 @@ mod tests {
         // every such id the account directory is exactly one component below
         // the accounts root. There is no id for which it escapes, because
         // there is no id containing a separator or a dot.
-        let cfg = Path::new(r"C:\cfg");
+        let cfg = Path::new("cfg");
         let ids: Vec<AccountId> = [A, B, &"0".repeat(32), &"f".repeat(32)]
             .iter()
             .map(|s| id(s))
@@ -1854,7 +1859,7 @@ mod tests {
 
     #[test]
     fn no_two_accounts_share_a_session_or_hello_path() {
-        let cfg = Path::new(r"C:\cfg");
+        let cfg = Path::new("cfg");
         let ids = [id(A), id(B), id(&"0".repeat(32)), id(&"f".repeat(32))];
         let mut paths: Vec<PathBuf> = Vec::new();
         for a in &ids {
@@ -1875,12 +1880,12 @@ mod tests {
         // cannot write over each other.
         let a = id(A);
         assert_ne!(
-            data_dir_for(Path::new(r"C:\cfg"), &a),
-            data_dir_for(Path::new(r"D:\other"), &a)
+            data_dir_for(Path::new("cfg"), &a),
+            data_dir_for(Path::new("other"), &a)
         );
         assert_eq!(
-            data_dir_for(Path::new(r"D:\other"), &a),
-            PathBuf::from(r"D:\other\accounts\0123456789abcdef0123456789abcdef")
+            data_dir_for(Path::new("other"), &a),
+            path_of(&["other", "accounts", "0123456789abcdef0123456789abcdef"])
         );
     }
 
@@ -2476,7 +2481,7 @@ mod tests {
             // `CARGO_MANIFEST_DIR`, not `file!()`: the latter is relative to
             // the package root and would depend on the test binary's working
             // directory.
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             let mut scanned = 0usize;
             for name in MUST_NOT_DECIDE_FOR_THEMSELVES {
                 let path = dir.join(name);
@@ -2503,7 +2508,7 @@ mod tests {
             // Positive controls, on the same needles and the same reader: they
             // ARE spelled that way, and they DO appear in the file that is
             // allowed to name them.
-            let mine = std::fs::read_to_string(dir.join("accounts.rs"))
+            let mine = std::fs::read_to_string(dir.join("core/accounts.rs"))
                 .expect("cannot read this module's own source");
             for needle in banned {
                 assert!(
@@ -3117,7 +3122,7 @@ mod tests {
 
         #[test]
         fn every_secret_lives_in_its_own_files_inside_the_account_directory() {
-            let cfg = Path::new(r"C:\cfg");
+            let cfg = Path::new("cfg");
             let a = id(A);
             let dir = data_dir_for(cfg, &a);
             let mut every: Vec<PathBuf> = Vec::new();
@@ -3143,7 +3148,7 @@ mod tests {
         /// clear would delete a file nothing writes while the real one stays.
         #[test]
         fn paths_for_agrees_with_the_named_path_functions() {
-            let cfg = Path::new(r"C:\cfg");
+            let cfg = Path::new("cfg");
             let a = id(A);
             assert_eq!(
                 AccountSecret::SessionToken.paths_for(cfg, &a),

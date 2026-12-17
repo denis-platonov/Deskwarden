@@ -1853,7 +1853,7 @@ fn resample_for_display(width: usize, height: usize, rgba: Vec<u8>) -> (usize, u
 /// `pub(crate)` for [`crate::card_mark`], which reduces a brand mark to the
 /// size it is drawn at for exactly the reason above and must not grow a
 /// second, worse reduction of its own.
-pub(crate) fn box_downscale(src: &[u8], src_w: usize, src_h: usize, dst_w: usize, dst_h: usize) -> Vec<u8> {
+pub fn box_downscale(src: &[u8], src_w: usize, src_h: usize, dst_w: usize, dst_h: usize) -> Vec<u8> {
     let mut out = vec![0u8; dst_w * dst_h * 4];
     let x_ratio = src_w as f64 / dst_w as f64;
     let y_ratio = src_h as f64 / dst_h as f64;

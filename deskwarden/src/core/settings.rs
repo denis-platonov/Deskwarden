@@ -966,7 +966,7 @@ impl Shortcuts {
 /// -- which is every file written before this feature -- deserializes to five
 /// `None`s and thence, through [`From`], to the five defaults.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct RawShortcuts {
+pub struct RawShortcuts {
     #[serde(default)]
     picker: Option<String>,
     #[serde(default)]
@@ -1011,7 +1011,7 @@ impl From<RawShortcuts> for Shortcuts {
 impl Shortcuts {
     /// The lenient read, with `default` standing in for every absent or
     /// unreadable row -- [`Shortcuts::defaults_for`] this copy's profile.
-    fn from_raw_with(raw: RawShortcuts, default: Shortcuts) -> Self {
+    pub fn from_raw_with(raw: RawShortcuts, default: Shortcuts) -> Self {
         let read = |text: Option<String>, fallback: Option<Chord>| match text {
             None => fallback,
             // The cleared marker. Whitespace counts as cleared too: a hand
@@ -2434,63 +2434,6 @@ mod tests {
 
     // -- the shortcuts record ----------------------------------------------
 
-    /// What a fill-hotkey pass under a given `settings.json` tries to
-    /// register, through the real `register_fill_hotkeys_with` and a fake
-    /// `RegisterHotKey` -- no test may take a real global chord.
-    fn registered_by(json: &str, profile: Option<&str>) -> Vec<u32> {
-        use std::sync::Mutex;
-        static ATTEMPTED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-        static SERIAL: Mutex<()> = Mutex::new(());
-        fn attempt(
-            held: Option<global_hotkey::GlobalHotKeyManager>,
-            hotkey: global_hotkey::hotkey::HotKey,
-        ) -> (Option<global_hotkey::GlobalHotKeyManager>, Result<(), global_hotkey::Error>) {
-            ATTEMPTED.lock().unwrap().push(hotkey.id());
-            (held, Ok(()))
-        }
-        fn publish(_: FillShortcut, _: Option<Chord>, _: crate::hotkey::HotkeyStatus) {}
-
-        let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        ATTEMPTED.lock().unwrap().clear();
-        let profile = profile.map(|name| {
-            crate::app_profile::parse(Some(std::ffi::OsStr::new(name))).unwrap().unwrap()
-        });
-        let raw: RawShortcuts = serde_json::from_str(json).unwrap();
-        let shortcuts = Shortcuts::from_raw_with(raw, Shortcuts::defaults_for(profile.as_ref()));
-        let fh = crate::hotkey::register_fill_hotkeys_with(
-            shortcuts.as_chords(),
-            attempt,
-            publish,
-            std::time::Instant::now(),
-        );
-        // A row with no chord is `Unbound`, which is never retried.
-        let an_hour = std::time::Duration::from_secs(3600);
-        for which in FillShortcut::ALL {
-            if fh.chord(which).is_none() {
-                assert!(!crate::hotkey::should_retry(fh.availability(which), an_hour));
-                assert_eq!(fh.availability(which), crate::hotkey::HotkeyStatus::Unbound);
-            }
-        }
-        std::mem::take(&mut *ATTEMPTED.lock().unwrap())
-    }
-
-    /// **A test copy takes no global chord it was not explicitly given.**
-    /// With the profile's settings saying nothing, nothing is registered --
-    /// so the owner's `CTRL+ALT+B` is never taken -- and with one chord
-    /// written in, exactly that one is.
-    #[test]
-    fn a_profiled_copy_registers_only_the_chords_its_own_settings_name() {
-        assert_eq!(registered_by("{}", Some("rc")), Vec::<u32>::new());
-        let q = Chord::parse("CTRL+ALT+Q").unwrap();
-        assert_eq!(registered_by(r#"{"picker": "CTRL+ALT+Q"}"#, Some("rc")), vec![crate::hotkey::id_of(q)]);
-        // An unreadable row falls back to the profile's default, which is
-        // nothing -- not to the owner's chord.
-        assert_eq!(registered_by(r#"{"picker": "nonsense"}"#, Some("rc")), Vec::<u32>::new());
-        // The default copy is unchanged: all five, as shipped.
-        assert_eq!(registered_by("{}", None).len(), FillShortcut::COUNT);
-        assert_eq!(Shortcuts::defaults_for(None), Shortcuts::default());
-    }
-
     /// **The five defaults, spelled out rather than derived.**
     ///
     /// A test that read them back off `Shortcuts::default()` would pass with
@@ -2885,12 +2828,6 @@ mod tests {
             loaded.prompt_on_match,
             "an older settings.json read as prompt-off, so upgrading turns the automatic \
              half of autofill off for everyone who had it"
-        );
-        // And the mechanism, stated as what it answers: this is a real file
-        // without the key, not a `Settings::default()` in disguise.
-        assert_eq!(
-            crate::app::match_disposition(loaded.prompt_on_match),
-            crate::app::MatchDisposition::Prompt
         );
         let _ = std::fs::remove_file(&path);
     }
@@ -4188,7 +4125,7 @@ mod tests {
         // **Over `main.rs`'s production half, not its whole source.** These
         // are presence pins over ANOTHER module's file, and the whole file is
         // the loose side of that: see `production_half`.
-        let (main_rs, cut) = production_half(include_str!("main.rs"));
+        let (main_rs, cut) = production_half(include_str!("../main.rs"));
         assert!(
             cut > 0,
             "no gated test module was cut out of `main.rs`, so this guard is still satisfiable \

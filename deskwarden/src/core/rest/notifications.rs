@@ -1038,59 +1038,11 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
     }))
 }
 
-/// `pub(crate)` for one sibling: `vault_window`'s frame harness, which needs
-/// a listener it can make hear a Send push without a websocket. See
-/// [`tests::a_listener_the_test_can_push_to`].
 #[cfg(test)]
 pub(crate) mod tests {
+    pub use super::fixtures::*;
     use super::*;
 
-    /// The test's end of a [`HubListener`] that is connected to nothing.
-    pub(crate) struct SendPushes(Arc<Shared>);
-
-    impl SendPushes {
-        /// What [`one_connection`] does on hearing push type 12, 13 or 14.
-        pub(crate) fn hear_one(&self) {
-            self.shared().notice_sends();
-        }
-
-        /// What [`one_connection`] does on hearing a vault push -- for the
-        /// daemon's hub worker, which is driven by one of these in
-        /// `crate::vault_host`'s tests.
-        pub(crate) fn hear_vault(&self, announced: Announcement) {
-            self.shared().notice(announced);
-        }
-
-        /// A connected, handshaken hub, or not.
-        pub(crate) fn go_live(&self, live: bool) {
-            self.shared().live.store(live, Ordering::SeqCst);
-        }
-
-        /// The vault inbox the same listener feeds the heartbeat from, so a
-        /// harness can say that a Send push put nothing in it.
-        pub(crate) fn vault_announcements_waiting(&self) -> usize {
-            self.shared().inbox.lock().unwrap_or_else(PoisonError::into_inner).announced.len()
-        }
-
-        fn shared(&self) -> &Shared {
-            &self.0
-        }
-    }
-
-    /// **A listener with no thread and no socket**, whose pushes the test
-    /// delivers itself through the returned [`SendPushes`].
-    ///
-    /// `settle` is zero, so a delivered push is answered on the next frame
-    /// -- the burst rule is `a_burst_of_send_pushes_is_one_refetch`'s to
-    /// hold, with a real settle, and a frame harness measuring it again would
-    /// be measuring a clock.
-    pub(crate) fn a_listener_the_test_can_push_to() -> (HubListener, SendPushes) {
-        let shared = Arc::new(Shared::default());
-        (
-            HubListener { shared: Arc::clone(&shared), settle: Duration::ZERO },
-            SendPushes(shared),
-        )
-    }
     use std::net::TcpListener;
     use std::sync::mpsc;
     use tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -1620,5 +1572,63 @@ pub(crate) mod tests {
             "not every announcement, in order"
         );
         listener.shared.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// **A listener with no thread and no socket**, for the tests of whatever
+/// consumes a [`HubListener`]: the vault window's frame harness and the
+/// daemon's hub worker.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's. Nothing in it is compiled into a shipped build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+
+    /// The test's end of a [`HubListener`] that is connected to nothing.
+    pub struct SendPushes(Arc<Shared>);
+
+    impl SendPushes {
+        /// What [`one_connection`] does on hearing push type 12, 13 or 14.
+        pub fn hear_one(&self) {
+            self.shared().notice_sends();
+        }
+
+        /// What [`one_connection`] does on hearing a vault push -- for the
+        /// daemon's hub worker, which is driven by one of these in
+        /// `crate::vault_host`'s tests.
+        pub fn hear_vault(&self, announced: Announcement) {
+            self.shared().notice(announced);
+        }
+
+        /// A connected, handshaken hub, or not.
+        pub fn go_live(&self, live: bool) {
+            self.shared().live.store(live, Ordering::SeqCst);
+        }
+
+        /// The vault inbox the same listener feeds the heartbeat from, so a
+        /// harness can say that a Send push put nothing in it.
+        pub fn vault_announcements_waiting(&self) -> usize {
+            self.shared().inbox.lock().unwrap_or_else(PoisonError::into_inner).announced.len()
+        }
+
+        fn shared(&self) -> &Shared {
+            &self.0
+        }
+    }
+
+    /// **A listener with no thread and no socket**, whose pushes the test
+    /// delivers itself through the returned [`SendPushes`].
+    ///
+    /// `settle` is zero, so a delivered push is answered on the next frame
+    /// -- the burst rule is `a_burst_of_send_pushes_is_one_refetch`'s to
+    /// hold, with a real settle, and a frame harness measuring it again would
+    /// be measuring a clock.
+    pub fn a_listener_the_test_can_push_to() -> (HubListener, SendPushes) {
+        let shared = Arc::new(Shared::default());
+        (
+            HubListener { shared: Arc::clone(&shared), settle: Duration::ZERO },
+            SendPushes(shared),
+        )
     }
 }

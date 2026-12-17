@@ -3,7 +3,7 @@
 //!
 //! # This file is the strongest secret this app writes
 //!
-//! [`crate::session_store`] writes a `bw` session token. That token expires;
+//! `session_store` (the app's) writes a `bw` session token. That token expires;
 //! `bw` holds the master password and the keys derived from it, and this
 //! process never sees either. The direct-REST backend
 //! ([`crate::rest::backend::RestBackend`]) removes `bw` from the picture, and
@@ -32,7 +32,7 @@
 //!
 //! # It takes a path, and does not resolve one
 //!
-//! Exactly [`crate::session_store::SessionStore`]'s rule, for exactly its
+//! Exactly the app's `session_store::SessionStore`'s rule, for exactly its
 //! reason, and worth restating because the consequence here is worse. A store
 //! that knew where to put its own file would be a second definition of the
 //! layout; any account whose copy resolved back to a shared location would
@@ -108,7 +108,7 @@ impl UserKeyStore {
     /// parent directory must already exist -- the account directory is
     /// created when the account is
     /// ([`crate::accounts::ensure_account_dir`]), not lazily here, exactly as
-    /// [`crate::session_store::SessionStore::new`] requires, so that a stored
+    /// the app's `session_store::SessionStore::new` requires, so that a stored
     /// key can never be the thing that brings an account directory into
     /// being.
     ///
@@ -121,7 +121,7 @@ impl UserKeyStore {
 
     /// The `userkey.bin` this store reads and writes.
     ///
-    /// Exists for [`crate::session_store::SessionStore::path`]'s reason: an
+    /// Exists for the app's `session_store::SessionStore::path`'s reason: an
     /// account switch's re-point has to be observable *while* the switch runs,
     /// not only at the end of it. A switch that authenticated the incoming
     /// account while this store still addressed the outgoing one would write
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn round_trips_a_key_and_a_refresh_token_through_dpapi_and_disk() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(path.clone(), crate::at_rest::TEST_AT_REST);
 
         assert!(store.save(&fixture("the-refresh-token")).expect("save"));
         let loaded = store.load().expect("a record was written");
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn a_revived_session_asks_to_be_refreshed_before_its_first_request() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(path.clone(), crate::at_rest::TEST_AT_REST);
         store.save(&fixture("t")).expect("save");
 
         let loaded = store.load().expect("a record was written");
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn load_returns_none_when_there_is_no_file() {
         let (_dir, path) = temp_path();
-        assert!(UserKeyStore::new(path, crate::session_store::DPAPI).load().is_none());
+        assert!(UserKeyStore::new(path, crate::at_rest::TEST_AT_REST).load().is_none());
     }
 
     /// Every corruption is the same answer, and the answer is "ask for the
@@ -420,9 +420,9 @@ mod tests {
 
         for (name, plain) in cases {
             let (_dir, path) = temp_path();
-            let protected = crate::session_store::protect(&plain).expect("DPAPI");
+            let protected = (crate::at_rest::TEST_AT_REST.wrap)(&plain).expect("the test wrapping");
             std::fs::write(&path, protected).expect("write");
-            let store = UserKeyStore::new(path, crate::session_store::DPAPI);
+            let store = UserKeyStore::new(path, crate::at_rest::TEST_AT_REST);
             assert!(store.load().is_none(), "{name} should not load");
             store.clear().expect("clear");
         }
@@ -434,7 +434,7 @@ mod tests {
     fn a_file_that_was_never_protected_loads_as_none() {
         let (_dir, path) = temp_path();
         std::fs::write(&path, b"not a DPAPI blob").expect("write");
-        let store = UserKeyStore::new(path, crate::session_store::DPAPI);
+        let store = UserKeyStore::new(path, crate::at_rest::TEST_AT_REST);
         assert!(store.load().is_none());
         store.clear().expect("clear");
     }
@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn a_session_that_cannot_be_refreshed_is_declined_rather_than_written() {
         let (_dir, path) = temp_path();
-        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(path.clone(), crate::at_rest::TEST_AT_REST);
 
         assert!(!store.save(&fixture("")).expect("save"));
         assert!(!path.exists(), "nothing may be written for a dead session");
@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn clear_is_happy_when_the_file_is_already_gone() {
         let (_dir, path) = temp_path();
-        UserKeyStore::new(path, crate::session_store::DPAPI).clear().expect("clearing nothing is fine");
+        UserKeyStore::new(path, crate::at_rest::TEST_AT_REST).clear().expect("clearing nothing is fine");
     }
 
     /// Two stores at two paths do not see each other's records. The property
@@ -472,8 +472,8 @@ mod tests {
         // property under test is that they do not see each other.
         let (_a_dir, a_path) = temp_path();
         let (_b_dir, b_path) = temp_path();
-        let a = UserKeyStore::new(a_path, crate::session_store::DPAPI);
-        let b = UserKeyStore::new(b_path, crate::session_store::DPAPI);
+        let a = UserKeyStore::new(a_path, crate::at_rest::TEST_AT_REST);
+        let b = UserKeyStore::new(b_path, crate::at_rest::TEST_AT_REST);
 
         a.save(&Authenticated {
             session: Session::from_refresh_token(Zeroizing::new("a-token".to_string())),
@@ -518,7 +518,7 @@ mod tests {
             .collect();
 
         let path = dir.join("userkey.bin");
-        let store = UserKeyStore::new(path.clone(), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(path.clone(), crate::at_rest::TEST_AT_REST);
         store.save(&fixture("t")).expect("save");
 
         let mut after: Vec<_> = std::fs::read_dir(&dir)

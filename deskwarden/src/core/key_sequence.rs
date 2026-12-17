@@ -830,6 +830,20 @@ pub fn custom_pairs_with<'a>(
         .collect()
 }
 
+/// The item fields a linked custom field on a `kind` may stand for, in
+/// Bitwarden's own numbering (`LoginLinkedId`, `CardLinkedId`,
+/// `IdentityLinkedId`) and in the order the item's own form shows them. A
+/// kind with none -- a secure note, an SSH key -- is offered no linked field,
+/// as Bitwarden's own clients offer none.
+pub fn linked_choices(kind: crate::vault_bridge::ItemKind) -> &'static [i64] {
+    match kind {
+        crate::vault_bridge::ItemKind::Login => &[100, 101],
+        crate::vault_bridge::ItemKind::Card => &[300, 304, 305, 301, 302, 303],
+        crate::vault_bridge::ItemKind::Identity => &[400, 416, 401, 417, 418, 413, 409, 412, 414, 415, 410, 411, 402, 403, 404, 405, 406, 407, 408],
+        _ => &[],
+    }
+}
+
 /// What a linked custom field's `linkedId` points at on this item, in
 /// Bitwarden's own numbering (the same ids `detail::linked_field_name` names).
 ///
@@ -1416,7 +1430,6 @@ mod tests {
     #[test]
     fn every_link_the_form_offers_on_a_card_or_an_identity_types_its_own_value() {
         use crate::vault_bridge::ItemKind;
-        use crate::vault_window::detail_edit::linked_choices;
         let item: VaultItem = serde_json::from_value(serde_json::json!({
             "id": "i", "name": "n", "type": 4,
             "card": {

@@ -713,6 +713,15 @@ impl Session {
             expires_at: Some(Instant::now()),
         }
     }
+
+    /// [`Session::from_refresh_token`], for a test in another crate that needs
+    /// a session with no server behind it. The production constructor stays
+    /// `pub(crate)`; this exists only under `cfg(test)` or the `test-support`
+    /// feature, which nothing outside a test target turns on.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture_from_refresh_token(refresh_token: Zeroizing<String>) -> Self {
+        Self::from_refresh_token(refresh_token)
+    }
 }
 
 /// What a successful login yields: the session, and the master key the vault

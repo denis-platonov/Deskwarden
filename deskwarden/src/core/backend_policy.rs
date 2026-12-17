@@ -556,6 +556,7 @@ pub fn direct_rest_credentials() -> Option<Credentials> {
 /// process.
 #[cfg(test)]
 pub mod tests {
+    pub use super::fixtures::*;
     /// The four combinations, walked -- because the spec claimed one of them
     /// was a configuration nobody wants and that claim was wrong. `bw serve`
     /// with a cache-first read is the feature the disk cache was BUILT for:
@@ -586,19 +587,6 @@ pub mod tests {
     }
     use super::*;
     // ---- the published environment -----------------------------------------
-
-    /// **One test at a time in here.**
-    ///
-    /// [`ENV`] is process-wide and this suite runs its tests in parallel, so
-    /// two tests installing environments at once would each see the other's.
-    /// Every test below takes this and puts the environment back on its way
-    /// out, so a stale `DirectRest` cannot gate `bw serve` off for a later
-    /// test in the same process.
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    pub fn hold_the_env_lock() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 
     /// A credential reader that answers `None`.
     ///
@@ -679,13 +667,23 @@ pub mod tests {
         ) -> Result<crate::rest::api::LoginOutcome, String> {
             Err("this fixture never logs in".to_string())
         }
+        fn never_send(_: &crate::rest::api::Challenge) -> Result<(), String> {
+            Err("this fixture never asks for a second factor".to_string())
+        }
+        fn never_finish(
+            _: &crate::rest::api::Challenge,
+            _: &crate::rest::api::SecondFactorAnswer,
+        ) -> Result<crate::rest::api::Authenticated, crate::direct_login::GrantRefusal> {
+            panic!("this fixture never reaches a second factor")
+        }
         crate::direct_login::DirectRestLogin {
             server_url: "https://vault.example.com".to_string(),
             email: "someone@example.com".to_string(),
             device_id: "00000000-0000-0000-0000-000000000000".to_string(),
             second_factor: crate::direct_login::SecondFactorSeam {
                 start: never,
-                ..crate::login_ui::PRODUCTION_SECOND_FACTOR
+                send_email: never_send,
+                finish: never_finish,
             },
             prompt: None,
             adopt: std::sync::Arc::new(|_authenticated| {}),
@@ -967,5 +965,28 @@ pub mod tests {
             choose(Some("https://vault.example.com"), default_setting),
             VaultBackendChoice::BwServe
         );
+    }
+}
+
+/// **The lock a test holds while it installs a backend environment.** The
+/// environment is process-wide, so every test that installs one -- here and in
+/// the app's windows -- takes this first.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's. Nothing in it is compiled into a shipped build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+
+    /// **One test at a time in here.**
+    ///
+    /// [`ENV`] is process-wide and this suite runs its tests in parallel, so
+    /// two tests installing environments at once would each see the other's.
+    /// Every test below takes this and puts the environment back on its way
+    /// out, so a stale `DirectRest` cannot gate `bw serve` off for a later
+    /// test in the same process.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub fn hold_the_env_lock() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }

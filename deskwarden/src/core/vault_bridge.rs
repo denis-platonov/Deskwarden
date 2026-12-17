@@ -1140,7 +1140,7 @@ pub fn with_revision_date_from(item: &VaultItem, source: &VaultItem) -> VaultIte
 /// notice that the app is throwing the answer away, nor that the token it
 /// keeps instead is one the server has already superseded. Reach for this
 /// rather than a bare `with_status(200)` for any write that succeeds.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn echoing_item_put(
     server: &mut crate::test_http::Server,
     path: &str,
@@ -2129,7 +2129,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// one reader only; the rest of this module's constants
 /// ([`CONNECT_TIMEOUT`], [`WRITE_DEADLINE`]) bound nothing outside it and stay
 /// private.
-pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(10);
+pub const READ_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Total-time bound for [`VaultBridge::write_agent`]: the longest a single
 /// *write* may take before it is treated as failed.
@@ -3799,39 +3799,6 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, "1");
         assert_eq!(items[1].name, "Mabl");
-    }
-
-    /// Pins [`READ_DEADLINE`] as a UI-thread freeze budget derived from
-    /// measured call cost, and specifically *not* re-derived from
-    /// `bw_serve`'s constants -- which is how it drifted to 30s and tripled
-    /// the worst-case freeze on a fresh connection.
-    ///
-    /// That the deadline is applied *at all*, and that it survives connection
-    /// reuse, is pinned separately and by timing in
-    /// `http_agent::a_total_bounded_agent_bounds_a_pooled_connection_that_never_answers`.
-    /// That `VaultBridge` cannot hold an agent built any other way is now the
-    /// type's job: both fields are `http_agent::TotalBounded`, whose only
-    /// constructor is `bounded_total`. The previous version of this comment
-    /// claimed that property for a bare `ureq::Agent` field, and a reviewer
-    /// disproved it by replacing the constructor call with a bare, unbounded
-    /// ureq agent -- which compiled, and left all 747 tests green.
-    #[test]
-    fn the_ui_thread_read_deadline_is_a_single_call_budget_not_a_backend_lifecycle_one() {
-        // The slowest read this bridge makes, measured: /list/object/items
-        // over 1654 items, 1.1s cold / 1.2s warm.
-        const SLOWEST_MEASURED_CALL: Duration = Duration::from_millis(1_200);
-
-        assert!(
-            READ_DEADLINE >= SLOWEST_MEASURED_CALL * 5,
-            "not enough headroom over the slowest real call"
-        );
-        // Both of `bw_serve`'s numbers describe backend *lifecycle* waits --
-        // a retry schedule over a Node cold start, and a start-or-sync
-        // operation -- neither of which runs through this agent. Borrowing
-        // either as this bound is what made the UI freeze longer than it had
-        // to; the assertion is that this stays strictly the smaller quantity.
-        assert!(READ_DEADLINE < crate::bw_serve::READINESS_DEADLINE);
-        assert!(READ_DEADLINE < crate::bw_serve::BACKEND_OP_TIMEOUT);
     }
 
     /// The read budget is measured over loopback; the write budget is not, and
@@ -6059,7 +6026,7 @@ mod tests {
     /// is the server's.
     #[test]
     fn generate_hands_back_a_password_that_does_not_reach_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
 
         // 1. THE CONTROL, FIRST. An instrument that reports clean while blind
         //    is this codebase's signature failure, so before believing any

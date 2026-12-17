@@ -4881,7 +4881,7 @@ mod tests {
         .expect("the fixture parses");
         crate::rest::organizations::Directory::from_sync(
             &response,
-            &crate::rest::sync::tests::keys_from_user(&[3u8; 64]),
+            &crate::rest::sync::fixtures::keys_from_user(&[3u8; 64]),
         )
     }
 
@@ -5151,7 +5151,7 @@ mod tests {
         .expect("the fixture parses");
         let sharing = crate::rest::organizations::Directory::from_sync(
             &response,
-            &crate::rest::sync::tests::keys_from_user(&[3u8; 64]),
+            &crate::rest::sync::fixtures::keys_from_user(&[3u8; 64]),
         );
         let lists = VaultLists { sharing: &sharing, ..VaultLists::live_only(&live) };
 
@@ -5199,7 +5199,7 @@ mod tests {
         })).expect("parses");
         let sharing = crate::rest::organizations::Directory::from_sync(
             &response,
-            &crate::rest::sync::tests::keys_from_user(&[1u8; 64]),
+            &crate::rest::sync::fixtures::keys_from_user(&[1u8; 64]),
         );
         let lists = VaultLists { sharing: &sharing, ..VaultLists::live_only(&[]) };
         // `scrolled_rail` is the sidebar tests' own harness (see the

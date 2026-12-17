@@ -7530,7 +7530,7 @@ mod tests {
         // rather than a string that could never appear either way.
         assert_eq!(SERVICE_KEYS_FILE_NAME, "service-keys.json");
         assert!(
-            include_str!("service_keys.rs").contains("pub const KEY_STORE_FILE_NAME"),
+            include_str!("core/service_keys.rs").contains("pub const KEY_STORE_FILE_NAME"),
             "control: the shared constant is gone, so this test is guarding nothing"
         );
     }

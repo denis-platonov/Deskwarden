@@ -9,7 +9,7 @@
 //! twice, and leave bin-only modules unreachable from examples and
 //! integration tests.
 
-pub mod accounts;
+pub use deskwarden_core::accounts;
 pub mod api_key_ui;
 pub mod app;
 pub mod app_candidates;
@@ -36,7 +36,7 @@ pub mod app_window;
 /// deliberately never rewrite that value.
 pub mod autostart_repair;
 pub mod away_lock;
-pub mod backend_policy;
+pub use deskwarden_core::backend_policy;
 /// The one brace matcher every below-the-cut source walk uses.
 /// Test-only at the declaration, so nothing in it can ship.
 #[cfg(test)]
@@ -64,7 +64,7 @@ pub mod browser_url;
 #[cfg(test)]
 pub mod debug_leak_guard;
 /// The types a direct sign-in is described with; `login_ui` runs it.
-pub mod direct_login;
+pub use deskwarden_core::direct_login;
 pub mod bw_acquire;
 pub mod bw_path;
 pub mod bw_serve;
@@ -74,16 +74,16 @@ pub use deskwarden_core::fill_shortcut;
 pub mod card_mark;
 /// What changed in the vault the daemon holds, as a sequence-numbered feed a
 /// client long-polls. No transport, no window: `vault_api` serves it.
-pub mod change_feed;
+pub use deskwarden_core::change_feed;
 pub mod clipboard;
 /// A client's line to the vault the daemon owns: where it is, the grant that
 /// admits this client (read off stdin, never argv or the environment), and
 /// the backend, sync and change-feed poll built on them.
-pub mod daemon_link;
+pub use deskwarden_core::daemon_link;
 /// What the encrypted vault cache asks of Windows.
 pub mod disk_cache_env;
 pub mod dispatch;
-pub mod favicon;
+pub use deskwarden_core::favicon;
 pub mod file_picker;
 pub use deskwarden_core::fill_recall;
 pub use deskwarden_core::fill_stats;
@@ -110,9 +110,9 @@ pub use deskwarden_core::invite_link;
 /// the item's host.
 pub mod item_icon;
 /// What the account picker is told about an item: names, never values.
-pub mod item_facts;
+pub use deskwarden_core::item_facts;
 pub mod job_object;
-pub mod key_sequence;
+pub use deskwarden_core::key_sequence;
 pub mod kind_mark;
 /// The v2 design's widget kit: tokens, motion, icons, controls, cards, tips
 /// and toasts. Screens move onto it slice by slice; `theme` stays the v1 look.
@@ -122,7 +122,7 @@ pub mod loading_ui;
 /// the user is reading. Store UTC, display local, never print "UTC".
 pub mod local_time;
 /// Why the vault is locked, for the lock screen's line under its title.
-pub mod lock_reason;
+pub use deskwarden_core::lock_reason;
 pub use deskwarden_core::logging;
 pub use deskwarden_core::look;
 pub use deskwarden_core::multi_account;
@@ -135,12 +135,14 @@ pub mod notice_card;
 /// Parses and renders `otpauth://totp` URIs. Pure, and no I/O at all.
 pub use deskwarden_core::otpauth;
 #[cfg(test)]
+mod core_seam_tests;
+#[cfg(test)]
 mod otpauth_wipe_tests;
 /// This crate's own password generator -- the one vault operation no server
 /// has an endpoint for. Beside the backends rather than inside one, because
 /// every backend that is not `bw serve` needs it. Passphrases are refused by
 /// name until a wordlist is a decision the owner has taken.
-pub mod password_gen;
+pub use deskwarden_core::password_gen;
 pub mod panel_draw;
 pub use deskwarden_core::password_strength;
 pub mod picker_prompt;
@@ -149,18 +151,18 @@ pub mod prefs_ui;
 /// Design 2a: the matched-item autofill prompt, in bare Win32.
 pub mod prompt_card;
 pub mod qr;
-pub mod record;
+pub use deskwarden_core::record;
 /// `receive_history.json`: which Sends other people shared with this user and
 /// this app imported. A timestamp, a name and the vault item id it became --
 /// **never the access URL**, which carries the Send's own decryption key.
-pub mod receive_history;
-pub mod sent_history;
+pub use deskwarden_core::receive_history;
+pub use deskwarden_core::sent_history;
 /// `sharing_state.json`: what personal sharing keeps on this PC per account
 /// -- the sharing org's id, the public-key pins that auto-confirm trusts on
 /// first use, where a shared record was before it left the personal vault,
 /// and the second half of a move that failed. Emails, ids and hashes; no
 /// secret.
-pub mod sharing_state;
+pub use deskwarden_core::sharing_state;
 /// The 6b dimmed full-screen surface a QR code is dragged out of. **At the
 /// crate root and not under `vault_window`**, which carries a guard requiring
 /// every UI module there to have a production caller; this one has none until
@@ -172,11 +174,11 @@ pub mod reprompt;
 /// HTTP, no API client, no login flow, no wiring. It changes what this
 /// process holds -- see `rest::crypto`'s module docs, which is where that is
 /// written down and where `PRIVACY.md` is flagged for revisiting.
-pub mod rest;
+pub use deskwarden_core::rest;
 /// `scan_history.json`: what the last twenty breach scans counted. Counts and
 /// timestamps only -- never a password, an item, or anything derived from one.
 pub mod save_login_card;
-pub mod scan_history;
+pub use deskwarden_core::scan_history;
 pub mod scratch_window;
 /// Copies one rectangle of the screen into a self-wiping buffer of pixels.
 /// The only OS-touching part of "scan a region of my screen"; everything
@@ -193,26 +195,26 @@ pub use deskwarden_core::send_model;
 /// Who may call what, for the local vault service: one pure function over a
 /// method, a path and a credential. Binds nothing, and speaks `bw serve`'s
 /// API rather than a new one.
-pub mod service_api;
+pub use deskwarden_core::service_api;
 /// The socket the local vault service owns, and the few decisions that come
 /// with owning one: loopback always, which lifetime it is running under, and
 /// what status each decided answer carries.
-pub mod service_host;
+pub use deskwarden_core::service_host;
 /// What the local vault service answers with, and what a key is allowed to
 /// see of it. `bw serve`'s envelope, and a list filtered to the asking key
 /// rather than refused outright.
-pub mod service_body;
+pub use deskwarden_core::service_body;
 /// Named API keys for the local vault service: what one may do, and until
 /// when. Default deny throughout, including for a subject this build has
 /// never heard of -- see the module doc for why that direction is not a
 /// matter of taste.
-pub mod service_keys;
+pub use deskwarden_core::service_keys;
 /// The bearer token the local vault service requires. Read its module doc
 /// for what it stops and -- more importantly -- what it does not: a program
 /// already running as the owner is not kept out by it.
 pub use deskwarden_core::service_token;
 pub mod session_store;
-pub mod settings;
+pub use deskwarden_core::settings;
 pub mod signature;
 pub mod single_instance;
 /// Antialiased shapes for the bare-Win32 cards, drawn by tiny-skia (already
@@ -247,7 +249,7 @@ pub use deskwarden_core::totp;
 /// exactly like [`below_cut`], so nothing in it can ship; gated like
 /// [`test_http`] above, and for the same reason.
 #[cfg(any(test, feature = "test-support"))]
-pub mod test_vault;
+pub use deskwarden_core::test_vault;
 pub mod system_theme;
 pub mod theme;
 pub mod tray;
@@ -266,29 +268,29 @@ pub mod ui_process;
 /// Bitwarden's URI match rules -- base domain, host, starts with, exact,
 /// regular expression, never -- as one pure function over a saved website and
 /// the page in a browser's address bar. It only ever orders the account picker.
-pub mod uri_match;
+pub use deskwarden_core::uri_match;
 /// One account's master key and refresh token, DPAPI-wrapped, at a path its
 /// caller chooses -- `session_store`'s idiom applied to a stronger secret.
 /// See its own docs for what a caller owes the user when a stored record
 /// stops working.
-pub mod user_key_store;
+pub use deskwarden_core::user_key_store;
 /// The seam between the app and whatever is holding the vault: the twenty-one
 /// vault operations as a trait, implemented by `bw serve`'s client and by
 /// the direct-REST backend. Nothing about what any call does over the wire
 /// lives here.
-pub mod vault_backend;
+pub use deskwarden_core::vault_backend;
 /// The vault the daemon owns, as questions any client may ask: `bw serve`'s
 /// routes answered out of the daemon's cache, plus the change feed. A request
 /// in, a status and a body out -- no socket, no notion of which client.
-pub mod vault_api;
-pub mod vault_bridge;
+pub use deskwarden_core::vault_api;
+pub use deskwarden_core::vault_bridge;
 /// The daemon's door to the vault it owns: `vault_api` on a loopback port, and
 /// the worker that applies the notifications hub to the daemon's vault before
 /// publishing it to the feed.
-pub mod vault_host;
+pub use deskwarden_core::vault_host;
 pub mod ui_show;
-pub mod vault_cache;
-pub mod vault_disk_cache;
+pub use deskwarden_core::vault_cache;
+pub use deskwarden_core::vault_disk_cache;
 pub mod vault_export;
 /// Who is currently using the vault, as a fact the kernel keeps rather than
 /// a count this app maintains -- so an app that crashes stops counting

@@ -249,8 +249,8 @@ mod tests {
         for (file, source) in [
             ("send.rs", include_str!("../send.rs")),
             ("core/send_model.rs", include_str!("send_model.rs")),
-            ("rest/send.rs", include_str!("../rest/send.rs")),
-            ("rest/send_link.rs", include_str!("../rest/send_link.rs")),
+            ("rest/send.rs", include_str!("rest/send.rs")),
+            ("rest/send_link.rs", include_str!("rest/send_link.rs")),
         ] {
             for sentence in literals_handed_to_errors(source) {
                 // A template's holes stand for anything.

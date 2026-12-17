@@ -621,7 +621,7 @@ mod tests {
     /// reds the second assertion.
     #[test]
     fn the_written_payload_does_not_reach_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
 
         let bare_probe = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
         assert!(

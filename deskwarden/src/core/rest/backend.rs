@@ -1777,150 +1777,11 @@ pub(crate) fn crypto_error(e: CryptoError) -> VaultError {
 /// shipped binary.
 #[cfg(test)]
 pub mod tests {
+    pub use super::fixtures::*;
     use super::*;
-    use crate::rest::api::Device;
     use crate::rest::crypto::tests::{key_from_64, seal};
     use crate::rest::crypto::{Kdf, SymmetricKey, master_key};
     use crate::vault_bridge::{PassphraseRecipe, PasswordRecipe};
-
-    /// The master password every fixture below logs in with. Not a secret:
-    /// nothing here reaches a real server, a real vault or `%APPDATA%`.
-    const PASSWORD: &[u8] = b"master";
-    const EMAIL: &str = "fixture@example.invalid";
-
-    fn device() -> Device {
-        Device::windows_desktop("11111111-2222-3333-4444-555555555555", "TEST-PC")
-    }
-
-    /// The fixture login, taken out of its outcome.
-    ///
-    /// The second-factor arm panics rather than being tolerated: a fixture
-    /// server that started asking for one would no longer be serving the
-    /// login these tests describe, and quietly skipping the test would be the
-    /// worst of the three possible answers.
-    fn fixture_login(client: &RestClient) -> Authenticated {
-        match client.authenticate(EMAIL, PASSWORD, &device()).expect("the fixture login") {
-            crate::rest::api::LoginOutcome::Done(authenticated) => authenticated,
-            crate::rest::api::LoginOutcome::NeedsSecondFactor(_) => {
-                panic!("the fixture server asked for a second factor")
-            }
-        }
-    }
-
-    /// **Every test `RestBackend` is built here**, and its sharing engine is
-    /// pointed at no files.
-    ///
-    /// `RestBackend::new` gives the engine [`crate::rest::sharing::SharingSetup::production`],
-    /// which is `%APPDATA%`'s `sharing_state.json` -- and once a test serves a
-    /// profile with an `id` and an `email` through `synced`, the engine reads
-    /// that file (and later tasks' writes would write it). A test must never
-    /// touch the user's real files, so the fix is made here, at the one door
-    /// test backends come through, rather than trusted to every test that
-    /// happens to serve such a profile. A `#[cfg(not(test))]` default in the
-    /// engine was the alternative, and the crate forbids it. Pinned by
-    /// `a_test_built_backend_points_its_sharing_engine_at_no_files`.
-    pub fn a_test_backend(client: RestClient, authenticated: Authenticated) -> RestBackend {
-        let backend = RestBackend::new(client, authenticated);
-        backend.sharing_engine().set_up(crate::rest::sharing::SharingSetup::none());
-        backend
-    }
-
-    /// The 64 bytes of the user key every fixture vault is encrypted under.
-    fn user_key_bytes() -> [u8; 64] {
-        let mut bytes = [0u8; 64];
-        for (i, b) in bytes.iter_mut().enumerate() {
-            *b = u8::try_from(i % 251).expect("under 251").wrapping_mul(7).wrapping_add(3);
-        }
-        bytes
-    }
-
-    fn user_key() -> SymmetricKey {
-        key_from_64(&user_key_bytes())
-    }
-
-    fn enc(plain: &str) -> String {
-        seal(&user_key(), plain.as_bytes())
-    }
-
-    /// The `profile.key` blob, built through the real arrangement: the
-    /// fixture master key, stretched, sealing the sixty-four bytes above.
-    fn protected_user_key() -> String {
-        let master = master_key(PASSWORD, EMAIL, Kdf::Pbkdf2 { iterations: 1 })
-            .expect("one iteration");
-        seal(&master.stretch(), &user_key_bytes())
-    }
-
-    /// One cipher, shaped like `/api/sync`'s `cipherDetails`.
-    ///
-    /// `extra` is merged over it, which is how the trashed and archived
-    /// fixtures below differ from the live one by exactly the key under test.
-    /// `aKeyNoClientModels` is a key **this crate does not model at all**,
-    /// present on every fixture so a write assertion can check that the
-    /// retained JSON really survived rather than checking a key the mapper
-    /// happens to know about anyway.
-    fn cipher(id: &str, name: &str, extra: &serde_json::Value) -> serde_json::Value {
-        let mut base = serde_json::json!({
-            "object": "cipherDetails",
-            "id": id,
-            "type": 1,
-            "creationDate": "2020-01-01T00:00:00.000000Z",
-            "revisionDate": "2021-01-01T00:00:00.000000Z",
-            "deletedDate": null,
-            "archivedDate": null,
-            "organizationId": null,
-            "key": null,
-            "favorite": false,
-            "folderId": "f1",
-            "reprompt": 1,
-            "collectionIds": [],
-            "aKeyNoClientModels": "keep me",
-            "name": enc(name),
-            "fields": [],
-            "card": null,
-            "identity": null,
-            "sshKey": null,
-            "secureNote": null,
-            "login": {
-                "username": enc("u@example.com"),
-                "password": enc("p4ssw0rd"),
-                "totp": enc("otpauth://totp/Site:u?secret=JBSWY3DPEHPK3PXP&issuer=Site"),
-                "uris": [],
-                "fido2Credentials": []
-            }
-        });
-        let object = base.as_object_mut().expect("an object");
-        for (key, value) in extra.as_object().expect("an object").clone() {
-            object.insert(key, value);
-        }
-        base
-    }
-
-    /// A whole sync: one live item, one trashed, one archived, one folder.
-    fn sync_body() -> String {
-        serde_json::json!({
-            "object": "sync",
-            "profile": {
-                "key": protected_user_key(),
-                "privateKey": null,
-                "organizations": []
-            },
-            "folders": [{ "id": "f1", "name": enc("Work"), "object": "folder" }],
-            "ciphers": [
-                cipher("live-1", "A live item", &serde_json::json!({})),
-                cipher(
-                    "trash-1",
-                    "A trashed item",
-                    &serde_json::json!({ "deletedDate": "2022-01-01T00:00:00.000000Z" })
-                ),
-                cipher(
-                    "arch-1",
-                    "An archived item",
-                    &serde_json::json!({ "archivedDate": "2022-02-01T00:00:00.000000Z" })
-                )
-            ]
-        })
-        .to_string()
-    }
 
     /// The organisation key OpenSSL's fixture ciphertext actually contains --
     /// the 64 bytes `00 01 .. 3f`.
@@ -2113,28 +1974,6 @@ pub mod tests {
             .create();
     }
 
-    /// The one of [`sync_body`]'s three ciphers that `path` names, as JSON.
-    ///
-    /// **Built from the same [`cipher`] the sync payload is built from**, with
-    /// the same `extra` for the trashed and archived ones -- so the record a
-    /// per-id read produces is byte-identical to the record the sync produces
-    /// for the same id. A second fixture here would let the two paths drift
-    /// apart in exactly the way these tests exist to detect.
-    pub fn fixture_cipher_for(path: &str) -> String {
-        let id = path.rsplit('/').next().unwrap_or_default();
-        let extra = match id {
-            "trash-1" => serde_json::json!({ "deletedDate": "2022-01-01T00:00:00.000000Z" }),
-            "arch-1" => serde_json::json!({ "archivedDate": "2022-02-01T00:00:00.000000Z" }),
-            _ => serde_json::json!({}),
-        };
-        let name = match id {
-            "trash-1" => "A trashed item",
-            "arch-1" => "An archived item",
-            _ => "A live item",
-        };
-        cipher(id, name, &extra).to_string()
-    }
-
     /// `GET /api/ciphers/{id}`'s answer for `id` carrying one custom field --
     /// `name` and `value` sealed under the fixture user key exactly as a real
     /// server holds them. For a caller that needs a record the sync does not
@@ -2148,40 +1987,6 @@ pub mod tests {
             }),
         )
         .to_string()
-    }
-
-    /// [`logged_in`] with **the sync route not declared at all**, for a caller
-    /// that wants to declare it itself and count it exactly.
-    ///
-    /// The split exists rather than a re-declaration on top of `logged_in`
-    /// because which of two overlapping mockito mocks answers a request is a
-    /// property of the mocking library, not of this app, and a counting test
-    /// that quietly measured the wrong one of the two would be precisely the
-    /// defect it was written to catch. With no first mock there is nothing to
-    /// out-rank: the caller's is the only route that can answer, so the number
-    /// it reports is the number of syncs the app performed.
-    ///
-    /// The login itself performs **no sync** -- `fixture_login` is prelogin
-    /// and the token endpoint, and `RestBackend::new` does not fetch -- so a
-    /// caller's `.expect(n)` counts only what it goes on to ask the backend
-    /// for, with nothing to subtract for the fixture.
-    pub fn signed_in_with_no_sync_route() -> (crate::test_http::MockServer, RestBackend) {
-        let mut server = crate::test_http::server();
-        server
-            .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
-            .create();
-        server
-            .mock("POST", "/identity/connect/token")
-            .with_body(
-                r#"{"access_token":"AT-1","refresh_token":"RT-1","expires_in":3600,
-                    "token_type":"Bearer","scope":"api offline_access"}"#,
-            )
-            .create();
-
-        let client = RestClient::new(server.url());
-        let authenticated = fixture_login(&client);
-        (server, a_test_backend(client, authenticated))
     }
 
     /// **A test backend's sharing engine touches no file** -- see
@@ -2201,7 +2006,7 @@ pub mod tests {
 
         // Spelled in two halves so this test is not a construction site itself.
         let needle = concat!("RestBackend", "::new(");
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut stack = vec![root.clone()];
         let mut sites = Vec::new();
         while let Some(dir) = stack.pop() {
@@ -2238,16 +2043,10 @@ pub mod tests {
         }
         assert_eq!(
             sites,
-            vec![("rest/backend.rs".to_string(), 1)],
+            vec![("core/rest/backend.rs".to_string(), 1)],
             "a test builds a RestBackend other than through `a_test_backend`, so its sharing \
              engine starts on the user's real files"
         );
-    }
-
-    /// The body the fixture server answers `GET /api/sync` with: a vault of
-    /// one live item, one trashed, one archived, and one folder named `Work`.
-    pub fn sync_payload() -> String {
-        sync_body()
     }
 
     /// The control every other test in this file rests on: the fixture really
@@ -4065,8 +3864,9 @@ pub mod tests {
         slot.adopt(Box::new(backend));
         let cache = crate::vault_cache::VaultCache::new(Arc::clone(&slot));
         let epoch = cache.epoch();
-        let items = crate::bw_serve::wait_for_vault_ready(cache.bridge(), &[])
-            .expect("the readiness wait");
+        // `bw_serve::wait_for_vault_ready` with no retries is this one call;
+        // that function is the app's, and this crate's tests cannot name it.
+        let items = cache.bridge().list_items().expect("the readiness wait");
         assert_eq!(
             cache.populate_with(items, epoch).expect("the seeding populate"),
             crate::vault_cache::PopulateOutcome::Populated,
@@ -4166,29 +3966,6 @@ pub mod tests {
     // ---- personal-sharing fixtures, shared with `rest::sharing`'s tests ----
 
     pub const FIXTURE_EMAIL: &str = EMAIL;
-    pub const FIXTURE_USER_ID: &str = "user-1";
-    pub const FIXTURE_ORG: &str = "org1";
-
-    /// The fixture account's profile as `GET /api/accounts/profile` answers it
-    /// for sharing: its id and email, its user key, and its private key --
-    /// the OpenSSL fixture key, whose org-key ciphertext `sharing_org_row`
-    /// carries.
-    pub fn sharing_profile(organizations: serde_json::Value) -> serde_json::Value {
-        serde_json::json!({
-            "object": "profile",
-            "id": FIXTURE_USER_ID,
-            "email": EMAIL,
-            "role": "user",
-            "key": protected_user_key(),
-            "privateKey": seal(
-                &user_key(),
-                &crate::rest::crypto::tests::hex(crate::rest::crypto::tests::ORG_KEY_PRIVATE_PKCS8_DER)
-            ),
-            "organizations": organizations.clone(),
-            "organizationsNew": organizations,
-        })
-    }
-
     /// The fixture account's own sharing org: owned, named for the fixture
     /// email, its key the bytes 0..63 that OpenSSL wrapped to the fixture key.
     pub fn sharing_org_row() -> serde_json::Value {
@@ -4255,7 +4032,7 @@ pub mod tests {
     pub fn fixture_key_pair(
         org: &SymmetricKey,
     ) -> Result<(String, crate::rest::crypto::EncString), CryptoError> {
-        let private = crate::rest::crypto::tests::hex(crate::rest::crypto::tests::ORG_KEY_PRIVATE_PKCS8_DER);
+        let private = crate::rest::crypto::fixtures::hex(crate::rest::crypto::fixtures::ORG_KEY_PRIVATE_PKCS8_DER);
         let public = crate::rest::crypto::public_key_of(&private)?;
         Ok((crate::rest::crypto::tests::base64(&public), crate::rest::crypto::encrypt(org, &private)?))
     }
@@ -4276,6 +4053,248 @@ pub mod tests {
             "status": status,
             "collections": collections.iter().map(|c| serde_json::json!({ "id": c, "readOnly": true, "hidePasswords": false, "manage": false })).collect::<Vec<_>>(),
             "invitationExpirationDate": null
+        })
+    }
+}
+
+/// **The fixture vault, the fixture login and the backends built on them**:
+/// what a test needs to stand up a `RestBackend` against a fake server, here
+/// and in the app's windows.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's. Nothing in it is compiled into a shipped build, and nothing
+/// here is a credential for anything: the master password, the email and every
+/// key are fixed test values, and the server they log in to is `test_http`'s.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+    use crate::rest::api::Device;
+    use crate::rest::crypto::fixtures::{key_from_64, seal};
+    use crate::rest::crypto::{master_key, Kdf, SymmetricKey};
+
+    /// The master password every fixture below logs in with. Not a secret:
+    /// nothing here reaches a real server, a real vault or `%APPDATA%`.
+    pub const PASSWORD: &[u8] = b"master";
+
+    pub const EMAIL: &str = "fixture@example.invalid";
+
+    pub fn device() -> Device {
+        Device::windows_desktop("11111111-2222-3333-4444-555555555555", "TEST-PC")
+    }
+
+    /// The fixture login, taken out of its outcome.
+    ///
+    /// The second-factor arm panics rather than being tolerated: a fixture
+    /// server that started asking for one would no longer be serving the
+    /// login these tests describe, and quietly skipping the test would be the
+    /// worst of the three possible answers.
+    pub fn fixture_login(client: &RestClient) -> Authenticated {
+        match client.authenticate(EMAIL, PASSWORD, &device()).expect("the fixture login") {
+            crate::rest::api::LoginOutcome::Done(authenticated) => authenticated,
+            crate::rest::api::LoginOutcome::NeedsSecondFactor(_) => {
+                panic!("the fixture server asked for a second factor")
+            }
+        }
+    }
+
+    /// **Every test `RestBackend` is built here**, and its sharing engine is
+    /// pointed at no files.
+    ///
+    /// `RestBackend::new` gives the engine [`crate::rest::sharing::SharingSetup::production`],
+    /// which is `%APPDATA%`'s `sharing_state.json` -- and once a test serves a
+    /// profile with an `id` and an `email` through `synced`, the engine reads
+    /// that file (and later tasks' writes would write it). A test must never
+    /// touch the user's real files, so the fix is made here, at the one door
+    /// test backends come through, rather than trusted to every test that
+    /// happens to serve such a profile. A `#[cfg(not(test))]` default in the
+    /// engine was the alternative, and the crate forbids it. Pinned by
+    /// `a_test_built_backend_points_its_sharing_engine_at_no_files`.
+    pub fn a_test_backend(client: RestClient, authenticated: Authenticated) -> RestBackend {
+        let backend = RestBackend::new(client, authenticated);
+        backend.sharing_engine().set_up(crate::rest::sharing::SharingSetup::none());
+        backend
+    }
+
+    /// The 64 bytes of the user key every fixture vault is encrypted under.
+    pub fn user_key_bytes() -> [u8; 64] {
+        let mut bytes = [0u8; 64];
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = u8::try_from(i % 251).expect("under 251").wrapping_mul(7).wrapping_add(3);
+        }
+        bytes
+    }
+
+    pub fn user_key() -> SymmetricKey {
+        key_from_64(&user_key_bytes())
+    }
+
+    pub fn enc(plain: &str) -> String {
+        seal(&user_key(), plain.as_bytes())
+    }
+
+    /// The `profile.key` blob, built through the real arrangement: the
+    /// fixture master key, stretched, sealing the sixty-four bytes above.
+    pub fn protected_user_key() -> String {
+        let master = master_key(PASSWORD, EMAIL, Kdf::Pbkdf2 { iterations: 1 })
+            .expect("one iteration");
+        seal(&master.stretch(), &user_key_bytes())
+    }
+
+    /// One cipher, shaped like `/api/sync`'s `cipherDetails`.
+    ///
+    /// `extra` is merged over it, which is how the trashed and archived
+    /// fixtures below differ from the live one by exactly the key under test.
+    /// `aKeyNoClientModels` is a key **this crate does not model at all**,
+    /// present on every fixture so a write assertion can check that the
+    /// retained JSON really survived rather than checking a key the mapper
+    /// happens to know about anyway.
+    pub fn cipher(id: &str, name: &str, extra: &serde_json::Value) -> serde_json::Value {
+        let mut base = serde_json::json!({
+            "object": "cipherDetails",
+            "id": id,
+            "type": 1,
+            "creationDate": "2020-01-01T00:00:00.000000Z",
+            "revisionDate": "2021-01-01T00:00:00.000000Z",
+            "deletedDate": null,
+            "archivedDate": null,
+            "organizationId": null,
+            "key": null,
+            "favorite": false,
+            "folderId": "f1",
+            "reprompt": 1,
+            "collectionIds": [],
+            "aKeyNoClientModels": "keep me",
+            "name": enc(name),
+            "fields": [],
+            "card": null,
+            "identity": null,
+            "sshKey": null,
+            "secureNote": null,
+            "login": {
+                "username": enc("u@example.com"),
+                "password": enc("p4ssw0rd"),
+                "totp": enc("otpauth://totp/Site:u?secret=JBSWY3DPEHPK3PXP&issuer=Site"),
+                "uris": [],
+                "fido2Credentials": []
+            }
+        });
+        let object = base.as_object_mut().expect("an object");
+        for (key, value) in extra.as_object().expect("an object").clone() {
+            object.insert(key, value);
+        }
+        base
+    }
+
+    /// A whole sync: one live item, one trashed, one archived, one folder.
+    pub fn sync_body() -> String {
+        serde_json::json!({
+            "object": "sync",
+            "profile": {
+                "key": protected_user_key(),
+                "privateKey": null,
+                "organizations": []
+            },
+            "folders": [{ "id": "f1", "name": enc("Work"), "object": "folder" }],
+            "ciphers": [
+                cipher("live-1", "A live item", &serde_json::json!({})),
+                cipher(
+                    "trash-1",
+                    "A trashed item",
+                    &serde_json::json!({ "deletedDate": "2022-01-01T00:00:00.000000Z" })
+                ),
+                cipher(
+                    "arch-1",
+                    "An archived item",
+                    &serde_json::json!({ "archivedDate": "2022-02-01T00:00:00.000000Z" })
+                )
+            ]
+        })
+        .to_string()
+    }
+
+    /// The one of [`sync_body`]'s three ciphers that `path` names, as JSON.
+    ///
+    /// **Built from the same [`cipher`] the sync payload is built from**, with
+    /// the same `extra` for the trashed and archived ones -- so the record a
+    /// per-id read produces is byte-identical to the record the sync produces
+    /// for the same id. A second fixture here would let the two paths drift
+    /// apart in exactly the way these tests exist to detect.
+    pub fn fixture_cipher_for(path: &str) -> String {
+        let id = path.rsplit('/').next().unwrap_or_default();
+        let extra = match id {
+            "trash-1" => serde_json::json!({ "deletedDate": "2022-01-01T00:00:00.000000Z" }),
+            "arch-1" => serde_json::json!({ "archivedDate": "2022-02-01T00:00:00.000000Z" }),
+            _ => serde_json::json!({}),
+        };
+        let name = match id {
+            "trash-1" => "A trashed item",
+            "arch-1" => "An archived item",
+            _ => "A live item",
+        };
+        cipher(id, name, &extra).to_string()
+    }
+
+    /// [`logged_in`] with **the sync route not declared at all**, for a caller
+    /// that wants to declare it itself and count it exactly.
+    ///
+    /// The split exists rather than a re-declaration on top of `logged_in`
+    /// because which of two overlapping mockito mocks answers a request is a
+    /// property of the mocking library, not of this app, and a counting test
+    /// that quietly measured the wrong one of the two would be precisely the
+    /// defect it was written to catch. With no first mock there is nothing to
+    /// out-rank: the caller's is the only route that can answer, so the number
+    /// it reports is the number of syncs the app performed.
+    ///
+    /// The login itself performs **no sync** -- `fixture_login` is prelogin
+    /// and the token endpoint, and `RestBackend::new` does not fetch -- so a
+    /// caller's `.expect(n)` counts only what it goes on to ask the backend
+    /// for, with nothing to subtract for the fixture.
+    pub fn signed_in_with_no_sync_route() -> (crate::test_http::MockServer, RestBackend) {
+        let mut server = crate::test_http::server();
+        server
+            .mock("POST", "/identity/accounts/prelogin")
+            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .create();
+        server
+            .mock("POST", "/identity/connect/token")
+            .with_body(
+                r#"{"access_token":"AT-1","refresh_token":"RT-1","expires_in":3600,
+                    "token_type":"Bearer","scope":"api offline_access"}"#,
+            )
+            .create();
+
+        let client = RestClient::new(server.url());
+        let authenticated = fixture_login(&client);
+        (server, a_test_backend(client, authenticated))
+    }
+
+    /// The body the fixture server answers `GET /api/sync` with: a vault of
+    /// one live item, one trashed, one archived, and one folder named `Work`.
+    pub fn sync_payload() -> String {
+        sync_body()
+    }
+
+    pub const FIXTURE_USER_ID: &str = "user-1";
+
+    pub const FIXTURE_ORG: &str = "org1";
+
+    /// The fixture account's profile as `GET /api/accounts/profile` answers it
+    /// for sharing: its id and email, its user key, and its private key --
+    /// the OpenSSL fixture key, whose org-key ciphertext `sharing_org_row`
+    /// carries.
+    pub fn sharing_profile(organizations: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "object": "profile",
+            "id": FIXTURE_USER_ID,
+            "email": EMAIL,
+            "role": "user",
+            "key": protected_user_key(),
+            "privateKey": seal(
+                &user_key(),
+                &crate::rest::crypto::fixtures::hex(crate::rest::crypto::fixtures::ORG_KEY_PRIVATE_PKCS8_DER)
+            ),
+            "organizations": organizations.clone(),
+            "organizationsNew": organizations,
         })
     }
 }

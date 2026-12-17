@@ -1204,8 +1204,12 @@ mod caching_backend_tests {
     fn nothing_outside_the_vault_service_opens_an_item_from_the_file() {
         let needle = concat!("open_", "item(");
         let mut callers: Vec<String> = Vec::new();
-        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
-            .expect("the crate's src directory")
+        // The app's own `src/` and, beside it, this crate's: the two files
+        // named below live in the second, everything that must not call is in
+        // the first. Neither walk descends into a directory.
+        for entry in [concat!(env!("CARGO_MANIFEST_DIR"), "/.."), env!("CARGO_MANIFEST_DIR")]
+            .into_iter()
+            .flat_map(|dir| std::fs::read_dir(dir).expect("the crate's src directory"))
         {
             let path = entry.expect("a directory entry").path();
             if path.extension().and_then(|e| e.to_str()) != Some("rs") {

@@ -882,13 +882,13 @@ mod tests {
     }
     /// A grant answer and an unlock answer with no server behind either.
     fn fake_session() -> crate::rest::api::Session {
-        crate::rest::api::Session::from_refresh_token(zeroize::Zeroizing::new(
+        crate::rest::api::Session::fixture_from_refresh_token(zeroize::Zeroizing::new(
             "not-a-real-refresh-token".to_string(),
         ))
     }
 
     fn fake_master_key() -> crate::rest::crypto::MasterKey {
-        crate::rest::crypto::MasterKey::from_bytes([0x5A; crate::rest::crypto::MASTER_KEY_LEN])
+        crate::rest::crypto::MasterKey::fixture_from_bytes([0x5A; crate::rest::crypto::MASTER_KEY_LEN])
     }
 
     fn test_account() -> ApiKeyAccount {

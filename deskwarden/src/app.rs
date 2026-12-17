@@ -7680,12 +7680,12 @@ mod fill_dispatch_tests {
     #[test]
     fn autofill_fills_from_a_disk_restored_snapshot_with_no_backend_at_all() {
         let _serialised = crate::injector::sequence_test_lock();
-        let dir = crate::vault_disk_cache::tests::temp_dir_for("autofill-cache-first");
+        let dir = crate::vault_disk_cache::fixtures::temp_dir_for("autofill-cache-first");
 
         // 1. The session that had a backend, once, and wrote the file.
         let writer = VaultCache::with_disk_cache(
             crate::test_vault::unreachable_bridge(),
-            crate::vault_disk_cache::tests::cache_with_key(&dir),
+            crate::vault_disk_cache::fixtures::cache_with_key(&dir),
             "fp".to_string(),
             true,
         );
@@ -7712,7 +7712,7 @@ mod fill_dispatch_tests {
         //    This is `main` at the point the cache-first arm decides.
         let restored = VaultCache::with_disk_cache(
             crate::test_vault::unreachable_bridge(),
-            crate::vault_disk_cache::tests::cache_with_key(&dir),
+            crate::vault_disk_cache::fixtures::cache_with_key(&dir),
             "fp".to_string(),
             true,
         );

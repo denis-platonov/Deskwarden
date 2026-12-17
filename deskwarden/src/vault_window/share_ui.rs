@@ -4221,13 +4221,13 @@ mod tests {
     /// the report back on the channel.
     #[test]
     fn a_sharing_call_on_the_worker_thread_reaches_the_daemon_and_reports_back() {
-        use crate::rest::backend::tests::{sharing_profile, signed_in_with_no_sync_route, sync_payload};
+        use crate::rest::backend::fixtures::{sharing_profile, signed_in_with_no_sync_route, sync_payload};
         let (mut server, backend) = signed_in_with_no_sync_route();
         server.mock("GET", "/api/accounts/revision-date").with_body("1700000000000").expect_at_least(0).create();
         server.mock("GET", "/api/sync?excludeDomains=true").with_body(sync_payload()).expect_at_least(0).create();
         server.mock("GET", "/api/accounts/profile").with_body(sharing_profile(serde_json::json!([])).to_string()).create();
         server.mock("GET", "/api/users/user-1/public-key")
-            .with_body(serde_json::json!({ "publicKey": crate::rest::crypto::tests::base64(&crate::rest::crypto::tests::fixture_public_spki()) }).to_string())
+            .with_body(serde_json::json!({ "publicKey": crate::rest::crypto::fixtures::base64(&crate::rest::crypto::fixtures::fixture_public_spki()) }).to_string())
             .create();
         backend.sharing_engine().set_up(crate::rest::sharing::SharingSetup::none());
         let cache = std::sync::Arc::new(crate::vault_cache::VaultCache::new(backend));

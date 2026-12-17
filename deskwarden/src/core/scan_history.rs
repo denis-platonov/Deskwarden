@@ -120,7 +120,7 @@ pub fn default_path() -> Option<PathBuf> {
 /// compromised, and it is refused rather than deferred.
 ///
 /// `Debug` is derived, and safely: there is nothing in here that came from a
-/// password, so `crate::debug_leak_guard` has no quarrel with it.
+/// password, so the app's `debug_leak_guard` has no quarrel with it.
 ///
 /// `#[serde(default)]` is on the struct, not on each field, so a file written
 /// by a version that did not have one of these counts reads it as `0`. See

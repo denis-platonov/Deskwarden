@@ -29,7 +29,7 @@
 //! # WHAT IS IN THE FILE, AND WHY THE ACCESS URL IS NOT
 //!
 //! **A Send's access URL is a live secret, not a locator.** Its fragment
-//! carries the decryption key -- which is why [`crate::send::SendSummary`]'s
+//! carries the decryption key -- which is why the app's `send::SendSummary`'s
 //! hand-written `Debug` elides the whole URL rather than splitting on `#`,
 //! and why that decision is argued at length there. A history file holding
 //! access URLs would be a plaintext list of openable Sends sitting in
@@ -69,7 +69,7 @@
 //! exists to answer **one** question -- is that item still in the vault? --
 //! because the history outlives the item and a row that points at nothing
 //! must say so rather than fail silently. See
-//! [`crate::vault_window::send_ui::received_rows`], which is the only reader.
+//! the app's `vault_window::send_ui::received_rows`, which is the only reader.
 //!
 //! An id is not a credential: it names a row in a vault an attacker would
 //! still have to open. It is also not a secret this file introduces -- the
@@ -200,7 +200,7 @@ impl ReceiveHistory {
     /// The most recent receive, or `None` if nothing has ever been imported.
     ///
     /// `None` is a state the surfaces render out loud rather than as a blank
-    /// panel; see [`crate::vault_window::send_ui::RECEIVED_EMPTY_HEADLINE`].
+    /// panel; see the app's `vault_window::send_ui::RECEIVED_EMPTY_HEADLINE`.
     pub fn latest(&self) -> Option<&ReceivedRecord> {
         self.entries.first()
     }

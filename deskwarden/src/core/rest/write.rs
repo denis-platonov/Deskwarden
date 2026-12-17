@@ -1643,7 +1643,7 @@ pub(crate) mod tests {
     #[test]
     fn a_mapped_folder_is_constructed_only_by_the_mapper() {
         let needle = format!("MappedFolder{}{{ body", " ");
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         collect_rust_sources(&src, &mut files);
         assert!(files.len() > 20, "the source walk found only {} files", files.len());
@@ -2147,7 +2147,7 @@ pub(crate) mod tests {
         let needle = format!("MappedCipher{}{{ body", " ");
         let absent = format!("MappedCipher{}{{ payload", " ");
 
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         collect_rust_sources(&src, &mut files);
         // Control: the walk found a real tree, including this file.

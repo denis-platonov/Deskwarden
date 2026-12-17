@@ -1734,7 +1734,7 @@ mod a_stored_credential_can_list_sends {
     /// `save` -- so what `load` returns is the real expired-by-construction
     /// session and not something this test shaped.
     fn a_stored_credential(dir: &std::path::Path) -> UserKeyStore {
-        let store = UserKeyStore::new(dir.join("userkey.bin"), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(dir.join("userkey.bin"), crate::at_rest::TEST_AT_REST);
         let saved = store
             .save(&crate::rest::api::Authenticated {
                 session: crate::rest::api::Session::from_refresh_token(zeroize::Zeroizing::new(
@@ -1783,6 +1783,15 @@ mod a_stored_credential_can_list_sends {
         ) -> Result<crate::rest::api::LoginOutcome, String> {
             Err("this fixture never logs in".to_string())
         }
+        fn never_send(_: &crate::rest::api::Challenge) -> Result<(), String> {
+            Err("this fixture never asks for a second factor".to_string())
+        }
+        fn never_finish(
+            _: &crate::rest::api::Challenge,
+            _: &crate::rest::api::SecondFactorAnswer,
+        ) -> Result<crate::rest::api::Authenticated, crate::direct_login::GrantRefusal> {
+            panic!("this fixture never reaches a second factor")
+        }
         let _guard = crate::backend_policy::tests::hold_the_env_lock();
         assert!(
             crate::backend_policy::install_env(crate::backend_policy::BackendEnv {
@@ -1794,7 +1803,8 @@ mod a_stored_credential_can_list_sends {
                     device_id: "00000000-0000-0000-0000-000000000000".to_string(),
                     second_factor: crate::direct_login::SecondFactorSeam {
                         start: never,
-                        ..crate::login_ui::PRODUCTION_SECOND_FACTOR
+                        send_email: never_send,
+                        finish: never_finish,
                     },
                     prompt: None,
                     adopt: std::sync::Arc::new(|_authenticated| {}),
@@ -1924,7 +1934,7 @@ mod a_stored_credential_can_list_sends {
     #[test]
     fn a_signed_out_account_is_locked_without_asking_the_server() {
         let dir = crate::test_scratch::ScratchDir::new("sends-no-credential");
-        let store = UserKeyStore::new(dir.path().join("userkey.bin"), crate::session_store::DPAPI);
+        let store = UserKeyStore::new(dir.path().join("userkey.bin"), crate::at_rest::TEST_AT_REST);
         let mut server = crate::test_http::server();
         let nothing = server
             .mock("POST", "/identity/connect/token")

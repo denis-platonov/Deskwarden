@@ -17048,10 +17048,13 @@ mod tests {
                 if !text.contains(concat!("pub fn install_", "env(")) {
                     continue;
                 }
-                // `src/a/b.rs` publishes as `a::b`, `src/a.rs` as `a`.
-                let module = path
-                    .strip_prefix(&src)
-                    .unwrap()
+                // `src/a/b.rs` publishes as `a::b`, `src/a.rs` as `a`. What lives
+                // in `src/core/` is the same module to this binary: the library
+                // re-exports it under its old name.
+                let relative = path.strip_prefix(&src).unwrap();
+                let module = relative
+                    .strip_prefix("core")
+                    .unwrap_or(relative)
                     .with_extension("")
                     .to_string_lossy()
                     .replace(['\\', '/'], "::");
@@ -31076,7 +31079,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("cannot read {name}: {e}"))
         };
         let login_ui_source = source_of("login_ui.rs");
-        let accounts_source = source_of("accounts.rs");
+        let accounts_source = source_of("core/accounts.rs");
         let bw_path_source = source_of("bw_path.rs");
 
         for (banned, control) in [

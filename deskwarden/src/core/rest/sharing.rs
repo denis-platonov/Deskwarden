@@ -3709,7 +3709,7 @@ mod tests {
             sent_path: Some(dir.join("sent_history.json")),
             fill_stats_path: Some(dir.join("fill-stats.json")),
             make_key_pair: fixture_key_pair,
-            eff_wordlist: vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/eff_large_wordlist.txt"))],
+            eff_wordlist: vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/eff_large_wordlist.txt"))],
         });
         server.mock("GET", "/api/accounts/profile").with_body(sharing_profile(organizations).to_string()).expect_at_least(0).create();
         server

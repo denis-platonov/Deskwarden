@@ -1299,6 +1299,7 @@ fn plaintext(key: &SymmetricKey, raw: &str) -> Result<Zeroizing<String>, CryptoE
 /// helper. No production item changed to allow this.
 #[cfg(test)]
 pub mod tests {
+    pub use super::fixtures::*;
     use super::*;
     use crate::rest::crypto::master_key;
     use crate::rest::crypto::tests::{
@@ -1314,34 +1315,6 @@ pub mod tests {
             *b = seed.wrapping_mul(31).wrapping_add(u8::try_from(i % 251).expect("under 251"));
         }
         key_from_64(&bytes)
-    }
-
-    /// A [`VaultKeys`] holding the given user key and no organisations.
-    ///
-    /// For `crate::rest::send`'s tests: a Send's key is wrapped under the
-    /// user key and never under an organisation's, so an empty `orgs` is the
-    /// whole of what that path needs.
-    pub fn keys_from_user(bytes: &[u8; 64]) -> VaultKeys {
-        VaultKeys { user: key_from_64(bytes), orgs: Vec::new() }
-    }
-
-    /// [`keys_from_user`], plus one organisation key under a known id.
-    ///
-    /// For `crate::rest::organizations`'s tests, which need the one thing in
-    /// a sharing directory that is ciphertext: a collection's name, wrapped
-    /// under its organisation's key. Built here rather than there for
-    /// [`keys_from_user`]'s reason exactly -- `VaultKeys`'s fields are
-    /// private and a production constructor taking raw key bytes would be a
-    /// far wider door than a shared test helper.
-    pub fn keys_with_organisation(
-        user: &[u8; 64],
-        organization_id: &str,
-        org: &[u8; 64],
-    ) -> VaultKeys {
-        VaultKeys {
-            user: key_from_64(user),
-            orgs: vec![(organization_id.to_string(), key_from_64(org))],
-        }
     }
 
     /// The 64 bytes behind [`key`], for sealing a key *as* a payload.
@@ -2207,5 +2180,45 @@ pub mod tests {
         // Adding one that is already there replaces it rather than duplicating.
         let replaced = more.with_organization("old", fresh.clone());
         assert_eq!(replaced.organization("old"), Some(&fresh));
+    }
+}
+
+/// **A `VaultKeys` out of raw bytes**, for the tests of the modules that
+/// handle ciphertext: `VaultKeys`' fields are private and a production
+/// constructor taking raw key bytes would be a far wider door than this.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's. Nothing in it is compiled into a shipped build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+    use crate::rest::crypto::fixtures::key_from_64;
+
+    /// A [`VaultKeys`] holding the given user key and no organisations.
+    ///
+    /// For `crate::rest::send`'s tests: a Send's key is wrapped under the
+    /// user key and never under an organisation's, so an empty `orgs` is the
+    /// whole of what that path needs.
+    pub fn keys_from_user(bytes: &[u8; 64]) -> VaultKeys {
+        VaultKeys { user: key_from_64(bytes), orgs: Vec::new() }
+    }
+
+    /// [`keys_from_user`], plus one organisation key under a known id.
+    ///
+    /// For `crate::rest::organizations`'s tests, which need the one thing in
+    /// a sharing directory that is ciphertext: a collection's name, wrapped
+    /// under its organisation's key. Built here rather than there for
+    /// [`keys_from_user`]'s reason exactly -- `VaultKeys`'s fields are
+    /// private and a production constructor taking raw key bytes would be a
+    /// far wider door than a shared test helper.
+    pub fn keys_with_organisation(
+        user: &[u8; 64],
+        organization_id: &str,
+        org: &[u8; 64],
+    ) -> VaultKeys {
+        VaultKeys {
+            user: key_from_64(user),
+            orgs: vec![(organization_id.to_string(), key_from_64(org))],
+        }
     }
 }

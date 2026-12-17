@@ -8,14 +8,29 @@
 //! The app re-exports every module under its old path, so `crate::otpauth` in
 //! the app and `deskwarden::otpauth` in `main.rs` still mean what they did.
 
+/// Which accounts there are, which one is active, and where each one keeps
+/// its files.
+pub mod accounts;
+/// The instrument every "does this secret reach the allocator in the clear"
+/// test asks. It is only a `GlobalAlloc`: a test binary declares it global.
+#[cfg(any(test, feature = "test-support"))]
+pub mod allocator_probe;
 pub mod app_match;
 /// Which copy of the app this is, and where its files are.
 pub mod app_profile;
 pub mod at_rest;
+pub mod backend_policy;
+/// The one brace matcher every below-the-cut source walk uses.
+#[cfg(any(test, feature = "test-support"))]
+pub mod below_cut;
 pub mod card_brand;
+pub mod change_feed;
 pub mod chord;
-pub mod fill_shortcut;
+pub mod daemon_link;
+pub mod direct_login;
+pub mod favicon;
 pub mod fill_recall;
+pub mod fill_shortcut;
 pub mod fill_stats;
 pub mod generator_mode;
 pub mod http_agent;
@@ -23,23 +38,49 @@ pub mod http_agent;
 /// system prefers is the app's to find out and pass to `init`.
 pub mod i18n;
 pub mod invite_link;
+pub mod item_facts;
+pub mod key_sequence;
 /// Civil dates. The machine's own time zone is the app's `SystemZone`.
 pub mod local_time;
+pub mod lock_reason;
 pub mod logging;
 pub mod look;
 pub mod multi_account;
 pub mod otpauth;
+pub mod password_gen;
 pub mod password_strength;
+pub mod receive_history;
+pub mod record;
+/// The direct-REST vault backend, without the `bw` CLI.
+pub mod rest;
+pub mod scan_history;
+pub mod sent_history;
 /// A Bitwarden Send as both back ends see it.
 pub mod send_model;
 /// The sentences a Send's errors and dates are told in.
 pub mod send_words;
+pub mod service_api;
+pub mod service_body;
+pub mod service_host;
+pub mod service_keys;
 pub mod service_token;
+pub mod settings;
+pub mod sharing_state;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_http;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_scratch;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_vault;
 pub mod totp;
+pub mod uri_match;
+pub mod user_key_store;
+pub mod vault_api;
+pub mod vault_backend;
+pub mod vault_bridge;
+pub mod vault_cache;
+pub mod vault_disk_cache;
+pub mod vault_host;
 pub mod window_event;
 
 #[cfg(test)]

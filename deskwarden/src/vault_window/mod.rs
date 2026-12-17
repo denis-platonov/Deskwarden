@@ -17216,10 +17216,10 @@ mod totp_poll_plan_tests {
     /// no requests.
     #[test]
     fn thirty_polls_of_a_readable_seed_cost_no_syncs_at_all() {
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         let sync = server
             .mock("GET", "/api/sync?excludeDomains=true")
-            .with_body(crate::rest::backend::tests::sync_payload())
+            .with_body(crate::rest::backend::fixtures::sync_payload())
             .expect(0)
             .create();
 
@@ -17256,16 +17256,16 @@ mod totp_poll_plan_tests {
     /// process rather than blanking the row.
     #[test]
     fn a_seed_this_app_cannot_read_still_reaches_the_backend_over_the_wire() {
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         // The keys still come off one sync, the first time they are wanted.
         server
             .mock("GET", "/api/sync?excludeDomains=true")
-            .with_body(crate::rest::backend::tests::sync_payload())
+            .with_body(crate::rest::backend::fixtures::sync_payload())
             .expect_at_least(0)
             .create();
         let record = server
             .mock("GET", "/api/ciphers/live-1")
-            .with_body(crate::rest::backend::tests::fixture_cipher_for("/api/ciphers/live-1"))
+            .with_body(crate::rest::backend::fixtures::fixture_cipher_for("/api/ciphers/live-1"))
             .expect(POLLS)
             .create();
 
@@ -17596,16 +17596,16 @@ mod totp_backend_cadence_tests {
     /// the route under test would make the count meaningless.
     #[test]
     fn an_hour_of_a_fallback_seed_costs_one_request_per_period_not_one_per_second() {
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         // The keys still come off one sync, the first time they are wanted.
         server
             .mock("GET", "/api/sync?excludeDomains=true")
-            .with_body(crate::rest::backend::tests::sync_payload())
+            .with_body(crate::rest::backend::fixtures::sync_payload())
             .expect_at_least(0)
             .create();
         let record = server
             .mock("GET", "/api/ciphers/live-1")
-            .with_body(crate::rest::backend::tests::fixture_cipher_for("/api/ciphers/live-1"))
+            .with_body(crate::rest::backend::fixtures::fixture_cipher_for("/api/ciphers/live-1"))
             .expect(REQUESTS_PER_HOUR_AT_30S)
             .create();
 
@@ -17826,10 +17826,10 @@ mod totp_backend_cadence_tests {
     /// of frames, six hundred refreshes, zero requests.
     #[test]
     fn the_locally_computed_path_still_refreshes_every_second() {
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         let sync = server
             .mock("GET", "/api/sync?excludeDomains=true")
-            .with_body(crate::rest::backend::tests::sync_payload())
+            .with_body(crate::rest::backend::fixtures::sync_payload())
             .expect(0)
             .create();
 
@@ -21714,10 +21714,10 @@ mod spawn_vault_load_tests {
     fn one_sync_fills_a_cold_vault_window_on_a_direct_rest_account() {
         use crate::vault_backend::LateBoundBackend;
 
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         let sync = server
             .mock("GET", "/api/sync?excludeDomains=true")
-            .with_body(crate::rest::backend::tests::sync_payload())
+            .with_body(crate::rest::backend::fixtures::sync_payload())
             .expect(1)
             .create();
 
@@ -21787,7 +21787,7 @@ mod spawn_vault_load_tests {
     /// the answer was a second whole vault.
     #[test]
     fn a_windows_open_with_its_sync_on_open_reads_the_vault_once() {
-        let (mut server, backend) = crate::rest::backend::tests::signed_in_with_no_sync_route();
+        let (mut server, backend) = crate::rest::backend::fixtures::signed_in_with_no_sync_route();
         server
             .mock("GET", "/api/accounts/revision-date")
             .with_body("1700000000000")
@@ -21797,7 +21797,7 @@ mod spawn_vault_load_tests {
             .mock("GET", "/api/sync?excludeDomains=true")
             .with_body_from_request(|_| {
                 std::thread::sleep(Duration::from_millis(300));
-                crate::rest::backend::tests::sync_payload().into_bytes()
+                crate::rest::backend::fixtures::sync_payload().into_bytes()
             })
             .expect(1)
             .create();
@@ -30063,7 +30063,7 @@ mod export_wiring {
         // guard a `DirectRest` environment installed elsewhere would send this
         // export down a path that starts no child at all, and this helper
         // would report zero spawns in a test about which job the child joins.
-        let _env = crate::backend_policy::tests::hold_the_env_lock();
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
 
         // `export_command` refuses outright unless startup recorded a
         // signature-verified CLI. First-wins and idempotent, so this is safe
@@ -33059,7 +33059,7 @@ mod export_wiring {
 
     impl ExportingDirectRest {
         fn signed_out() -> Self {
-            let guard = crate::backend_policy::tests::hold_the_env_lock();
+            let guard = crate::backend_policy::fixtures::hold_the_env_lock();
             assert!(
                 crate::backend_policy::install_env(crate::backend_policy::BackendEnv {
                     choice: crate::backend_policy::VaultBackendChoice::DirectRest,
@@ -33189,7 +33189,7 @@ mod export_wiring {
             }]
         }))
         .expect("the fixture parses");
-        let keys = crate::rest::sync::tests::keys_from_user(&[3u8; 64]);
+        let keys = crate::rest::sync::fixtures::keys_from_user(&[3u8; 64]);
         let document = crate::rest::export::encrypted_json(&sync, &keys, "guid")
             .expect("the document builds");
         let bytes = document.as_bytes().to_vec();
@@ -33461,7 +33461,7 @@ mod export_wiring {
     /// a test about one frame statement is not a new area of this file.
     mod send_push_refresh {
         use super::*;
-        use crate::rest::notifications::tests::{SendPushes, a_listener_the_test_can_push_to};
+        use crate::rest::notifications::fixtures::{SendPushes, a_listener_the_test_can_push_to};
         use std::cell::{Cell, RefCell};
         use std::sync::Arc;
 
@@ -37515,7 +37515,7 @@ mod send_delete_wiring {
         /// `Locked`, which is what makes the REST arm's arrival observable
         /// without a server.
         fn with_no_credentials() -> Self {
-            let guard = crate::backend_policy::tests::hold_the_env_lock();
+            let guard = crate::backend_policy::fixtures::hold_the_env_lock();
             assert!(
                 crate::backend_policy::install_env(crate::backend_policy::BackendEnv {
                     choice: crate::backend_policy::VaultBackendChoice::DirectRest,
@@ -37567,7 +37567,7 @@ mod send_delete_wiring {
     /// `bw serve` account are this case.
     #[test]
     fn with_no_environment_installed_the_revoke_is_still_a_child() {
-        let _lock = crate::backend_policy::tests::hold_the_env_lock();
+        let _lock = crate::backend_policy::fixtures::hold_the_env_lock();
         crate::backend_policy::uninstall_env();
         let (_report, attempts) = spawns_of_one_revoke("send-id-42");
         assert_eq!(attempts.len(), 1, "the bw serve path stopped spawning `bw`: {attempts:?}");
@@ -41914,7 +41914,7 @@ mod no_cli_on_the_direct_path_tests {
         env: crate::backend_policy::BackendEnv,
         action: impl FnOnce(),
     ) -> Vec<Attempt> {
-        let _guard = crate::backend_policy::tests::hold_the_env_lock();
+        let _guard = crate::backend_policy::fixtures::hold_the_env_lock();
         crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
             r"C:\deskwarden-test\first\bw.exe",
         ));

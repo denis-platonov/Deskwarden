@@ -178,7 +178,7 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 /// nonce only** — never a secret — but it still pushes into the caller's buffer
 /// rather than returning a fresh `String`, because the caller's buffer is the
 /// wiped one and the payload around this text is not public.
-pub(crate) fn base64_into(out: &mut String, bytes: &[u8]) {
+pub fn base64_into(out: &mut String, bytes: &[u8]) {
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = *chunk.get(1).unwrap_or(&0) as u32;
@@ -194,7 +194,7 @@ pub(crate) fn base64_into(out: &mut String, bytes: &[u8]) {
 /// The inverse. `None` for anything that is not exactly standard base64 —
 /// **this is a reader of untrusted text**, so a stray character is a refusal
 /// and never a byte quietly skipped.
-pub(crate) fn base64_from(text: &str) -> Option<Vec<u8>> {
+pub fn base64_from(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(4) {
         return None;
     }
@@ -339,7 +339,7 @@ mod tests {
     /// `Zeroizing<String>` reds the second assertion below.
     #[test]
     fn the_seed_and_the_passphrase_do_not_reach_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
 
         // Built before the watch is armed, so building it is not what is
         // measured.

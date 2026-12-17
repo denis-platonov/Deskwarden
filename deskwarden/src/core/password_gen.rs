@@ -919,7 +919,7 @@ fn load_wordlist() -> Result<Vec<String>, PasswordGenError> {
 /// Not a seam and not conditional: production calls the same function with the
 /// same body, and [`load_wordlist`] is the one-line caller that supplies the
 /// real paths.
-fn load_wordlist_from(paths: &[PathBuf]) -> Result<Vec<String>, PasswordGenError> {
+pub fn load_wordlist_from(paths: &[PathBuf]) -> Result<Vec<String>, PasswordGenError> {
     for path in paths {
         if !path.is_file() {
             continue;
@@ -1023,7 +1023,7 @@ pub(crate) mod installed_list {
             let dir = exe.parent().unwrap();
             let dest = dir.join(super::WORDLIST_FILE);
             let shipped =
-                std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/wordlist.txt"))
+                std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/wordlist.txt"))
                     .expect("the shipped word list");
             if std::fs::read(&dest).ok().as_deref() == Some(&shipped[..]) {
                 return;
@@ -1431,7 +1431,7 @@ mod tests {
     /// it of **the file that is committed and installed** and not of whatever
     /// `build.rs` happened to copy.
     fn shipped_wordlist_text() -> String {
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/wordlist.txt"))
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/wordlist.txt"))
             .expect("the shipped word list")
     }
 
@@ -1589,67 +1589,16 @@ mod tests {
         dir
     }
 
-    /// **A word list that is merely busy must not be reported as a wrong one.**
+    /// **The two refusals that are not about a busy file, and the sentences.**
     ///
-    /// The defect this fixes: every `io::Error` from the read collapsed into
-    /// [`PasswordGenError::WordlistUnusable`], whose sentence tells the user
-    /// the list beside their application is not the one it ships. A sharing
-    /// violation -- the installer or the updater holding the file open while
-    /// it replaces it, which measurement showed happens on about a quarter of
-    /// racing reads -- produced that accusation against a perfectly good
-    /// installation.
-    ///
-    /// # Four outcomes through one function, so the distinction is the claim
-    ///
-    /// A test that only showed the new variant coming back would prove nothing
-    /// about telling the three apart; it would also pass if the loader had
-    /// simply been rewired to return it always. So every case runs through
-    /// [`load_wordlist_from`] and each of the four possible answers is
-    /// required from its own cause:
-    ///
-    /// 1. **Locked** -- opened `FILE_SHARE_NONE`, which is what a file being
-    ///    replaced looks like -- must be [`PasswordGenError::WordlistUnreadable`].
-    /// 2. **Not text** -- bytes that are not UTF-8, the one read failure that
-    ///    really is a verdict on the contents -- must stay
-    ///    [`PasswordGenError::WordlistUnusable`]. This is the control that
-    ///    proves the new variant did not just swallow the old one.
-    /// 3. **Absent** -- must stay [`PasswordGenError::WordlistMissing`].
-    /// 4. **The shipped list** -- must be `Ok`. Without this the other three
-    ///    could all be failing for some reason of the harness rather than the
-    ///    reason each names, which is this repo's named defect class.
+    /// The other half of `a_busy_word_list_is_not_a_wrong_one`, which holds a
+    /// file open the way Windows does and so lives in the app. Everything in
+    /// it that is not about the lock is here, where it runs on every system:
+    /// a list that is not text is a wrong list, an absent one stays absent, and
+    /// the transient sentence is the only one that offers the retry.
     #[test]
-    fn a_busy_word_list_is_not_a_wrong_one() {
-        use std::os::windows::fs::OpenOptionsExt;
-
+    fn a_list_that_is_not_text_or_not_there_keeps_its_own_refusal() {
         let dir = scratch_dir();
-        let shipped = shipped_wordlist_text();
-
-        // 4, first: the harness reads and verifies a real list through the
-        // very function the refusals below are asked of.
-        let good = dir.join(WORDLIST_FILE);
-        std::fs::write(&good, shipped.as_bytes()).unwrap();
-        let words = load_wordlist_from(std::slice::from_ref(&good))
-            .expect("the shipped list, through the loader under test");
-        assert_eq!(words.len(), WORDLIST_WORDS);
-
-        // 1: the same bytes, unreadable only because something else holds the
-        // file. The content is byte-for-byte the list that just verified, so
-        // any answer about the CONTENT here is provably wrong.
-        let lock = std::fs::OpenOptions::new().write(true).share_mode(0).open(&good).unwrap();
-        let busy = load_wordlist_from(std::slice::from_ref(&good)).unwrap_err();
-        drop(lock);
-        assert_eq!(
-            busy,
-            PasswordGenError::WordlistUnreadable,
-            "a word list held open by another writer was reported as one that failed to verify"
-        );
-        // And it reads as its own answer once the writer lets go, which is the
-        // whole claim the sentence makes to the user.
-        load_wordlist_from(std::slice::from_ref(&good)).expect("the same file, after the lock was released");
-
-        // 2: not a busy file, a wrong one. `read_to_string` fails this with
-        // `InvalidData`, and that must not have been swept into the new
-        // variant along with everything else.
         let not_text = dir.join("not-text.txt");
         std::fs::write(&not_text, [0xff, 0xfe, 0x41]).unwrap();
         assert_eq!(
@@ -1657,26 +1606,16 @@ mod tests {
             PasswordGenError::WordlistUnusable,
             "a word list whose bytes are not text is a wrong list, not a busy one"
         );
-
-        // 3: absent stays absent even with a real candidate list on the same
-        // search path behind it.
         assert_eq!(
             load_wordlist_from(&[dir.join("absent.txt")]).unwrap_err(),
             PasswordGenError::WordlistMissing
         );
-
-        // The three refusals are three values, and the new sentence is the
-        // only one that offers the user the retry.
         assert_ne!(PasswordGenError::WordlistUnreadable, PasswordGenError::WordlistUnusable);
         assert_ne!(PasswordGenError::WordlistUnreadable, PasswordGenError::WordlistMissing);
         let sentence = PasswordGenError::WordlistUnreadable.to_string();
         assert!(sentence.contains("could not be read"));
         assert!(sentence.contains("again may work"));
-        assert!(
-            !sentence.contains("is not the one"),
-            "the transient refusal still accuses the file: {sentence}"
-        );
-
+        assert!(!sentence.contains("is not the one"), "the transient refusal accuses the file: {sentence}");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2043,7 +1982,7 @@ mod tests {
     fn the_installer_ships_the_wordlist_this_module_reads() {
         let script = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/installer/deskwarden.iss"
+            "/../../installer/deskwarden.iss"
         ))
         .expect("the installer script");
         let line = script
@@ -2073,7 +2012,7 @@ mod tests {
     /// refuses passphrases.
     #[test]
     fn the_build_script_copies_the_wordlist_beside_the_executable() {
-        let build = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs"))
+        let build = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build.rs"))
             .expect("build.rs");
         assert!(
             build.contains("assets/wordlist.txt") && build.contains("wordlist.txt\""),

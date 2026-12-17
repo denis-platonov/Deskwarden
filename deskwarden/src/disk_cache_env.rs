@@ -130,7 +130,7 @@ mod tests {
             &source[..cut]
         };
         let production_half =
-            format!("{}{}", cut_at(include_str!("disk_cache_env.rs")), cut_at(include_str!("vault_disk_cache.rs")));
+            format!("{}{}", cut_at(include_str!("disk_cache_env.rs")), cut_at(include_str!("core/vault_disk_cache.rs")));
         for prompting in [
             concat!("RequestSign", "Async"),
             concat!("RequestCreate", "Async"),

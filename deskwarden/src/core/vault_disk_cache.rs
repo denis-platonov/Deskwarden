@@ -1398,6 +1398,7 @@ fn mint_seal_key(
 /// build.
 #[cfg(test)]
 pub(crate) mod tests {
+    pub use super::fixtures::*;
     use super::*;
     use crate::vault_bridge::{Folder, VaultItem};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1649,20 +1650,6 @@ pub(crate) mod tests {
         decode_body_with(&content_key, header, parsed)
     }
 
-    fn key(seed: u8) -> [u8; 32] {
-        [seed; 32]
-    }
-
-    /// The sealing-key step, substituted: a fixed key, ignoring the
-    /// directory. It ignores the directory on purpose -- these tests are
-    /// about the file format and the load order, and a fixture that varied
-    /// with the path would make every one of them depend on `temp_dir_for`'s
-    /// naming. The tests that *are* about the real per-directory key drive
-    /// [`stored_seal_key`]'s pure parts directly.
-    fn key_seven(_dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
-        Ok(Zeroizing::new(key(7)))
-    }
-
     /// How many times the substituted key step has been asked.
     ///
     /// A static because `DiskCacheEnv::seal_key` is a `fn` pointer and
@@ -1675,48 +1662,11 @@ pub(crate) mod tests {
         Ok(Zeroizing::new(key(7)))
     }
 
-    fn key_unavailable(_dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
-        Err("the vault cache's key file could not be read".to_string())
-    }
-
-    /// DPAPI, substituted. Identity rather than a fake cipher: what this
-    /// module has to get right about the envelope is that it is applied and
-    /// removed in the right order, not what it contains.
-    fn no_wrap(bytes: &[u8]) -> Result<Vec<u8>, String> {
-        Ok(bytes.to_vec())
-    }
-
     /// DPAPI, substituted for the key file's own tests -- the same identity
     /// as [`no_wrap`], separately named because `seal_key_in` takes it as an
     /// ordinary argument rather than through the env.
     fn wrap_identity(bytes: &[u8]) -> Result<Vec<u8>, String> {
         Ok(bytes.to_vec())
-    }
-
-    /// A test env whose sealing-key step is `seal_key`, with DPAPI stubbed
-    /// out.
-    pub(crate) fn env(seal_key: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String>) -> DiskCacheEnv {
-        DiskCacheEnv {
-            wrap: no_wrap,
-            unwrap: no_wrap,
-            seal_key,
-        }
-    }
-
-    /// A `DiskCache` over `dir` that already holds a fixed key, for the
-    /// callers -- here and in `vault_cache` -- that are testing what happens
-    /// *after* Hello has been satisfied.
-    pub(crate) fn cache_with_key(dir: &Path) -> DiskCache {
-        let cache = DiskCache::new(dir, env(key_seven));
-        cache.acquire_key().expect("the substituted key step cannot fail");
-        cache
-    }
-
-    /// A cache over `dir` whose sealing-key step always fails -- the shape of
-    /// a session where the key file cannot be read or minted. Nothing it does
-    /// touches the real filesystem's key.
-    pub(crate) fn cache_whose_key_is_unavailable(dir: &Path) -> DiskCache {
-        DiskCache::new(dir, env(key_unavailable))
     }
 
     fn item(id: &str) -> VaultItem {
@@ -2028,28 +1978,6 @@ pub(crate) mod tests {
     }
 
     // -- the file on disk --------------------------------------------------
-
-    /// A unique scratch directory, **removed when the returned guard drops**,
-    /// and **never** the real config directory: nothing here may go near the
-    /// user's own vault cache.
-    ///
-    /// This used to be `temp_dir()` + a nanosecond stamp with no cleanup at
-    /// all, and it was the worst leak in the suite by volume: a single `--lib`
-    /// run left 59 `deskwarden-diskcache-test-*` directories behind, and the
-    /// `vault-cache.bin` and `vault-cache-key.bin` files under them were the
-    /// largest share of the 643.7 MB found in the author's `%TEMP%`. The
-    /// nanosecond stamp was never the problem -- it made the names unique
-    /// enough -- so the fix is not another name, it is
-    /// [`crate::test_scratch::ScratchDir`]'s `Drop`.
-    ///
-    /// **Callers must bind the result**, not just use it and drop it in the
-    /// same expression: `let dir = temp_dir_for("x");` keeps the directory
-    /// alive for the test, while `temp_dir_for("x").join("f")` would delete it
-    /// before the `join` was ever used. It derefs to `Path`, so every call
-    /// site that held a `PathBuf` reads exactly as it did.
-    pub(crate) fn temp_dir_for(name: &str) -> crate::test_scratch::ScratchDir {
-        crate::test_scratch::ScratchDir::new(&format!("diskcache-test-{name}"))
-    }
 
     /// Writes a file directly, bypassing the key state, so the load-side
     /// rejection paths can be driven with a header of our choosing.
@@ -2591,5 +2519,90 @@ pub(crate) mod tests {
         }
         cache.load("fp");
         assert_eq!(CALLS.with(|c| c.get()), 1);
+    }
+}
+
+/// **A `DiskCache` with the operating system taken out**: a fixed sealing key,
+/// an identity for the wrapping, and a scratch directory that removes itself.
+/// What a test needs to put the cache's own logic under load, here and in the
+/// app's windows.
+///
+/// Compiled for this crate's own tests and, under the `test-support` feature,
+/// for the app's. Nothing in it is compiled into a shipped build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::*;
+
+    pub fn key(seed: u8) -> [u8; 32] {
+        [seed; 32]
+    }
+
+    /// The sealing-key step, substituted: a fixed key, ignoring the
+    /// directory. It ignores the directory on purpose -- these tests are
+    /// about the file format and the load order, and a fixture that varied
+    /// with the path would make every one of them depend on `temp_dir_for`'s
+    /// naming. The tests that *are* about the real per-directory key drive
+    /// [`stored_seal_key`]'s pure parts directly.
+    pub fn key_seven(_dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+        Ok(Zeroizing::new(key(7)))
+    }
+
+    pub fn key_unavailable(_dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+        Err("the vault cache's key file could not be read".to_string())
+    }
+
+    /// DPAPI, substituted. Identity rather than a fake cipher: what this
+    /// module has to get right about the envelope is that it is applied and
+    /// removed in the right order, not what it contains.
+    pub fn no_wrap(bytes: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(bytes.to_vec())
+    }
+
+    /// A test env whose sealing-key step is `seal_key`, with DPAPI stubbed
+    /// out.
+    pub fn env(seal_key: fn(&Path) -> Result<Zeroizing<[u8; 32]>, String>) -> DiskCacheEnv {
+        DiskCacheEnv {
+            wrap: no_wrap,
+            unwrap: no_wrap,
+            seal_key,
+        }
+    }
+
+    /// A `DiskCache` over `dir` that already holds a fixed key, for the
+    /// callers -- here and in `vault_cache` -- that are testing what happens
+    /// *after* Hello has been satisfied.
+    pub fn cache_with_key(dir: &Path) -> DiskCache {
+        let cache = DiskCache::new(dir, env(key_seven));
+        cache.acquire_key().expect("the substituted key step cannot fail");
+        cache
+    }
+
+    /// A cache over `dir` whose sealing-key step always fails -- the shape of
+    /// a session where the key file cannot be read or minted. Nothing it does
+    /// touches the real filesystem's key.
+    pub fn cache_whose_key_is_unavailable(dir: &Path) -> DiskCache {
+        DiskCache::new(dir, env(key_unavailable))
+    }
+
+    /// A unique scratch directory, **removed when the returned guard drops**,
+    /// and **never** the real config directory: nothing here may go near the
+    /// user's own vault cache.
+    ///
+    /// This used to be `temp_dir()` + a nanosecond stamp with no cleanup at
+    /// all, and it was the worst leak in the suite by volume: a single `--lib`
+    /// run left 59 `deskwarden-diskcache-test-*` directories behind, and the
+    /// `vault-cache.bin` and `vault-cache-key.bin` files under them were the
+    /// largest share of the 643.7 MB found in the author's `%TEMP%`. The
+    /// nanosecond stamp was never the problem -- it made the names unique
+    /// enough -- so the fix is not another name, it is
+    /// [`crate::test_scratch::ScratchDir`]'s `Drop`.
+    ///
+    /// **Callers must bind the result**, not just use it and drop it in the
+    /// same expression: `let dir = temp_dir_for("x");` keeps the directory
+    /// alive for the test, while `temp_dir_for("x").join("f")` would delete it
+    /// before the `join` was ever used. It derefs to `Path`, so every call
+    /// site that held a `PathBuf` reads exactly as it did.
+    pub fn temp_dir_for(name: &str) -> crate::test_scratch::ScratchDir {
+        crate::test_scratch::ScratchDir::new(&format!("diskcache-test-{name}"))
     }
 }

@@ -5589,7 +5589,7 @@ mod tests {
     /// allocated and released.
     #[test]
     fn a_custom_field_value_does_not_reach_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
 
         // **The instrument is awake, in this thread and in this direction.**
         // Without this line a probe that had gone deaf makes the assertion at
@@ -5638,7 +5638,7 @@ mod tests {
     /// allocator unwiped, which is only true while it is a plain `String`.
     #[test]
     fn a_custom_field_name_is_still_a_plain_string() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
 
         let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
         assert!(

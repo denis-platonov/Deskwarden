@@ -1459,7 +1459,7 @@ mod tests {
         // `thread::Builder` -- named `notifications-hub` so it can be found in
         // a dump -- which this census does not count, as it does not count
         // `single_instance`'s.
-        ("rest/notifications.rs", 1),
+        ("core/rest/notifications.rs", 1),
         // Counted here like every other site, because a census with a "tests
         // don't count" rule in it is a rule-shaped exemption, which is
         // precisely what this table exists instead of.
@@ -3414,7 +3414,20 @@ mod tests {
             // app's tree; no package is added. Same FNV-1a/64 implementation,
             // first run against the PREVIOUS pinned pair (1806, 0x6159_5879_bf6f_7a36),
             // which it reproduced.
-            (1872, 0x6f41_a2ac_0a92_adb3_u64),
+            //
+            // **2495 bytes, new hash: the server client, the vault model and the
+            // caches moved in (M0d)**, and with them the fifteen crates they are
+            // made of: `tungstenite`, `webpki-roots`, `resvg`, `aes-gcm`,
+            // `argon2`, `png`, `aes`, `cbc`, `hmac`, `hkdf`, `pbkdf2`, `rsa`,
+            // `url`, `tiny_http` and `psl`. Each is spelled exactly as the app's
+            // manifest spells it, `psl` still pinned to one exact version, and
+            // every one was already in the app's tree at that version:
+            // `Cargo.lock` gained edges under `deskwarden-core` and no package.
+            // No registry name was re-pointed and no `[patch]`/`[replace]` table,
+            // path or build script appeared. Same FNV-1a/64 implementation,
+            // first run against the PREVIOUS pinned pair
+            // (1872, 0x6f41_a2ac_0a92_adb3), which it reproduced.
+            (2495, 0x8d81_42a7_93b0_2d21_u64),
             "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
              dependency edit, re-pin the pair and say in the commit which dependency moved"

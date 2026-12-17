@@ -174,7 +174,7 @@ mod tests {
     use super::*;
 
     fn committed() -> String {
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/eff_large_wordlist.txt"))
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/eff_large_wordlist.txt"))
             .expect("the committed EFF list")
     }
 
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn the_installer_ships_the_eff_list_beside_the_executable() {
-        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/installer/deskwarden.iss"))
+        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../installer/deskwarden.iss"))
             .expect("the installer script");
         let line = script
             .lines()
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn the_build_script_copies_the_eff_list_beside_the_executable() {
-        let build = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs")).expect("build.rs");
+        let build = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build.rs")).expect("build.rs");
         assert!(build.contains("\"eff_large_wordlist.txt\""), "build.rs no longer copies the EFF list");
     }
 }

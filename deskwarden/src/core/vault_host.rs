@@ -481,7 +481,7 @@ mod tests {
         slot.adopt(Box::new(backend));
         let daemon = Arc::new(VaultCache::new(Arc::clone(&slot)));
         let epoch = daemon.epoch();
-        let items = crate::bw_serve::wait_for_vault_ready(daemon.bridge(), &[]).expect("the wait");
+        let items = daemon.bridge().list_items().expect("the wait");
         assert_eq!(daemon.populate_with(items, epoch).expect("seeded"), PopulateOutcome::Populated);
 
         let feed = Arc::new(ChangeFeed::with_instance(3));
@@ -579,7 +579,7 @@ mod tests {
         // The window's sign-in succeeds: its slot takes the daemon's backend.
         window_slot.adopt(Box::new(link.backend()));
         assert!(
-            crate::bw_serve::wait_for_vault_ready(window.bridge(), &[]).is_err(),
+            window.bridge().list_items().is_err(),
             "the window read a vault before the daemon had loaded one"
         );
 
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(daemon.populate_with(items, epoch).expect("seeded"), PopulateOutcome::Populated);
 
         // The window's readiness wait now passes, and it loads from the daemon.
-        crate::bw_serve::wait_for_vault_ready(window.bridge(), &[]).expect("ready");
+        window.bridge().list_items().expect("ready");
         assert_eq!(window.populate().expect("the window's load"), PopulateOutcome::Populated);
         assert_eq!(window.items().len(), 1);
 
@@ -643,8 +643,7 @@ mod tests {
     #[test]
     fn a_push_that_changes_an_app_match_is_armed_without_a_reload() {
         use crate::app_match::{AppMatch, TriggerMode, APP_MATCH_FIELD_NAME};
-        use crate::match_engine::MatchEngine;
-        use crate::window_watch::ForegroundEvent;
+        use crate::vault_bridge::extract_app_match;
 
         let (mut server, backend) = signed_in_with_no_sync_route();
         server
@@ -675,15 +674,18 @@ mod tests {
         let api = an_api_over(VaultCache::new(backend));
         assert_eq!(api.cache().populate().expect("the vault read"), PopulateOutcome::Populated);
         let mut watch = VaultChangeWatch::new(api.feed());
-        let mut engine = MatchEngine::new();
-        engine.rebuild(&crate::app::match_entries(&api.cache().items()));
-        let speedtest = ForegroundEvent {
-            hwnd: 1,
-            pid: 1,
-            exe_name: "Speedtest.exe".to_string(),
-            title: String::new(),
+        // What the daemon's engine is rebuilt from: the `(id, process)` of
+        // every item that carries an app match, read off the cache. The
+        // engine and its window are the app's; its own tests cover what it
+        // does with these.
+        let armed = |api: &VaultApi| -> Vec<(String, String)> {
+            api.cache()
+                .items()
+                .iter()
+                .filter_map(|item| extract_app_match(item).map(|m| (item.id.clone(), m.process)))
+                .collect()
         };
-        assert!(engine.lookup(&speedtest).is_none(), "control: nothing matched it yet");
+        assert!(armed(&api).is_empty(), "control: nothing matched it yet");
 
         let (hub, pushes) = a_listener_the_test_can_push_to();
         pushes.go_live(true);
@@ -693,10 +695,9 @@ mod tests {
 
         // The daemon's loop, one pass.
         assert!(watch.due(api.feed()), "the loop was not told the vault changed");
-        engine.rebuild(&crate::app::match_entries(&api.cache().items()));
         assert_eq!(
-            engine.lookup(&speedtest).map(|(id, _)| id.to_string()),
-            Some("live-1".to_string()),
+            armed(&api),
+            vec![("live-1".to_string(), "Speedtest.exe".to_string())],
             "the push's app match is not armed"
         );
         assert!(!watch.due(api.feed()), "one burst, but the loop was told twice");

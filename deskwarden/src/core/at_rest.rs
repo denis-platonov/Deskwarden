@@ -15,3 +15,23 @@ pub struct AtRest {
     /// here.
     pub unwrap: fn(&[u8]) -> std::io::Result<Vec<u8>>,
 }
+
+/// A wrapping that is not an operating system's, for tests of the code that
+/// is handed one. It is reversible, it is not the identity, and what it
+/// unwraps it first checks was wrapped by it -- the three things those tests
+/// rely on. It protects nothing.
+///
+/// Test-only at the declaration in `lib.rs`'s sense: it exists only under
+/// `cfg(test)` or the `test-support` feature, so no shipped build holds it.
+#[cfg(any(test, feature = "test-support"))]
+pub const TEST_AT_REST: AtRest = AtRest {
+    wrap: |data| {
+        let mut out = b"test-at-rest/1:".to_vec();
+        out.extend(data.iter().map(|b| b ^ 0x5A));
+        Ok(out)
+    },
+    unwrap: |data| match data.strip_prefix(b"test-at-rest/1:") {
+        Some(rest) => Ok(rest.iter().map(|b| b ^ 0x5A).collect()),
+        None => Err(std::io::Error::other("not wrapped by the test wrapping")),
+    },
+};

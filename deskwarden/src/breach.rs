@@ -2299,7 +2299,7 @@ mod tests {
         /// The other file allowed BOTH needles: RSA-OAEP-SHA1, which is the
         /// hash Bitwarden's `EncString` type 4 is already encrypted under.
         /// See this test's docs.
-        const OAEP_EXEMPT: &str = "rest/crypto.rs";
+        const OAEP_EXEMPT: &str = "core/rest/crypto.rs";
 
         let files = crate_source_files();
         assert!(files.len() > 20, "the walk found only {} files; src/ has far more", files.len());
@@ -2406,7 +2406,7 @@ mod tests {
         //    reason is RSA-OAEP with SHA-1, which is the hash Bitwarden's
         //    `EncString` type 4 is already encrypted under -- so if the
         //    OAEP call goes, so does the exemption.
-        const OAEP_EXEMPT: &str = "rest/crypto.rs";
+        const OAEP_EXEMPT: &str = "core/rest/crypto.rs";
         let oaep = files
             .iter()
             .find(|(path, _)| path == OAEP_EXEMPT)

@@ -611,19 +611,7 @@ pub struct FieldDraft {
 /// `detail::custom_field_rows`.
 pub(super) const OURS_PREFIX: &str = "deskwarden:";
 
-/// The item fields a linked custom field on a `kind` may stand for, in
-/// Bitwarden's own numbering (`LoginLinkedId`, `CardLinkedId`,
-/// `IdentityLinkedId`) and in the order the item's own form shows them. A
-/// kind with none -- a secure note, an SSH key -- is offered no linked field,
-/// as Bitwarden's own clients offer none.
-pub(crate) fn linked_choices(kind: ItemKind) -> &'static [i64] {
-    match kind {
-        ItemKind::Login => &[100, 101],
-        ItemKind::Card => &[300, 304, 305, 301, 302, 303],
-        ItemKind::Identity => &[400, 416, 401, 417, 418, 413, 409, 412, 414, 415, 410, 411, 402, 403, 404, 405, 406, 407, 408],
-        _ => &[],
-    }
-}
+pub(crate) use crate::key_sequence::linked_choices;
 
 /// The next [`FieldDraft::row_id`].
 ///
