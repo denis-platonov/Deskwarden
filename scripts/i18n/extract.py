@@ -8,7 +8,7 @@ which user-visible strings are still hard-coded.
     python scripts/i18n/extract.py --todo de       # en.txt entries `de` has not translated, as key = value lines
     python scripts/i18n/extract.py --ci            # as the default, quiet unless something is wrong
 
-The catalog format is documented at the top of deskwarden/src/i18n.rs; the
+The catalog format is documented at the top of deskwarden/src/core/i18n.rs; the
 reader here accepts exactly what the Rust one does (keys, `key[category]`,
 trailing-backslash continuations, `#` comments) and reports what it cannot.
 The Rust test suite (`cargo test --lib i18n`) is the gate -- every key used in
@@ -90,7 +90,7 @@ def placeholders(value):
 def source_files(include_phase_2=True):
     for path in sorted(SRC.rglob("*.rs")):
         rel = path.relative_to(SRC).as_posix()
-        if rel == "i18n.rs" or rel.startswith("i18n/"):
+        if rel.removeprefix("core/") == "i18n.rs" or rel.removeprefix("core/").startswith("i18n/"):
             continue
         if not include_phase_2 and rel.startswith(PHASE_2_PREFIXES):
             continue

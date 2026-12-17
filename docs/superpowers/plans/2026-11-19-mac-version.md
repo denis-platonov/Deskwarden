@@ -76,9 +76,10 @@ Each is one Windows module today; each gets a macOS twin.
 
 - **M0a, done 2026-12-16.** `deskwarden-core` exists with the ten modules that depended on nothing else: `app_match`, `card_brand`, `fill_stats`, `http_agent`, `invite_link`, `logging`, `otpauth`, `service_token`, and the test helpers `test_http` and `test_scratch`. The app re-exports them, so no caller changed. CI gained "Shared core on macOS".
 - **Where it lives differs from the tree above:** `deskwarden/src/core/`, not `deskwarden/core/`. The app's source guards walk `src/`, so code that moves there stays guarded. `deskwarden/` itself stays the app crate.
-- **M0b, next:** the server client, vault model, caches and settings (about 70k lines) are held back by some 20 links, not by their design. In order:
+- **M0b, done 2026-12-16.** `i18n` (with all 36 languages and the build script that packs them), `local_time`, `password_strength` and `generator_mode` moved. What Windows knows stayed behind in thin app files of the same names: the preferred languages, the regional date format and the machine's time zone. The first run on a real Mac (GitHub, `macos-15`) passed for M0a.
+- **M0c, next:** the server client, vault model, caches and settings (about 70k lines) are held back by some 20 links, not by their design. In order:
   1. Small types in the wrong file, to move down: `FillShortcut` and `ItemFacts` (`app`), `Chord` (`hotkey`), `SidebarStyle`, `ThemeChoice` and `TextSize` (`kit::tokens`), `UriMatchChoice` (`vault_window`), `TotpState` and the TOTP code functions (`vault_window`), `DirectRestLogin` (`login_ui`), `MultiAccountAvailability` (`bw_path`), `AwayEvent` (`away_lock`).
-  2. Real system calls, to hand in from the app: `protect` / `unprotect` (`session_store`), the system language (`i18n::system`), the local clock (`local_time`), the key-credential check (`vault_disk_cache`), `fill_recall::rekey_production`.
+  2. Real system calls, to hand in from the app: `protect` / `unprotect` (`session_store`), the app folders (`app_profile`), the key-credential check (`vault_disk_cache`), `fill_recall::rekey_production`.
   3. `send` and `vault_export` start `bw` inside a job object; they wait for M1's `ChildProcesses` trait.
 
 ## What will differ on macOS

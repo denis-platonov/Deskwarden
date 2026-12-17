@@ -40,6 +40,12 @@ env_logger = "0.11"
 zeroize = { version = "1", features = ["serde"] }
 getrandom = "0.2"
 regex = "1"
+# Unpacks a translation the first time it is asked for (i18n.rs).
+flate2 = "1"
+
+[build-dependencies]
+# Packs them (build.rs).
+flate2 = "1"
 
 [features]
 # The app's feature of the same name turns this one on. Same rule: it can only

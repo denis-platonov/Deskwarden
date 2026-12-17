@@ -477,10 +477,6 @@ rsa = "0.9"
 # than 9's `deflate`, which now also brings the zopfli COMPRESSOR and zlib-rs;
 # reading needs only the decompressor this crate already had.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
-# Unpacks the translation the app is shown in (src/i18n.rs), which build.rs
-# packed. ALREADY in this tree at this version, through `zip` and `png`:
-# naming it makes it direct rather than transitive and adds no crate.
-flate2 = "1"
 # The address bar's text as a URL (src/browser_url.rs), and a login's saved
 # websites parsed into the same type (src/uri_match.rs), so the page and the
 # saved website are compared as hosts and ports rather than as strings.
@@ -555,9 +551,6 @@ deskwarden = { path = ".", features = ["test-support"] }
 # build.rs). Build-time only: nothing from this crate is linked into the
 # shipped binary, only the .res it produces.
 winresource = "0.1"
-# Packs locales/*.txt for src/i18n.rs to embed. The same crate the app already
-# carries to unpack them.
-flate2 = "1"
 
 [profile.release]
 # This app spends nearly all its life sitting in the tray with no window

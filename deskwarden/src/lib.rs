@@ -83,7 +83,7 @@ pub use deskwarden_core::fill_stats;
 pub mod foreground;
 pub mod gdi_palette;
 pub mod generate_prompt;
-pub mod generator_mode;
+pub use deskwarden_core::generator_mode;
 pub mod hello;
 pub mod hotkey;
 pub use deskwarden_core::http_agent;
@@ -91,6 +91,7 @@ pub use deskwarden_core::http_agent;
 /// `t`/`tf`/`tn` calls every screen asks for a string with, and the active
 /// language. See the module docs for the file format.
 pub mod i18n;
+pub use deskwarden_core::tk;
 pub mod icon;
 pub mod injector;
 /// A pasted organisation invite link -- Bitwarden's, Vaultwarden's or
@@ -130,7 +131,7 @@ mod otpauth_wipe_tests;
 /// name until a wordlist is a decision the owner has taken.
 pub mod password_gen;
 pub mod panel_draw;
-pub mod password_strength;
+pub use deskwarden_core::password_strength;
 pub mod picker_prompt;
 pub mod picker_ui;
 pub mod prefs_ui;

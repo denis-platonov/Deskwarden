@@ -2096,7 +2096,13 @@ mod tests {
             // them. It starts nothing and reaches nothing outside those two
             // directories. Same FNV-1a/64 implementation, first run against the
             // PREVIOUS pinned pair (5358, 0x6bd3_93e7_6f09_1641), which it reproduced.
-            (6928, 0xfe69_67df_98d0_fa40_u64),
+            //
+            // **5358 bytes, new hash: packing the translations moved out.**
+            // `i18n` lives in `deskwarden-core` now, so the function that packs its
+            // catalogs is in `src/core/build.rs`, pinned below. Only lines were removed.
+            // Same FNV-1a/64 implementation, first run against the PREVIOUS pinned
+            // pair (6928, 0xfe69_67df_98d0_fa40), which it reproduced.
+            (5358, 0x6bd3_93e7_6f09_1641_u64),
             "`build.rs` is not the file this module pinned. It runs at BUILD time, outside \
              every fence here and outside the job object entirely, and all it is supposed to \
              do is embed an icon resource. Read the diff: if the change is genuinely an icon \
@@ -3363,7 +3369,14 @@ mod tests {
             // is unchanged. Same FNV-1a/64 implementation, first run against
             // the PREVIOUS pinned pair (31662, 0x1d8c_67fb_f536_d654),
             // which it reproduced.
-            (32310, 0x1255_f098_3157_150d_u64),
+            //
+            // **31960 bytes, new hash: `flate2` is no longer named here.**
+            // Both lines, the dependency and the BUILD dependency, went to
+            // `src/core/Cargo.toml` with `i18n`. `[build-dependencies]` is one crate
+            // again. Nothing was added or re-pointed.
+            // Same FNV-1a/64 implementation, first run against the PREVIOUS pinned
+            // pair (32310, 0x1255_f098_3157_150d), which it reproduced.
+            (31960, 0xcffb_d278_1c17_245e_u64),
             "`Cargo.toml` is not the file this module pinned. Every line of the byte-pinned \
              `build.rs` is a call into a dependency named here, and re-pointing that name at a \
              path or a fork runs arbitrary code at BUILD time with `build.rs` untouched -- \
@@ -3383,10 +3396,27 @@ mod tests {
         assert!(core_manifest.contains("name = \"deskwarden-core\""), "control: not the core's manifest");
         assert_eq!(
             (core_manifest.len(), fnv1a64(&core_manifest)),
-            (1504, 0xe4c9_e3ec_5cee_0796_u64),
+            //
+            // **1643 bytes, new hash: `flate2 = "1"` twice**, as a dependency and
+            // a BUILD dependency, moved here from the app's manifest with `i18n`.
+            // Same FNV-1a/64 implementation, first run against the PREVIOUS pinned
+            // pair (1504, 0xe4c9_e3ec_5cee_0796), which it reproduced.
+            (1643, 0x011d_7182_be53_fa4d_u64),
             "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
              dependency edit, re-pin the pair and say in the commit which dependency moved"
+        );
+
+        // AND ITS BUILD SCRIPT, for every reason `build.rs` is pinned. It packs
+        // `locales/*.txt` into `OUT_DIR` and does nothing else.
+        let core_build =
+            std::fs::read_to_string(src.join("core/build.rs")).unwrap().replace("\r\n", "\n");
+        assert!(core_build.contains("fn main() {"), "control: not the core's build script");
+        assert_eq!(
+            (core_build.len(), fnv1a64(&core_build)),
+            (1867, 0x3747_e2cb_4f01_d900_u64),
+            "`src/core/build.rs` is not the file this module pinned. It runs at BUILD time, outside \
+             every fence here. Read the message on the `build.rs` pin above before re-pinning"
         );
 
         // CONTROLS ON THE PIN, so it is not two constants agreeing with each
@@ -3550,7 +3580,7 @@ mod tests {
              version and checksum out of `Cargo.lock` and re-pin them here, in the same commit \
              that does the upgrade"
         );
-        // `flate2`, the other crate `build.rs` calls into, held the same way.
+        // `flate2`, which the core's build script calls into, held the same way.
         assert_eq!(lock.matches("name = \"flate2\"\n").count(), 1);
         assert!(
             lock.contains(
@@ -3560,7 +3590,7 @@ mod tests {
                  checksum = \"843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c\"\n"
             ),
             "`Cargo.lock` no longer resolves `flate2` to the registry archive this module \
-             pinned, and `build.rs` runs it at build time. If this is a deliberate upgrade, \
+             pinned, and `src/core/build.rs` runs it at build time. If this is a deliberate upgrade, \
              re-pin the version and checksum here in the same commit"
         );
 
@@ -3585,7 +3615,7 @@ mod tests {
         assert_eq!(
             build_deps.lines().filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
                 .collect::<Vec<_>>(),
-            vec!["winresource = \"0.1\"", "flate2 = \"1\""],
+            vec!["winresource = \"0.1\""],
             "the build-time dependency graph of this crate changed. `build.rs` itself is \
              byte-pinned above, but it is nothing BUT calls into this crate: a `path = ..` or \
              `git = ..` source, a fork, or a second build dependency runs arbitrary code at \
@@ -8505,16 +8535,29 @@ mod tests {
         },
         // **`send.rs`'s calendar, fenced because `REACHABLE` names it.**
         //
-        // It is a leaf: pure integer arithmetic over instants, plus one Win32
-        // timezone lookup that takes a `SYSTEMTIME` and hands back a
-        // `SYSTEMTIME`. It declares no `mod` children, holds no `Command`,
-        // and names nothing out of `std::process` -- which is what the four
+        // Two files. This one is the Win32 timezone lookup, which takes a
+        // `SYSTEMTIME` and hands back a `SYSTEMTIME`; the one after it is
+        // pure integer arithmetic over instants. Each declares no `mod`
+        // children, holds no `Command`, and names nothing out of `std::process` -- which is what the four
         // lists below say in a form the compiler and this test can both read,
         // rather than in a sentence a reviewer has to take on trust.
         Fence {
             file: "local_time.rs",
-            last_production_item: "UTC everywhere that is not Windows",
+            last_production_item: "(local_ticks - ticks) / 10_000",
             min_code_len: 1000,
+            callees: SYSTEM_ZONE_CALLEES,
+            call_sites: 14,
+            macros: &[],
+            imports: LOCAL_TIME_IMPORTS,
+            local_paths: LOCAL_TIME_LOCAL_PATHS,
+            unsafe_regions: 1,
+            below_cut_min_lines: 20,
+        },
+        // The arithmetic half, in the shared core since the Mac plan's M0b.
+        Fence {
+            file: "core/local_time.rs",
+            last_production_item: "pub struct FixedOffset",
+            min_code_len: 2700,
             callees: LOCAL_TIME_CALLEES,
             // 44 -> 64 when the module grew the inverse of its own civil
             // conversion and the calendar arithmetic a date picker needs:
@@ -8522,47 +8565,51 @@ mod tests {
             // `add_months` and `end_of_local_day_utc_millis`. Every one of the
             // twenty new sites is integer arithmetic or a call to the injected
             // `LocalOffset`, both already on the list above.
-            call_sites: 64,
+            // 64 -> 45 when the timezone lookup and its stub stayed behind.
+            call_sites: 45,
             macros: LOCAL_TIME_MACROS,
-            imports: LOCAL_TIME_IMPORTS,
+            imports: &[],
             local_paths: LOCAL_TIME_LOCAL_PATHS,
-            unsafe_regions: 1,
+            unsafe_regions: 0,
             below_cut_min_lines: 100,
         },
     ];
 
     /// See the `local_time.rs` [`Fence`]. Filled in from what the test
     /// measures; every entry is arithmetic or formatting.
+    /// The `local_time.rs` half: one Win32 timezone round trip. The only three
+    /// names that are not `std` or local each take a `SYSTEMTIME` or a
+    /// `FILETIME` and hand one back.
+    const SYSTEM_ZONE_CALLEES: &[&str] = &[
+        "Some",
+        "checked_mul",
+        "default",
+        "derive",
+        "fnoffset_millis_at",
+        "ifFileTimeToSystemTime",
+        "ifSystemTimeToFileTime",
+        "ifSystemTimeToTzSpecificLocalTime",
+        "is_err",
+        "saturating_add",
+    ];
+
     const LOCAL_TIME_CALLEES: &[&str] = &[
         // Integer arithmetic, `Option` handling, and the module's own
-        // functions calling each other. The only three names here that are
-        // not `std` or local are the Win32 timezone round trip, and each of
-        // those takes a `SYSTEMTIME` or a `FILETIME` and hands one back: no
-        // handle, no path, no `Command`, nothing a child could be started
-        // through.
-        "Some",
-        "cfg",
-        "checked_mul",
+        // functions calling each other.
         "civil_from_days",
         "civil_parts",
         "clamp_day_of_month",
         "copied",
         "days_from_civil",
         "days_in_month",
-        "default",
         "derive",
         "div_euclid",
         "fnoffset_millis_at",
         "get",
-        "ifFileTimeToSystemTime",
-        "ifSystemTimeToFileTime",
-        "ifSystemTimeToTzSpecificLocalTime",
-        "is_err",
         "let",
         "local_millis",
         "min",
         "month_name",
-        "not",
         "offset_millis_at",
         // The calendar arithmetic a date PICKER needs, added when a Send's
         // lifetime could be a day the user points at rather than only a
@@ -8593,15 +8640,30 @@ mod tests {
     /// else. No logging macro anywhere: a date is not a secret, but a module
     /// on `REACHABLE` writing to the log is a surface worth not having.
     const LOCAL_TIME_MACROS: &[&str] = &["format"];
-    /// **Two `use`s, both inside the one `unsafe` function, and both Win32
-    /// time.** Nothing from `std::process`, nothing from this crate, and no
-    /// import at file scope at all -- so there is no name in this module that
-    /// could be re-pointed at something that starts a child.
+    /// **The core's half handed on, and two `use`s inside the one `unsafe`
+    /// function, both Win32 time.** Nothing from `std::process` and nothing
+    /// from this crate.
     const LOCAL_TIME_IMPORTS: &[&str] = &[
+        // The arithmetic half, which is fenced as `core/local_time.rs`.
+        "usedeskwarden_core::local_time::*",
         "usewindows::Win32::Foundation::{FILETIME,SYSTEMTIME}",
         "usewindows::Win32::System::Time::{FileTimeToSystemTime,SystemTimeToFileTime,SystemTimeToTzSpecificLocalTime,}",
     ];
     const LOCAL_TIME_LOCAL_PATHS: &[&str] = &[];
+
+    /// The files of the shared core that `code` (a [`code_only`] view) names.
+    fn core_modules_named(code: &str) -> Vec<String> {
+        code.split("deskwarden_core::")
+            .skip(1)
+            .map(|rest| {
+                let name: String =
+                    rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                // `deskwarden_core::{a, b}` yields an empty name, and so a file
+                // that does not exist: the equality below fails loudly on it.
+                format!("core/{name}.rs")
+            })
+            .collect()
+    }
 
     /// A fenced file, whole, line endings normalised to LF.
     fn fenced_raw(file: &str) -> String {
@@ -8650,8 +8712,22 @@ mod tests {
         // walks are how one of them quietly stops resolving what the other
         // does. This one reads each file's PRODUCTION half for its children.
         let seeds: Vec<String> = reachable_modules.iter().map(|m| format!("{m}.rs")).collect();
-        let (required, discovered_children) =
+        let (mut required, discovered_children) =
             mod_closure(&seeds, &|f| code_only(&fenced_production(f)));
+        // ...AND FOLLOWED INTO THE SHARED CORE. A reachable file that hands on
+        // `deskwarden_core::x` has made `src/core/x.rs` reachable under its own
+        // name, and a fence that stopped at the crate's edge would read the
+        // three-line re-export and none of what it exports.
+        let in_core: Vec<String> =
+            required.iter().flat_map(|f| core_modules_named(&code_only(&fenced_production(f)))).collect();
+        required.extend(in_core);
+        required.sort();
+        required.dedup();
+        assert_eq!(
+            core_modules_named(&code_only("pub use deskwarden_core::a::*;\nlet x = deskwarden_core::b::f();")),
+            vec!["core/a.rs", "core/b.rs"],
+            "control: a module of the shared core that a reachable file names is not seen"
+        );
 
         let mut fenced: Vec<String> = FENCES.iter().map(|f| f.file.to_string()).collect();
         fenced.sort();

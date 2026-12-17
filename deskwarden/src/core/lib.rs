@@ -11,10 +11,17 @@
 pub mod app_match;
 pub mod card_brand;
 pub mod fill_stats;
+pub mod generator_mode;
 pub mod http_agent;
+/// The translations and the functions that read them. Which languages the
+/// system prefers is the app's to find out and pass to `init`.
+pub mod i18n;
 pub mod invite_link;
+/// Civil dates. The machine's own time zone is the app's `SystemZone`.
+pub mod local_time;
 pub mod logging;
 pub mod otpauth;
+pub mod password_strength;
 pub mod service_token;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_http;
@@ -68,7 +75,7 @@ mod tests {
 
         let mut files = Vec::new();
         sources(Path::new(env!("CARGO_MANIFEST_DIR")), &mut files);
-        assert!(files.len() >= 11, "the walk found only {} files", files.len());
+        assert!(files.len() >= 19, "the walk found only {} files", files.len());
         for file in files {
             let found = offences(&std::fs::read_to_string(&file).unwrap());
             assert!(found.is_empty(), "{} knows its operating system: {found:?}", file.display());
