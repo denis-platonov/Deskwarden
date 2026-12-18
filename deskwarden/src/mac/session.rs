@@ -15,7 +15,7 @@ use deskwarden_core::rest::api::{
 };
 use deskwarden_core::rest::backend::RestBackend;
 use deskwarden_core::vault_backend::VaultBackend;
-use deskwarden_core::vault_bridge::VaultError;
+use deskwarden_core::vault_bridge::{VaultError, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use zeroize::Zeroizing;
 
@@ -29,6 +29,10 @@ pub enum WorkerAsk {
     Refresh,
     /// Is this the account's master password? For an item that asks again.
     Check { item: String, password: Zeroizing<String> },
+    /// Write this version of an item, then read the vault again.
+    Save(VaultItem),
+    /// File an item in this folder, or in none, then read the vault again.
+    Move(VaultItem, Option<String>),
     /// Nothing to answer: it makes the worker notice the new era.
     Forget,
 }
@@ -50,6 +54,9 @@ pub enum WorkerTold {
     SignedOut,
     Checked { item: String, right: bool },
     CheckFailed(String),
+    /// The write was taken; this is the vault after it.
+    Saved(VaultSnapshot),
+    SaveFailed(String),
 }
 
 /// The window's end of the worker.
@@ -191,6 +198,14 @@ impl WorkerState {
                     Err(e) => WorkerTold::CodeFailed(rest_message(&e)),
                 }
             }
+            WorkerAsk::Save(item) => {
+                let backend = self.backend.as_ref()?;
+                self.written(backend.update_item(&item).map(drop))
+            }
+            WorkerAsk::Move(item, folder) => {
+                let backend = self.backend.as_ref()?;
+                self.written(backend.move_item_to_folder(&item, folder.as_deref()).map(drop))
+            }
             WorkerAsk::Refresh => match self.backend.as_ref()?.list_vault() {
                 Ok(vault) => WorkerTold::Refreshed(vault),
                 Err(VaultError::Unauthorized) => {
@@ -211,6 +226,19 @@ impl WorkerState {
                 }
             }
         })
+    }
+
+    /// After a write: the vault as it is now, or why the write did not happen.
+    fn written(&mut self, wrote: Result<(), VaultError>) -> WorkerTold {
+        let read = wrote.and_then(|()| self.backend.as_ref().map_or(Err(VaultError::Unauthorized), |b| b.list_vault()));
+        match read {
+            Ok(vault) => WorkerTold::Saved(vault),
+            Err(VaultError::Unauthorized) => {
+                *self = Self::default();
+                WorkerTold::SignedOut
+            }
+            Err(e) => WorkerTold::SaveFailed(save_message(&e)),
+        }
     }
 
     /// A sign-in is only a success once the vault could be read with it.
@@ -245,6 +273,14 @@ fn rest_message(error: &RestError) -> String {
             format!("The server said: {}", description.trim())
         }
         _ => "The server's answer wasn't understood.".into(),
+    }
+}
+
+fn save_message(error: &VaultError) -> String {
+    log::warn!("a change could not be saved: {error:?}");
+    match error {
+        VaultError::Unreachable(_) => "The server couldn't be reached, so nothing was saved. Try again.".into(),
+        _ => "The server didn't take the change, so nothing was saved.".into(),
     }
 }
 
@@ -372,6 +408,31 @@ pub(crate) mod tests {
             });
             assert!(matches!(wait(&session), WorkerTold::CodeFailed(_)));
         }
+    }
+
+    #[test]
+    fn a_save_reaches_the_server_and_answers_with_the_vault() {
+        let mut server = vault_server(&[]);
+        server
+            .mock("GET", "/api/ciphers/live-1")
+            .with_body(fixtures::fixture_cipher_for("/api/ciphers/live-1"))
+            .expect_at_least(0)
+            .create();
+        // The server answers a write with the cipher it now holds.
+        let put = server
+            .mock("PUT", "/api/ciphers/live-1")
+            .match_body(deskwarden_core::test_http::Matcher::PartialJson(serde_json::json!({ "id": "live-1" })))
+            .with_body(fixtures::fixture_cipher_for("/api/ciphers/live-1"))
+            .create();
+        let session = Worker::start(|| {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        let WorkerTold::Unlocked(vault) = wait(&session) else { panic!("not unlocked") };
+        let mut item = vault.items[0].clone();
+        item.name = "Renamed".into();
+        session.ask(WorkerAsk::Save(item));
+        assert!(matches!(wait(&session), WorkerTold::Saved(_)), "the save was not answered with the vault");
+        put.assert();
     }
 
     #[test]

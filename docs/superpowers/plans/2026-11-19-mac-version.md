@@ -95,6 +95,10 @@ Each is one Windows module today; each gets a macOS twin.
   - The Mac window is redrawn with them: the split sign-in, the lock screen, the six-box code step, the navy rail, the top bar, the list and the open item, with website pictures, card networks and bank marks. Its own title bar is see-through, with macOS's three buttons over the rail.
   - **Still the Mac's own:** how the screens are put together (`auth_view`, `vault_view`). Moving the Windows screens themselves into `ui` is the next step of that half.
   - CI opens the app as a double-click does on macOS 15, 26 and 27 and requires a window on screen.
+- **M0f, done 2026-12-17: the vault screens are shared.** Fifteen of `vault_window`'s modules are in `deskwarden-ui/vault_window`: `detail`, `detail_edit`, `sequence_builder`, `sign_in_steps`, `item_list`, `sidebar`, `top_bar`, `send_ui` with `share_ui` and `record_ui`, `password_health` and three modals, with `breach`, `breach_scan`, `kind_mark`, `card_mark` and `brand_mark`. The app name cache (`app_names`) and key-sequence planning (`core::key_plan`) moved under them.
+  - What they asked of Windows is handed in once at start: copying a secret (`copy`), the time zone (`local_time::install_zone`), the regional date format (`i18n::install_day_time`), the open windows (`detail_edit::install_running_apps`) and app names and icons (the `Probing` a cache is made with). `vault_window::install_windows_seams` installs Windows'.
+  - The tests that need the Windows app live in `vault_window/screen_app_tests`. No test was lost: 2,930 in the app and 1,631 in the look.
+- **M2b, done 2026-12-17: editing on the Mac.** The Mac's pane is the shared details screen, and Edit opens the shared edit form; Save writes through the built-in client and reads the vault back. A protected item shows neither screen until the master password is confirmed. Website pictures, card networks, copying, moving to a folder, favourites and opening a website work; Fill, Send, Share, sign-in steps, adding a code and delete say they are not on the Mac yet.
 
 ## What will differ on macOS
 

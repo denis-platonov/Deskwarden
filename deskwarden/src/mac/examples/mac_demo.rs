@@ -26,6 +26,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("3-login", Some("GitHub")),
     ("4-protected", Some("Bank")),
     ("5-card", Some("Everyday Visa")),
+    ("5b-edit", Some("GitHub")),
     ("6-locked", None),
 ];
 
@@ -87,6 +88,10 @@ impl Demo {
         self.asked = false;
         match SHOTS.get(self.shot) {
             None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Some(("5b-edit", Some(item))) => {
+                self.window.open_item(item);
+                self.window.edit_open_item();
+            }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in(&self.server.url(), fixtures::EMAIL, "master"),
@@ -102,7 +107,7 @@ impl eframe::App for Demo {
         self.window.draw(ui);
         ctx.request_repaint();
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
-        if (1..5).contains(&self.shot) && !self.window.is_unlocked() {
+        if (1..6).contains(&self.shot) && !self.window.is_unlocked() {
             self.since = Instant::now();
             return;
         }

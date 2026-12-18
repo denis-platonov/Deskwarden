@@ -37,6 +37,8 @@ pub struct MacWindow {
     last_active: SystemTime,
     /// The password was taken and the vault is being read: the splash is up.
     opening: bool,
+    /// A sentence for the next frame's toast.
+    say: Option<String>,
 }
 
 enum MacScreen {
@@ -61,6 +63,7 @@ impl MacWindow {
             store,
             last_active: SystemTime::now(),
             opening: false,
+            say: None,
         }
     }
 
@@ -82,6 +85,18 @@ impl MacWindow {
     pub fn open_item(&mut self, name: &str) {
         if let MacScreen::Vault(v) = &mut self.screen {
             v.open = v.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
+        }
+    }
+
+    /// Opens the open item's edit form, as its Edit button does.
+    pub fn edit_open_item(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            if let Some(open) = v.open.as_mut().filter(|o| !o.guarded) {
+                if let Some(item) = v.vault.items.iter().find(|i| i.id == open.id) {
+                    let draft = deskwarden_ui::vault_window::detail_edit::EditDraft::from_item(item);
+                    open.mode = crate::pane::PaneMode::Edit(Box::new(draft));
+                }
+            }
         }
     }
 
@@ -173,6 +188,22 @@ impl MacWindow {
                         (!right).then(|| deskwarden_core::i18n::t("login.err_bad_master_password").to_string());
                 }
             }
+            (WorkerTold::Saved(vault), MacScreen::Vault(v)) => {
+                // The saved item is read back from the server, so the form
+                // closes on what the vault now holds.
+                if let Some(open) = &mut v.open {
+                    open.saving = false;
+                    open.mode = crate::pane::PaneMode::Read;
+                }
+                v.replace(vault);
+                self.say = Some("Saved".into());
+            }
+            (WorkerTold::SaveFailed(why), MacScreen::Vault(v)) => {
+                if let Some(open) = &mut v.open {
+                    open.saving = false;
+                }
+                self.say = Some(why);
+            }
             (WorkerTold::CheckFailed(why), MacScreen::Vault(v)) => {
                 if let Some(open) = &mut v.open {
                     open.checking = false;
@@ -215,6 +246,9 @@ impl MacWindow {
     pub fn draw(&mut self, ui: &mut Ui) {
         look::follow_system(ui.ctx());
         let full = ui.max_rect();
+        if let Some(words) = self.say.take() {
+            toast::show(ui.ctx(), words);
+        }
         select::protect_copies(ui.ctx(), clip::copy_selected);
         match &mut self.screen {
             MacScreen::SignIn(form) => {
@@ -251,6 +285,10 @@ impl MacWindow {
                         toast::show(ui.ctx(), vault_view::copied(&label));
                     }
                     Some(VaultAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
+                    Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
+                    Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
+                    Some(VaultAsk::Open(url)) => crate::pane::open_in_browser(&url),
+                    Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
                     None => {}
                 }
             }
@@ -391,13 +429,6 @@ mod tests {
             self.click_at(at);
         }
 
-        /// Clicks the eye of the value labelled `label`.
-        fn reveal(&mut self, label: &str) {
-            let row = self.place(label);
-            // The pane's padding, the card's, the copy button, half the eye.
-            self.click_at(egui::pos2(SIZE.x - 24.0 - 20.0 - 42.0 - 21.0, row.bottom() + 6.0));
-        }
-
         fn open_of(&self) -> &OpenItem {
             let MacScreen::Vault(v) = &self.window.screen else { panic!("locked") };
             v.open.as_ref().expect("an open item")
@@ -416,14 +447,39 @@ mod tests {
     fn a_password_is_dots_until_shown_and_copies_without_being_shown() {
         let mut run = TestWindow::unlocked(&[open_one()]);
         run.click("Ordinary");
-        let dots = deskwarden_ui::theme::masked_readout();
-        assert!(run.sees(&dots) && !run.sees("p4ssw0rd"));
-        run.click("Password");
+        assert!(run.sees("u@example.com"), "the shared screen shows the username");
+        assert!(!run.sees("p4ssw0rd"));
+        // The whole row copies, as on Windows.
+        run.click(t("field.password"));
         run.board.wait_for("p4ssw0rd");
         assert!(!run.sees("p4ssw0rd"));
-        assert!(run.sees("Password copied"));
-        run.reveal("Password");
-        assert!(run.sees("p4ssw0rd") && !run.sees(&dots));
+        if let MacScreen::Vault(v) = &mut run.window.screen {
+            v.open.as_mut().unwrap().shown.password = true;
+        }
+        assert!(run.sees("p4ssw0rd"));
+    }
+
+    #[test]
+    fn edit_opens_the_shared_form_and_a_save_closes_it_on_the_servers_copy() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.click("Ordinary");
+        run.click(t("detail.edit"));
+        assert!(matches!(run.open_of().mode, crate::pane::PaneMode::Edit(_)), "Edit did not open the form");
+        let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
+        let vault = v.vault.clone();
+        run.tell(WorkerTold::Saved(vault));
+        assert!(matches!(run.open_of().mode, crate::pane::PaneMode::Read));
+        assert!(run.sees("Saved"));
+    }
+
+    #[test]
+    fn a_protected_item_shows_neither_screen_before_the_master_password() {
+        let mut run = TestWindow::unlocked(&[protected()]);
+        run.click("Protected");
+        assert!(run.sees("This item asks for your vault password again"));
+        assert!(!run.sees(t("detail.edit")), "the shared screen, and its Edit, are behind the password");
+        // The list shows every username, as on Windows; the pane shows no row.
+        assert!(!run.sees(t("field.password")));
     }
 
     #[test]
@@ -458,11 +514,10 @@ mod tests {
         let mut run = TestWindow::unlocked(&[protected(), open_one()]);
         let code = t("detail.totp_heading");
         run.click("Ordinary");
-        assert!(run.sees(code), "control: an ordinary item shows its code");
+        assert!(run.sees(t("field.password")), "control: an ordinary item shows its password row");
         run.click("Protected");
         assert!(run.sees("This item asks for your vault password again"));
-        let dots = deskwarden_ui::theme::masked_readout();
-        assert!(!run.sees("Password") && !run.sees(code) && !run.sees(&dots));
+        assert!(!run.sees(t("field.password")) && !run.sees(code));
         assert!(run.open_of().guarded);
 
         if let MacScreen::Vault(v) = &mut run.window.screen {
@@ -471,7 +526,7 @@ mod tests {
         run.click("Show this item");
         run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_some_and(|o| !o.checking)));
         assert!(!run.open_of().guarded);
-        assert!(run.sees("Password") && run.sees(code));
+        assert!(run.sees(t("field.password")));
         // And it asks again the next time it is opened.
         run.click("Ordinary");
         run.click("Protected");

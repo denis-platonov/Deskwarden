@@ -4,6 +4,7 @@
 //! * [`session`]: the worker that talks to the server and holds the keys.
 //! * [`clip`]: copying, and taking it back.
 //! * [`icons`]: the websites' pictures.
+//! * [`pane`]: the open item, in the shared details and edit screens.
 //! * [`items`]: what an item looks like in the list and in the pane.
 //! * [`look`]: what this window adds to `deskwarden-ui`'s look.
 //! * [`auth_view`] and [`vault_view`]: the screens.
@@ -14,6 +15,7 @@ pub mod clip;
 pub mod icons;
 pub mod items;
 pub mod look;
+pub mod pane;
 pub mod session;
 pub mod sign_in;
 pub mod vault_view;

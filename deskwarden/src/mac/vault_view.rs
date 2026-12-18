@@ -1,25 +1,27 @@
 //! The vault: the navy rail, the top bar, the list and the open item, drawn
 //! with the kit's own pieces at the design's sizes.
 
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use deskwarden_core::i18n::{t, tf};
-use deskwarden_core::totp;
 use deskwarden_core::vault_bridge::{reprompt_protected, ItemKind, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
+use deskwarden_ui::app_names::AppIdentityCache;
+use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
+use deskwarden_ui::vault_window::detail::RevealState;
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette, SidebarStyle};
-use deskwarden_ui::kit::{auth, avatar, card, code, controls, field, item_row, motion, nav, select, tips, toast};
+use deskwarden_ui::kit::{auth, avatar, card, controls, item_row, motion, nav, select, tips, toast};
 use deskwarden_ui::theme;
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Rect, ScrollArea,
+    self, pos2, vec2, Align, Color32, CornerRadius, Frame, Id, Key, Margin, Modifiers, Rect, ScrollArea,
     Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::icons::SiteIcons;
-use crate::items::{self, Group, ItemRow, ListEntry, ListFilter, RowValue};
+use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
+use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
 
 const RAIL_WIDTH: f32 = 252.0;
@@ -50,14 +52,21 @@ pub struct VaultScreen {
     pub sync: Sync,
     /// What went wrong with the last sync, over the list.
     pub trouble: Option<String>,
+    /// The app names the shared screens show; this app reads none yet.
+    apps: AppIdentityCache,
+    /// The breach check, which this app does not run.
+    breaches: BreachCache,
 }
 
 /// The item in the right-hand pane.
 pub struct OpenItem {
     pub id: String,
-    rows: Vec<ItemRow>,
-    /// Which rows show their secret.
-    pub shown: Vec<bool>,
+    /// Reading it, or changing it.
+    pub mode: PaneMode,
+    /// Which secrets the reading screen shows.
+    pub shown: RevealState,
+    /// A save is on its way to the server.
+    pub saving: bool,
     /// It asks for the master password again, and has not had it yet.
     pub guarded: bool,
     pub password: String,
@@ -80,15 +89,23 @@ pub enum VaultAsk {
     Copy(String, Zeroizing<String>),
     /// Is this the master password? For the open item.
     Check(String, Zeroizing<String>),
+    /// Write this version of an item.
+    Save(VaultItem),
+    /// File an item in this folder, or in none.
+    Move(VaultItem, Option<String>),
+    /// Open a web address in the browser.
+    Open(String),
+    /// Say this, briefly.
+    Note(String),
 }
 
 impl OpenItem {
     pub fn new(item: &VaultItem) -> Self {
-        let rows = items::rows(item);
         Self {
             id: item.id.clone(),
-            shown: vec![false; rows.len()],
-            rows,
+            mode: PaneMode::Read,
+            shown: RevealState::default(),
+            saving: false,
             guarded: reprompt_protected(item),
             password: String::new(),
             reveal: false,
@@ -108,6 +125,8 @@ impl VaultScreen {
             open: None,
             sync: Sync::Done,
             trouble: None,
+            apps: AppIdentityCache::default(),
+            breaches: BreachCache::live(),
         }
     }
 
@@ -119,7 +138,10 @@ impl VaultScreen {
         self.vault = vault;
         if let Some(open) = &self.open {
             let now = find(&self.vault, &open.id);
-            if now.map(as_json) != before {
+            // A form being filled in is not thrown away by a sync: its save
+            // writes over whatever the server had.
+            let editing = matches!(open.mode, PaneMode::Edit(_)) && now.is_some();
+            if !editing && now.map(as_json) != before {
                 self.open = now.map(OpenItem::new);
             }
         }
@@ -413,30 +435,48 @@ fn draw_pane(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         return None;
     };
     let item = v.vault.items.iter().find(|i| i.id == open.id)?;
-    let folder = item.folder_id.as_ref().and_then(|id| v.vault.folders.iter().find(|f| f.id == *id));
     let picture = icons.of(item, server);
-    let mut ask = None;
-    let mut close = false;
-    ScrollArea::vertical().id_salt(("pane", &open.id)).auto_shrink(false).show(ui, |ui| {
-        Frame::new().inner_margin(Margin::same(PANE_PAD)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            close = header(ui, item, folder.map(|f| f.name.as_str()), picture.as_ref());
-            ui.add_space(20.0);
-            if open.guarded {
+    if open.guarded {
+        let folder = item.folder_id.as_ref().and_then(|id| v.vault.folders.iter().find(|f| f.id == *id));
+        let mut ask = None;
+        let mut close = false;
+        ScrollArea::vertical().id_salt(("pane", &open.id)).auto_shrink(false).show(ui, |ui| {
+            Frame::new().inner_margin(Margin::same(PANE_PAD)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                close = header(ui, item, folder.map(|f| f.name.as_str()), picture.as_ref());
+                ui.add_space(20.0);
                 if let Some(password) = guard(ui, open) {
                     ask = Some(VaultAsk::Check(open.id.clone(), password));
                 }
-                ui.add_space(20.0);
-            }
-            if let Some((label, value)) = rows(ui, open) {
-                ask = Some(VaultAsk::Copy(label, value));
-            }
+            });
         });
-    });
-    if close {
-        v.open = None;
+        if close {
+            v.open = None;
+        }
+        return ask;
     }
-    ask
+    let parts = PaneParts {
+        folders: &v.vault.folders,
+        vault: &v.vault.items,
+        apps: &mut v.apps,
+        breaches: &mut v.breaches,
+        icon: picture.as_ref(),
+    };
+    let asked = ui.push_id(pane::id_for(item), |ui| pane::draw(ui, item, &mut open.mode, &mut open.shown, parts)).inner;
+    match asked? {
+        PaneAsk::Close => {
+            v.open = None;
+            None
+        }
+        PaneAsk::Copy(label, value) => Some(VaultAsk::Copy(label, value)),
+        PaneAsk::Save(item) => {
+            open.saving = true;
+            Some(VaultAsk::Save(item))
+        }
+        PaneAsk::Move(item, folder) => Some(VaultAsk::Move(item, folder)),
+        PaneAsk::Open(url) => Some(VaultAsk::Open(url)),
+        PaneAsk::Note(words) => Some(VaultAsk::Note(words)),
+    }
 }
 
 /// The tile, the name, and the kind with its folder. True when closed.
@@ -517,127 +557,11 @@ fn guard(ui: &mut Ui, open: &mut OpenItem) -> Option<Zeroizing<String>> {
     })
 }
 
-/// The item's values, a card for each group. What was asked to be copied.
-fn rows(ui: &mut Ui, open: &mut OpenItem) -> Option<(String, Zeroizing<String>)> {
-    let mut copied = None;
-    let guarded = open.guarded;
-    let visible: Vec<usize> = (0..open.rows.len())
-        .filter(|i| !(guarded && matches!(open.rows[*i].value, RowValue::Secret(_) | RowValue::Code(_))))
-        .collect();
-    let mut at = 0;
-    while at < visible.len() {
-        let group = open.rows[visible[at]].group;
-        let end = visible[at..].iter().position(|i| open.rows[*i].group != group).map_or(visible.len(), |n| at + n);
-        field::card(ui, |ui| {
-            if let Some(heading) = heading(group) {
-                band(ui, heading);
-            }
-            for (n, &i) in visible[at..end].iter().enumerate() {
-                if n > 0 {
-                    card::row_rule(ui);
-                }
-                if let Some(value) = one_row(ui, &open.rows[i], &mut open.shown[i]) {
-                    copied = Some((open.rows[i].label.clone(), value));
-                }
-            }
-        });
-        ui.add_space(20.0);
-        at = end;
-    }
-    if visible.is_empty() && !guarded {
-        let p = palette(ui.ctx());
-        ui.label(theme::regular("Nothing is saved in this item", 15.0).color(p.text_label));
-    }
-    copied
-}
 
-fn heading(group: Group) -> Option<String> {
-    Some(match group {
-        Group::Main => return None,
-        Group::Code => t("detail.totp_heading").to_string(),
-        Group::Sites => t("detail.fills_in").to_uppercase(),
-        Group::Custom => t("detail.custom_fields_heading").to_string(),
-        Group::Notes => t("detail.notes_heading").to_string(),
-    })
-}
 
-fn band(ui: &mut Ui, heading: String) {
-    let p = palette(ui.ctx());
-    let words = ui.painter().layout_job(tokens::job(tokens::SECTION, &heading, p.text_muted));
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 35.0), Sense::hover());
-    ui.painter().galley(pos2(rect.left() + 16.0, rect.center().y - words.size().y / 2.0), words, p.text_muted);
-    card::hairline(ui);
-}
 
-/// One value, and what its copy button copies if it was pressed.
-fn one_row(ui: &mut Ui, row: &ItemRow, shown: &mut bool) -> Option<Zeroizing<String>> {
-    match &row.value {
-        RowValue::Plain(value) if row.group == Group::Notes => note(ui, value).then(|| Zeroizing::new(value.clone())),
-        RowValue::Plain(value) => {
-            field::single(ui, &row.label, value, 0.0, None).copy.then(|| Zeroizing::new(value.clone()))
-        }
-        RowValue::Secret(value) => {
-            let dots = theme::masked_readout();
-            let words = if *shown { value.as_str() } else { dots.as_str() };
-            let said = field::single(ui, &row.label, words, 0.0, Some(*shown));
-            if said.reveal {
-                *shown = !*shown;
-            }
-            said.copy.then(|| value.clone())
-        }
-        RowValue::Code(auth) => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let digits = totp::code_at(auth, now)?;
-            let left = u8::try_from(totp::seconds_left(auth, now)).unwrap_or(u8::MAX);
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-            code_row(ui, &row.label, &digits, left, auth.period).then_some(digits)
-        }
-        RowValue::Note(words) => {
-            field::plain(ui, &row.label, words);
-            None
-        }
-    }
-}
 
-/// The notes, as many lines as they take. True when the copy button was
-/// pressed.
-fn note(ui: &mut Ui, value: &str) -> bool {
-    let p = palette(ui.ctx());
-    let mut copy = false;
-    Frame::new().inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            copy = controls::icon_button(ui, 42.0, glyph::COPY, p.text_icon).clicked();
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.add(egui::Label::new(theme::regular(value, 16.0).color(p.ink)).wrap().selectable(true));
-            });
-        });
-    });
-    copy
-}
 
-/// The code in its two groups with the ring that counts it down; the whole
-/// row copies, as every other row does.
-fn code_row(ui: &mut Ui, label: &str, digits: &str, left: u8, period: u16) -> bool {
-    let p = palette(ui.ctx());
-    let label_h = tokens::font_height(ui.ctx(), tokens::LABEL);
-    let column_h = label_h + 4.0 + tokens::font_height(ui.ctx(), tokens::TOTP);
-    let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0 + column_h.max(42.0)), Sense::click());
-    let inner = rect.shrink2(vec2(20.0, 16.0));
-    let ink = if left <= 5 { p.error } else { p.blue };
-    let top = inner.center().y - column_h / 2.0;
-    let words = ui.painter().layout_job(tokens::job(tokens::LABEL, label, p.text_label));
-    ui.painter().galley(pos2(inner.left(), top), words, p.text_label);
-    let spaced = Zeroizing::new(code::grouped_code(digits));
-    let shown = ui.painter().layout_job(tokens::job(tokens::TOTP, &spaced, ink));
-    ui.painter().galley(pos2(inner.left(), top + label_h + 4.0), shown, ink);
-    let copy = Rect::from_min_size(pos2(inner.right() - 42.0, inner.center().y - 21.0), Vec2::splat(42.0));
-    let mark = if row.hovered() { p.blue } else { p.text_icon };
-    icon::stroke(ui.painter(), Rect::from_center_size(copy.center(), Vec2::splat(19.0)), glyph::COPY, 2.0, mark);
-    code::paint_ring(ui, pos2(copy.left() - 34.0, inner.center().y), left, period, ink);
-    let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
-    tips::hint_after(ui, &row, t("detail.click_to_copy"), &[], tips::ROW_HINT_DELAY);
-    row.clicked()
-}
 
 /// What a copy says: "Password copied".
 pub fn copied(label: &str) -> String {
@@ -647,23 +571,28 @@ pub fn copied(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deskwarden_ui::vault_window::detail_edit::EditDraft;
 
     fn vault(json: serde_json::Value) -> VaultSnapshot {
         VaultSnapshot { items: serde_json::from_value(json).expect("items"), folders: vec![] }
     }
 
     #[test]
-    fn a_sync_that_changes_the_open_item_hides_it_again() {
+    fn a_sync_that_changes_the_open_item_hides_it_again_unless_it_is_being_edited() {
         let same = vault(serde_json::json!([{ "id": "a", "name": "A", "type": 1, "login": { "password": "pw" } }]));
         let mut v = VaultScreen::new(same.clone());
         v.open = Some(OpenItem::new(&same.items[0]));
-        v.open.as_mut().unwrap().shown[0] = true;
+        v.open.as_mut().unwrap().shown = RevealState { password: true, ..RevealState::default() };
         v.replace(same.clone());
-        assert!(v.open.as_ref().unwrap().shown[0], "control: nothing changed");
-        let mut changed = same;
+        assert!(v.open.as_ref().unwrap().shown.password, "control: nothing changed");
+        let mut changed = same.clone();
         changed.items[0].other.insert("reprompt".into(), 1.into());
-        v.replace(changed);
-        assert!(v.open.as_ref().unwrap().guarded && !v.open.as_ref().unwrap().shown[0]);
+        v.replace(changed.clone());
+        assert!(v.open.as_ref().unwrap().guarded && !v.open.as_ref().unwrap().shown.password);
+        // A form being filled in stays, whatever the server says meanwhile.
+        v.open.as_mut().unwrap().mode = PaneMode::Edit(Box::new(EditDraft::from_item(&changed.items[0])));
+        v.replace(same);
+        assert!(matches!(v.open.as_ref().unwrap().mode, PaneMode::Edit(_)));
         v.replace(vault(serde_json::json!([])));
         assert!(v.open.is_none());
     }
