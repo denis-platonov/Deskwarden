@@ -2456,7 +2456,7 @@ mod tests {
             "picker_ui.rs",
             "prefs_ui.rs",
             "vault_window/mod.rs",
-            "vault_window/sidebar.rs",
+            "ui/vault_window/sidebar.rs",
         ];
 
         #[test]

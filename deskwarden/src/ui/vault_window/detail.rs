@@ -20,7 +20,7 @@
 //! display + copy actions; edit mode owns a draft `VaultItem` and validates
 //! it), and the read-mode file was already large enough on its own.
 
-pub(crate) use crate::kit::code::{grouped_code, ring_points};
+pub use crate::kit::code::{grouped_code, ring_points};
 use super::record_ui;
 use super::relative_time;
 use super::send_ui;
@@ -51,7 +51,7 @@ use zeroize::Zeroizing;
 // ---------------------------------------------------------------------------
 
 /// The white header strip's `padding: 20px 24px`.
-pub(crate) const HEADER_PAD_X: i8 = 24;
+pub const HEADER_PAD_X: i8 = 24;
 
 /// **Whether the read pane offers anything that writes** -- the ONE predicate
 /// the strip's count, its drawing, the ⋮'s contents and the matched app's
@@ -85,12 +85,12 @@ fn item_takes_a_one_time_code(item: &VaultItem) -> bool {
 /// same-valued constant of its own -- see `detail_edit::FORM_PAD_X`, and the
 /// owner's "cards are smaller for edit screen", which is what two numbers
 /// four apart looked like across one click.
-pub(crate) const BODY_PAD_X: i8 = 24;
+pub const BODY_PAD_X: i8 = 24;
 /// `pub(crate)` for [`BODY_PAD_X`]'s reason: the EDIT pane's card column
 /// starts at the same distance under the header's rule, and two numbers two
 /// apart is what the owner saw as "Edit first tile is like one pixel lower
 /// than normal tile".
-pub(crate) const BODY_PAD_Y: i8 = 18;
+pub const BODY_PAD_Y: i8 = 18;
 /// `gap: 14px` between the body's cards.
 const CARD_GAP: f32 = 14.0;
 /// A card's `padding: 11px 16px` heading and `padding: 13px 16px` rows -- one
@@ -99,7 +99,7 @@ const CARD_GAP: f32 = 14.0;
 /// previous-password rows are these bands, so the distance from the card's
 /// edge to a date on that form is this number and not the form's own
 /// `theme::section_card_pad_x`. The test that pins it says so by reading this.
-pub(crate) const CARD_PAD_X: i8 = 16;
+pub const CARD_PAD_X: i8 = 16;
 const CARD_HEADING_PAD_Y: i8 = 11;
 /// `pub(crate)` so the EDIT form can **cancel** it. That form draws this
 /// pane's previous-password rows through [`history_rows`], and one of these
@@ -109,7 +109,7 @@ const CARD_HEADING_PAD_Y: i8 = 11;
 /// (`theme::SECTION_CARD_PAD_Y`, which is this number read across), so a band
 /// dropped into it is padded twice. `theme::section_row_bleed` subtracts this
 /// constant rather than a same-valued one of its own.
-pub(crate) const ROW_PAD_Y: i8 = 13;
+pub const ROW_PAD_Y: i8 = 13;
 /// `font-size: 12px; font-weight: 700; letter-spacing: 0.06em` on a card's
 /// heading, in points (0.06em x 12px).
 /// 8a's `One-time code` card, in this pane's own capitals.
@@ -118,7 +118,7 @@ pub(crate) const ROW_PAD_Y: i8 = 13;
 /// the EDIT pane names the same card through `Section::title` -- the two are
 /// one click apart and a heading that drifted between them is exactly what
 /// moving this row out of `LOGIN CREDENTIALS` was for.
-pub(crate) fn totp_card_heading() -> &'static str {
+pub fn totp_card_heading() -> &'static str {
     crate::i18n::t("detail.totp_heading")
 }
 const CARD_HEADING_SIZE: f32 = 12.0;
@@ -1986,7 +1986,7 @@ const COPY_SHORTCUTS: [(CopyShortcut, egui::Modifiers, egui::Key, &str); 8] = [
 
 /// How one binding is spelled to the user, read out of [`COPY_SHORTCUTS`] and
 /// never written out a second time.
-pub(crate) fn copy_shortcut_chord(which: CopyShortcut) -> &'static str {
+pub fn copy_shortcut_chord(which: CopyShortcut) -> &'static str {
     COPY_SHORTCUTS
         .iter()
         .find(|(candidate, _, _, _)| *candidate == which)
@@ -2017,7 +2017,7 @@ pub(crate) fn copy_shortcut_chord(which: CopyShortcut) -> &'static str {
 /// names, and two hand-written spellings of "Website" are two things that can
 /// drift into a read pane and an edit form disagreeing about what a field is
 /// called. See `the_edit_form_and_the_read_pane_call_a_website_the_same_thing`.
-pub(crate) fn copy_shortcut_label(which: CopyShortcut) -> &'static str {
+pub fn copy_shortcut_label(which: CopyShortcut) -> &'static str {
     match which {
         CopyShortcut::Username => crate::i18n::t("field.username"),
         CopyShortcut::Password => crate::i18n::t("field.password"),
@@ -2115,7 +2115,7 @@ fn copy_toast_text(label: &str, verbatim: bool) -> String {
 /// clicked one does. That is not a nicety: a chord is the case where the user
 /// has least evidence anything happened at all, since there is no row under
 /// the pointer to have reacted.
-pub(crate) fn note_copied(ctx: &egui::Context, label: &str) {
+pub fn note_copied(ctx: &egui::Context, label: &str) {
     // Spec 2.6: "<Label> copied", in the window's one toast.
     crate::kit::toast::show(ctx, copy_toast_text(label, false));
 }
@@ -2130,7 +2130,7 @@ pub(crate) fn note_copied(ctx: &egui::Context, label: &str) {
 /// while refusing the copy would be this app telling the user their password
 /// is on the clipboard when it is not. Writing to the same egui entry
 /// overwrites it, label and clock together.
-pub(crate) fn note_refused(ctx: &egui::Context, text: &str) {
+pub fn note_refused(ctx: &egui::Context, text: &str) {
     crate::kit::toast::show(ctx, copy_toast_text(text, true));
 }
 
@@ -2658,7 +2658,7 @@ fn consume_chord(
 /// The header's controls that paint no words, each under a known id so the
 /// window's tests can find them (`ctx.read_response`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum HeaderControl {
+pub enum HeaderControl {
     Close,
     Favourite,
     More,
@@ -2679,7 +2679,7 @@ pub fn edit_label() -> &'static str {
     crate::i18n::t("detail.edit")
 }
 
-pub(crate) fn header_control_id(which: HeaderControl) -> egui::Id {
+pub fn header_control_id(which: HeaderControl) -> egui::Id {
     egui::Id::new(("detail-header", which))
 }
 
@@ -2694,7 +2694,7 @@ pub fn add_2fa_menu_label() -> &'static str {
 
 /// Whether this frame's Esc closes the pane: pressed, and no field (nor a
 /// modal, nor an open menu) is there to take it first.
-pub(crate) fn esc_closes_pane(ctx: &egui::Context) -> bool {
+pub fn esc_closes_pane(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.key_pressed(egui::Key::Escape))
         && !ctx.egui_wants_keyboard_input()
         && !egui::Popup::is_any_open(ctx)
@@ -2702,7 +2702,7 @@ pub(crate) fn esc_closes_pane(ctx: &egui::Context) -> bool {
 }
 
 /// Fill's toast (spec decision 3): the app the login fills, or its own name.
-pub(crate) fn fill_toast(item: &VaultItem) -> String {
+pub fn fill_toast(item: &VaultItem) -> String {
     let target = crate::vault_bridge::extract_app_match(item)
         .map(|m| {
             let process = m.process.trim();
@@ -2724,12 +2724,12 @@ const V2_ROW_GAP: f32 = 18.0;
 const V2_ACTION_HEIGHT: f32 = 48.0;
 
 /// The item type's name as the user reads it: [`ItemKind::label`], which reads the catalog.
-pub(crate) fn kind_label(kind: ItemKind) -> String {
+pub fn kind_label(kind: ItemKind) -> String {
     kind.label()
 }
 
 /// The kind as the header names it (spec 3.3: a card is a "Payment card").
-pub(crate) fn header_kind_label(kind: ItemKind) -> String {
+pub fn header_kind_label(kind: ItemKind) -> String {
     match kind {
         ItemKind::Card => crate::i18n::t("detail.payment_card").to_string(),
         other => kind_label(other),
@@ -3008,7 +3008,7 @@ pub fn draw_detail_read(
     // [`app_name_lookup_path`]'s and belongs on this side of the boundary
     // with the match it is about, and moving it into `vault_window::mod`
     // would put it where this file's tests cannot call it.
-    apps: &mut crate::app_identity::AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
     // **Design 5d**: the Send this record has out right now, or `None`.
     // Resolved by the window from the Sends list it already fetches -- see
     // `send_ui::live_send_named`, which owns the question of what links a Send
@@ -3148,7 +3148,7 @@ pub fn draw_detail_read(
         // A channel is not input, and egui does not repaint for one. Same
         // cadence the edit form's app block asks for.
         ui.ctx()
-            .request_repaint_after(crate::app_identity::AppIdentityCache::POLL_INTERVAL);
+            .request_repaint_after(crate::app_names::POLL_INTERVAL);
     }
 
     // **Consumed before anything below is drawn.** `consume_key` takes the
@@ -4157,7 +4157,7 @@ fn app_match_unreadable_notice() -> &'static str {
 /// match out of `by_process` when `is_host_process(&m.process)`, and admits it
 /// to `by_title` only when `m.hosted && !m.title.is_empty()`; a match in
 /// neither table is unreachable from any foreground window at all. That is one
-/// call to [`crate::window_watch::is_host_process`] off the same field, which
+/// call to [`crate::app_match::is_host_process`] off the same field, which
 /// is what `picker_ui`'s `host_process_refusal` already does for the same
 /// purpose -- so this is not a second copy of the rule, it is the same
 /// predicate asked from a second place.
@@ -4171,7 +4171,7 @@ fn app_match_unreadable_notice() -> &'static str {
 /// which builds a `MatchEngine` from the match and asks it, rather than
 /// re-spelling the condition.
 pub fn app_match_is_dead(m: &AppMatch) -> bool {
-    crate::window_watch::is_host_process(&m.process) && !(m.hosted && !m.title.is_empty())
+    crate::app_match::is_host_process(&m.process) && !(m.hosted && !m.title.is_empty())
 }
 
 /// Which path this card hands [`AppIdentityCache::label`] to find the app's
@@ -4214,7 +4214,7 @@ pub fn app_match_is_dead(m: &AppMatch) -> bool {
 ///    worker, so the name falls back to the file name, no icon is fetched at
 ///    all, and no dialog is raised. The `Program file` row below is still
 ///    showing the full path, which is the thing the user has to act on.
-pub(crate) fn app_name_lookup_path(m: &AppMatch) -> &str {
+pub fn app_name_lookup_path(m: &AppMatch) -> &str {
     if app_match_is_dead(m) {
         return "";
     }
@@ -4621,7 +4621,7 @@ pub struct LaunchPlan {
 ///    command line shows something a user recognises;
 ///  * the empty string becomes `""`, which is how an empty argument is spelled
 ///    and is not the same as no argument at all.
-pub(crate) fn quote_arg(arg: &str) -> String {
+pub fn quote_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
         return arg.to_string();
     }
@@ -4672,7 +4672,7 @@ pub(crate) fn quote_arg(arg: &str) -> String {
 /// line means nothing to any parser, and a stored `args` of `"   "` would
 /// otherwise produce a tail that is nothing but a space -- which
 /// `LaunchPlan::raw_tail`'s emptiness test is supposed to catch.
-pub(crate) fn launch_tail(args: &str, url: &str) -> String {
+pub fn launch_tail(args: &str, url: &str) -> String {
     let args = args.trim();
     let url = url.trim();
     match (args.is_empty(), url.is_empty()) {
@@ -4690,7 +4690,7 @@ pub(crate) fn launch_tail(args: &str, url: &str) -> String {
 /// data; the one thing that makes that reviewable is being able to read what
 /// will run before clicking. It is also what a test can assert on, which is
 /// why it is a function rather than a `format!` at the call site.
-pub(crate) fn command_line(plan: &LaunchPlan) -> String {
+pub fn command_line(plan: &LaunchPlan) -> String {
     if plan.raw_tail.is_empty() {
         quote_arg(&plan.program)
     } else {
@@ -4730,7 +4730,7 @@ fn openable_url(website: &str) -> Option<&str> {
 ///    branch**: the path that is run is the `&str` that function returned, not
 ///    `m.path`, so there is no expression in this crate that reaches
 ///    `Command::new` with a path it refused.
-fn app_launch_plan(m: &AppMatch, website: &str) -> Option<LaunchPlan> {
+pub fn app_launch_plan(m: &AppMatch, website: &str) -> Option<LaunchPlan> {
     if app_match_is_dead(m) || m.hosted {
         return None;
     }
@@ -4795,7 +4795,7 @@ fn app_open_refused_note() -> &'static str {
 /// a plain button or a menu -- is "how many of these are there", and a list
 /// makes that a `len()` instead of a two-`bool` match at the draw site.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum OpenChoice {
+pub enum OpenChoice {
     /// Start the bound program. `name` is the match's `process`, which is what
     /// the entry is labelled with.
     App { name: String, plan: LaunchPlan },
@@ -4942,14 +4942,14 @@ fn app_card_notes(m: &AppMatch) -> Vec<&'static str> {
 /// The FIELD is a different question and is deliberately kept and preserved --
 /// see [`crate::app_match::AppMatch::trigger`].
 #[cfg(test)]
-pub(crate) const TRIGGER_ORDER: [TriggerMode; 3] =
+pub const TRIGGER_ORDER: [TriggerMode; 3] =
     [TriggerMode::Prompt, TriggerMode::Hotkey, TriggerMode::Auto];
 
 /// A retired trigger pill's label. Exhaustive with no catch-all: a fourth
 /// [`TriggerMode`] must be a compile error here rather than silently
 /// inheriting a neighbour's name -- i.e. a mode no pin names cannot exist.
 #[cfg(test)]
-pub(crate) fn trigger_label(mode: TriggerMode) -> &'static str {
+pub fn trigger_label(mode: TriggerMode) -> &'static str {
     match mode {
         TriggerMode::Prompt => "Prompt",
         TriggerMode::Hotkey => "Hotkey",
@@ -4960,7 +4960,7 @@ pub(crate) fn trigger_label(mode: TriggerMode) -> &'static str {
 /// The sentence a retired control drew under its pills, saying what the
 /// selected mode did. Exhaustive for [`trigger_label`]'s reason.
 #[cfg(test)]
-pub(crate) fn trigger_caption(mode: TriggerMode) -> &'static str {
+pub fn trigger_caption(mode: TriggerMode) -> &'static str {
     match mode {
         TriggerMode::Prompt => "Show the overlay when this app is focused.",
         TriggerMode::Hotkey => "Fill only when the fill hotkey is pressed.",
@@ -6070,7 +6070,7 @@ fn value_label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, selectable:
 /// the app's own protected clipboard writer (never eframe's plain one), and a
 /// selection made on another item is dropped rather than laid over this one.
 fn arm_selection(ctx: &egui::Context, item_id: &str) {
-    crate::kit::select::protect_copies(ctx, crate::clipboard::copy_secret);
+    crate::kit::select::protect_copies(ctx, crate::copy::copy_secret);
     let last = egui::Id::new("detail-selection-item");
     let changed = ctx.data_mut(|d| {
         let same = d.get_temp::<String>(last).as_deref() == Some(item_id);
@@ -6485,7 +6485,7 @@ fn notes_text_id(item_id: &str) -> egui::Id {
 
 /// Mock 6d's `.menu { width: 250px }`, which the view-only kebab's one line
 /// wraps inside rather than stretching the menu across the pane.
-pub(super) const VIEW_ONLY_MENU_WIDTH: f32 = 250.0;
+pub const VIEW_ONLY_MENU_WIDTH: f32 = 250.0;
 
 /// [`card_text`] with a second run after the first: the same frame, the same
 /// margin, the same width. The metadata strip's breach badge is the only
@@ -6927,7 +6927,7 @@ fn circle_within_rounded_rect(centre: egui::Pos2, r: f32, rect: egui::Rect, radi
 /// bundled mark when the app knows the bank, else its name's initials. The
 /// card face and the edit form's bank list both draw it, so a bank wears the
 /// same tile in both.
-pub(crate) fn bank_look(domain: &str, name: &str, icon: Option<&egui::TextureHandle>) -> crate::kit::avatar::Look {
+pub fn bank_look(domain: &str, name: &str, icon: Option<&egui::TextureHandle>) -> crate::kit::avatar::Look {
     use crate::kit::avatar::Look;
     match (icon, crate::kit::logos::Bank::for_domain(domain)) {
         (Some(texture), _) => Look::Favicon(texture.clone()),
@@ -7400,7 +7400,7 @@ const CARD_PIN_LABEL: &str = super::detail_edit::CARD_PIN_LABEL;
 /// the edit form's chooser -- builds a [`BankNames`] once instead, which
 /// answers by the same rules through the same two steps ([`logins_agree`] and
 /// [`bank_name_without_a_login`]).
-pub(crate) fn bank_name(domain: &str, items: &[VaultItem]) -> String {
+pub fn bank_name(domain: &str, items: &[VaultItem]) -> String {
     let host = domain.trim();
     // 1. The logins whose saved websites have this host. Any of their
     //    websites, not only the first: the picker's own list comes from the
@@ -7458,13 +7458,13 @@ fn login_hosts(item: &VaultItem) -> impl Iterator<Item = &str> {
 /// vault on the frame the chooser opens. The answers are the same: the same
 /// [`logins_agree`] folds the same logins, and a host no login agrees on goes
 /// to the same [`bank_name_without_a_login`].
-pub(crate) struct BankNames {
+pub struct BankNames {
     /// Lowercased host -> what its logins agree to call it.
     by_host: std::collections::HashMap<String, LoginNames>,
 }
 
 impl BankNames {
-    pub(crate) fn of(items: &[VaultItem]) -> Self {
+    pub fn of(items: &[VaultItem]) -> Self {
         let mut by_host: std::collections::HashMap<String, LoginNames> =
             std::collections::HashMap::new();
         for item in items.iter().filter(|item| ItemKind::of(item) == ItemKind::Login) {
@@ -7485,7 +7485,7 @@ impl BankNames {
     }
 
     /// What `domain` is called -- exactly [`bank_name`]'s answer.
-    pub(crate) fn name(&self, domain: &str) -> String {
+    pub fn name(&self, domain: &str) -> String {
         match self.by_host.get(&domain.trim().to_ascii_lowercase()) {
             Some(LoginNames::Agree(name)) => name.clone(),
             Some(LoginNames::Differ) | None => bank_name_without_a_login(domain),
@@ -7600,7 +7600,7 @@ pub fn visible_history_count(history: &[PasswordHistoryEntry]) -> usize {
 ///   this function can produce is `CopyPasswordHistory(index)`, so the generic
 ///   would be one type parameter threaded through `masked_row`, `copy_row` and
 ///   `row_impl` to spell one `if let` at the single call site that needs it.
-pub(crate) fn history_rows(
+pub fn history_rows(
     ui: &mut egui::Ui,
     history: &[PasswordHistoryEntry],
     reveal: &mut [bool; MAX_HISTORY_ROWS],
@@ -7928,7 +7928,7 @@ pub fn custom_field_copy_text(item: &VaultItem, index: usize) -> Option<&str> {
 
 /// The item field a linked custom field's `linkedId` names, in Bitwarden's
 /// own numbering (`LoginLinkedId`, `CardLinkedId`, `IdentityLinkedId`).
-pub(crate) fn linked_field_name(id: i64) -> Option<&'static str> {
+pub fn linked_field_name(id: i64) -> Option<&'static str> {
     Some(match id {
         100 => crate::i18n::t("field.username"),
         101 => crate::i18n::t("field.password"),
@@ -8266,7 +8266,7 @@ fn totp_no_code_row(ui: &mut egui::Ui) {
 /// rather than a wrong number.
 /// The day number (days since 1970-01-01) of an RFC 3339 date's
 /// `YYYY-MM-DD` prefix.
-pub(crate) fn date_days(date: &str) -> Option<i64> {
+pub fn date_days(date: &str) -> Option<i64> {
     let date_part = date.get(0..10)?;
     let mut parts = date_part.split('-');
     let year: i64 = parts.next()?.parse().ok()?;
@@ -8280,7 +8280,7 @@ pub(crate) fn date_days(date: &str) -> Option<i64> {
 }
 
 /// Today's day number, by the system clock.
-pub(crate) fn today_days() -> i64 {
+pub fn today_days() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |now| (now.as_secs() / 86400) as i64)
@@ -8334,7 +8334,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /// between. That was repaired by stating the age; this module is where the
 /// repair lives so the next fixture does not have to reinvent it.
 #[cfg(test)]
-pub(crate) mod test_clock {
+pub mod test_clock {
     /// Howard Hinnant's civil-from-days: the inverse of
     /// [`days_from_civil`](super::days_from_civil), which this file already
     /// carries for production.
@@ -8342,7 +8342,7 @@ pub(crate) mod test_clock {
     /// Here rather than beside it because nothing the app ships needs it --
     /// production only ever goes date-to-days, and a public function with no
     /// production caller is a seam waiting to be leaned on.
-    pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
         let z = z + 719_468;
         let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
         let doe = z - era * 146_097;
@@ -8356,7 +8356,7 @@ pub(crate) mod test_clock {
     }
 
     /// Today, in days since the Unix epoch.
-    pub(crate) fn today() -> i64 {
+    pub fn today() -> i64 {
         (std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("the system clock is not before the Unix epoch")
@@ -8372,12 +8372,12 @@ pub(crate) mod test_clock {
     /// byte for byte what they were, so nothing was re-photographed while
     /// being repaired. Next year the literal would have rendered `1y 21d ago`
     /// -- a wider string, and the shape of the failure described above.
-    pub(crate) const HISTORY_AGE_DAYS: i64 = 21;
+    pub const HISTORY_AGE_DAYS: i64 = 21;
 
     /// A wire-shaped timestamp exactly `days` before today, so whatever reads
     /// it computes the same age on every day this test is ever run -- and
     /// therefore renders the same string forever.
-    pub(crate) fn days_ago(days: i64) -> String {
+    pub fn days_ago(days: i64) -> String {
         let (y, m, d) = civil_from_days(today() - days);
         format!("{y:04}-{m:02}-{d:02}T09:15:00.000Z")
     }
@@ -8391,7 +8391,7 @@ mod tests {
     /// An item of a given kind, with nothing but a name -- the shape this
     /// pane has to survive, since a real card or note populates none of the
     /// login fields the pane used to assume were there.
-    pub(super) fn an_item(item_type: Option<i64>) -> VaultItem {
+    pub fn an_item(item_type: Option<i64>) -> VaultItem {
         VaultItem {
             id: "id-1".to_string(),
             name: "Sample".to_string(),
@@ -8410,7 +8410,7 @@ mod tests {
 
     /// The type number that produces each kind. `Unknown` needs a number
     /// Bitwarden has not shipped; 9 is arbitrary and deliberately not 5.
-    pub(super) fn item_type_for(kind: ItemKind) -> Option<i64> {
+    pub fn item_type_for(kind: ItemKind) -> Option<i64> {
         match kind {
             ItemKind::Login => Some(1),
             ItemKind::SecureNote => Some(2),
@@ -8421,7 +8421,7 @@ mod tests {
         }
     }
 
-    pub(super) const EVERY_KIND: [ItemKind; 6] = [
+    pub const EVERY_KIND: [ItemKind; 6] = [
         ItemKind::Login,
         ItemKind::SecureNote,
         ItemKind::Card,
@@ -8438,7 +8438,7 @@ mod tests {
     /// -- but if one ever did, the answer it would get is the one that says
     /// "nothing was checked", never `Safe`. `BreachCache::live` is not named
     /// anywhere in this file.
-    pub(super) fn inert_breach_cache() -> crate::breach::BreachCache {
+    pub fn inert_breach_cache() -> crate::breach::BreachCache {
         crate::breach::BreachCache::new(std::sync::Arc::new(|_, _| {
             crate::breach::BreachStatus::Unavailable
         }))
@@ -8494,7 +8494,7 @@ mod tests {
                 false,
                 &mut reveal,
                 None,
-                &mut crate::app_identity::AppIdentityCache::default(),
+                &mut crate::app_names::AppIdentityCache::default(),
                 None,
                 false,
                 false,
@@ -9022,7 +9022,7 @@ mod tests {
                 false,
                 &mut reveal,
                 None,
-                &mut crate::app_identity::AppIdentityCache::default(),
+                &mut crate::app_names::AppIdentityCache::default(),
                 None,
                 false,
                 false,
@@ -9107,7 +9107,7 @@ mod tests {
         /// that exists on the machine running it, so a real probe would
         /// always answer "gone" and the resolved-name half of this card
         /// would be untestable.
-        apps: crate::app_identity::AppIdentityCache,
+        apps: crate::app_names::AppIdentityCache,
         /// `Settings::reveal_totp_seed`, carried across frames exactly as
         /// `vault_window::mod`'s `run` carries it. `false` unless a test asks
         /// for it (see [`Pane::revealing_secrets`]) -- which is the shipped
@@ -9523,7 +9523,7 @@ mod tests {
                 reveal: RevealState::default(),
                 folder: None,
                 folders: Vec::new(),
-                apps: crate::app_identity::AppIdentityCache::default(),
+                apps: crate::app_names::AppIdentityCache::default(),
                 reveal_totp_seed: false,
                 shared: None,
                 share_control: None,
@@ -12167,7 +12167,7 @@ mod tests {
             "the fixture gave the edit form no app draft, so this proves nothing"
         );
 
-        let mut apps = crate::app_identity::AppIdentityCache::default();
+        let mut apps = crate::app_names::AppIdentityCache::default();
         let output = ctx.run_ui(input, |ui| {
             let _ = detail_edit::draw_detail_edit(
                 ui,
@@ -12326,76 +12326,6 @@ mod tests {
         }
     }
 
-    /// **The predicate is checked against `MatchEngine` itself, not against a
-    /// second spelling of its filter.** An engine is built from the one match
-    /// and asked every foreground window that could plausibly reach it; the
-    /// card is "right" only when it says dead exactly on the matches no such
-    /// window can look up.
-    ///
-    /// The candidate windows are a cross product, not the one event the match
-    /// was captured off: a match is dead only if NOTHING can find it, and
-    /// probing a single event would call a title-keyed match dead merely
-    /// because the process-keyed event misses it.
-    #[test]
-    fn a_card_calls_a_match_dead_exactly_when_the_engine_can_never_look_it_up() {
-        use crate::match_engine::MatchEngine;
-        use crate::window_watch::ForegroundEvent;
-
-        let mut any_dead = false;
-        let mut any_live = false;
-        for process in ["Ledgerline.exe", "ApplicationFrameHost.exe"] {
-            for title in ["", "Speedtest"] {
-                for hosted in [false, true] {
-                    let m = AppMatch {
-                        process: process.to_string(),
-                        title: title.to_string(),
-                        hosted,
-                        path: String::new(),
-                        args: String::new(),
-                        sequence: String::new(),
-                        trigger: TriggerMode::Prompt,
-                    };
-                    let mut engine = MatchEngine::new();
-                    engine.rebuild(&[("item-1".to_string(), m.clone())]);
-
-                    // Every window that could conceivably reach this entry:
-                    // its own process and its own title, the host frame, and
-                    // a stranger's name and title as the control.
-                    let mut reachable = false;
-                    for exe_name in [process, "ApplicationFrameHost.exe", "Stranger.exe"] {
-                        for window_title in [title, "", "Some Other Window"] {
-                            let event = ForegroundEvent {
-                                hwnd: 1,
-                                pid: 2,
-                                exe_name: exe_name.to_string(),
-                                title: window_title.to_string(),
-                            };
-                            if engine.lookup(&event).is_some() {
-                                reachable = true;
-                            }
-                        }
-                    }
-
-                    assert_eq!(
-                        app_match_is_dead(&m),
-                        !reachable,
-                        "the card and the match engine disagree about {m:?}: the card says \
-                         dead={}, the engine says it is reachable={reachable}",
-                        app_match_is_dead(&m)
-                    );
-                    if reachable {
-                        any_live = true;
-                    } else {
-                        any_dead = true;
-                    }
-                }
-            }
-        }
-        // The control: the loop really exercised both answers, so the
-        // assertion above is not satisfied by a constant on either side.
-        assert!(any_dead, "no shape in the matrix was dead");
-        assert!(any_live, "no shape in the matrix was live");
-    }
 
     /// The card's words for a dead binding: it must say it is ignored, and it
     /// must NOT keep making the promise the trigger caption makes.
@@ -15402,7 +15332,7 @@ mod tests {
     #[test]
     fn the_read_panes_route_selection_copies_through_the_apps_clipboard_writer() {
         let source = include_str!("detail.rs");
-        let call = concat!("protect_copies(ctx, crate::clipboard::", "copy_secret)");
+        let call = concat!("protect_copies(ctx, crate::copy::", "copy_secret)");
         assert_eq!(source.matches(call).count(), 1, "arm_selection does not install the protected writer");
         let arm = concat!("arm_selection(ui.ctx(), ", "&top.item.id)");
         assert_eq!(source.matches(arm).count(), 1, "the shared header does not arm the protected writer");
@@ -15705,61 +15635,6 @@ mod tests {
         );
     }
 
-    /// **The seed does not reach the allocator in the clear while the row is
-    /// masked** -- the crate's `#[global_allocator]` probe, with the control
-    /// asserted FIRST, because a probe reporting clean while blind is this
-    /// codebase's signature failure.
-    ///
-    /// **What this does NOT claim.** `masked_row` materialises
-    /// `value.to_string()` -- a plain `String`, not `Zeroizing` -- for the run
-    /// it hands to egui while the row is REVEALED, exactly as the password
-    /// row has always done, and egui's galley cache holds that text past the
-    /// frame anyway, which is why a `Zeroizing` draft buffer there would be a
-    /// guarantee in name only. So the claim is about the MASKED path, which
-    /// is the state the row is in unless the user clicks the eye.
-    ///
-    /// Everything up to the paint borrows rather than copies:
-    /// `LoginData::totp` is `Option<Zeroizing<String>>`, `draw_detail_read`'s
-    /// `totp_secret` binding is a `&str` into it, and `masked_row` is handed
-    /// that `&str`.
-    #[test]
-    fn the_totp_seed_is_masked_and_never_painted_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
-
-        // THE CONTROL, first: an ordinary `String` holding the probe bytes is
-        // seen going past the allocator. Built before the watch is armed.
-        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
-        assert!(
-            plaintext_reached_the_allocator(move || drop(bare)),
-            "control: an ordinary String's plaintext went past the allocator unnoticed, so the \
-             assertion below is about an instrument that sees nothing"
-        );
-
-        // The item, the pane and its fonts are all built OUTSIDE the watched
-        // region: what is measured is what the masked paint does with the
-        // seed, not what the scaffolding does on its way in.
-        let item = a_login_with_a_seed("seed-probe", PROBE);
-        let mut pane = Pane::new().revealing_secrets();
-        let warm = pane.idle(&item, &a_live_code());
-        assert!(
-            warm.painted(totp_secret_label()),
-            "the premise: the row under test is not being drawn at all: {:?}",
-            warm.strings()
-        );
-        assert!(!warm.painted(PROBE), "the premise: the row starts masked");
-
-        let mut drew = false;
-        assert!(
-            !plaintext_reached_the_allocator(|| {
-                let frame = pane.idle(&item, &a_live_code());
-                drew = frame.painted(totp_secret_label()) && !frame.painted(PROBE);
-            }),
-            "painting the MASKED secret row released a copy of the seed to the allocator"
-        );
-        // The closure really drew the masked row, so it cannot have been
-        // optimised into nothing.
-        assert!(drew, "the watched frame did not draw a masked secret row");
-    }
 
     // ------------------------------- the stored value reduced to its key
 
@@ -16055,7 +15930,8 @@ mod tests {
 
         // The arm is wired to this function. One line, no newline in the
         // needle -- this tree is CRLF and a multi-line needle matches nothing.
-        let wiring = include_str!("mod.rs");
+        // The arm lives in the Windows window, which calls this screen.
+        let wiring = include_str!("../../vault_window/mod.rs");
         assert_eq!(
             wiring.matches("detail::totp_secret_clipboard_text(item)").count(),
             1,
@@ -16093,78 +15969,6 @@ mod tests {
         );
     }
 
-    /// **The seed inside a URI does not reach the allocator in the clear
-    /// either** -- the probe again, with its control asserted FIRST, because
-    /// a probe reporting clean while blind is this codebase's signature
-    /// failure.
-    ///
-    /// `the_totp_seed_is_masked_and_never_painted_in_the_clear` covers the
-    /// pass-through path, where nothing is copied at all. This one covers the
-    /// path [`totp_key_of`] added: a stored URI whose `secret=` is
-    /// percent-encoded, so the scheme match, the byte buffer, the UTF-8
-    /// validation and the trim all run over the probe bytes inside the
-    /// watched window. Every buffer on that path is `Zeroizing`; if any one
-    /// of them were a plain `String` or `Vec<u8>` this would fail.
-    ///
-    /// Same caveat as the sibling test: the claim is about the MASKED row.
-    /// `masked_row` materialises a plain `String` once REVEALED, as it always
-    /// has, and egui's galley cache holds that text past the frame anyway.
-    #[test]
-    fn the_seed_inside_a_uri_never_reaches_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
-
-        // THE CONTROL, first: an ordinary `String` holding the probe bytes is
-        // seen going past the allocator. Built before the watch is armed.
-        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
-        assert!(
-            plaintext_reached_the_allocator(move || drop(bare)),
-            "control: an ordinary String's plaintext went past the allocator unnoticed, so the \
-             assertion below is about an instrument that sees nothing"
-        );
-
-        // A URI whose secret is the probe, with an escape in front of it so
-        // the decoder's byte buffer and the trim both run over those bytes.
-        let stored = format!("otpauth://totp/Offline%20code?secret=%20{PROBE}&issuer=Acme");
-        assert_eq!(
-            totp_key_of(&stored).as_str(),
-            PROBE,
-            "the premise: this fixture does not reduce to the probe, so the watch below is \
-             armed over the wrong bytes"
-        );
-
-        let item = a_login_with_a_seed("uri-probe", &stored);
-        let mut pane = Pane::new().revealing_secrets();
-        let warm = pane.idle(&item, &a_live_code());
-        assert!(
-            warm.painted(totp_secret_label()),
-            "the premise: the row under test is not being drawn at all: {:?}",
-            warm.strings()
-        );
-        assert!(!warm.painted(PROBE), "the premise: the row starts masked");
-
-        let mut drew = false;
-        assert!(
-            !plaintext_reached_the_allocator(|| {
-                let frame = pane.idle(&item, &a_live_code());
-                drew = frame.painted(totp_secret_label()) && !frame.painted(PROBE);
-            }),
-            "reducing and painting the MASKED secret row released a copy of the seed to the \
-             allocator"
-        );
-        assert!(drew, "the watched frame did not draw a masked secret row");
-
-        // The clipboard seam runs the same reduction; it must not leak on the
-        // way either. `copy_text` itself takes an owned `String` and is the
-        // documented plain copy, so the assertion stops at this function.
-        let mut got = false;
-        assert!(
-            !plaintext_reached_the_allocator(|| {
-                got = totp_secret_clipboard_text(&item).is_some_and(|k| k.as_str() == PROBE);
-            }),
-            "deriving the clipboard text released a copy of the seed to the allocator"
-        );
-        assert!(got, "the watched clipboard derivation did not produce the key");
-    }
 
     // ------------------------------------------- the card's three DIGIT rows
 
@@ -16891,81 +16695,7 @@ mod tests {
 
     const WEB: &str = "https://portal.ledgerline.com/sign-in";
 
-    /// **The oracle for [`quote_arg`], and it is not this crate.**
-    ///
-    /// Every other assertion about quoting in this file would be this
-    /// function's own rules restated -- a control that re-derives its
-    /// expectation from the thing under test, which this crate has shipped
-    /// twice. So the expectation comes from Windows itself: build a command
-    /// line the way [`command_line`] does, hand it to `CommandLineToArgvW`
-    /// (the parser `std`, the CRT and every browser's own splitter are
-    /// modelled on), and read back what the program would actually receive.
-    ///
-    /// No process is started. `CommandLineToArgvW` is a pure string function.
-    fn argv_of(command_line: &str) -> Vec<String> {
-        let wide: Vec<u16> = command_line
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut count = 0i32;
-        // Safety: `wide` is a NUL-terminated UTF-16 buffer that outlives the
-        // call; `count` is a live `i32`. The returned block is read for
-        // `count` pointers and then freed with `LocalFree`, which is what
-        // the API documents as its deallocator.
-        unsafe {
-            let argv = windows::Win32::UI::Shell::CommandLineToArgvW(
-                windows::core::PCWSTR(wide.as_ptr()),
-                &mut count,
-            );
-            assert!(!argv.is_null(), "CommandLineToArgvW refused a command line");
-            let out = (0..count)
-                .map(|i| (*argv.offset(i as isize)).to_string().unwrap())
-                .collect();
-            let _ = windows::Win32::Foundation::LocalFree(
-                windows::Win32::Foundation::HLOCAL(argv as *mut core::ffi::c_void),
-            );
-            out
-        }
-    }
 
-    /// [`quote_arg`] round-trips through Windows' own parser, for the shapes
-    /// that break naive quoting.
-    #[test]
-    fn a_quoted_argument_comes_back_out_of_windows_own_parser_unchanged() {
-        let awkward = [
-            "https://portal.ledgerline.com/sign-in",
-            "https://x.test/a b",
-            "",
-            "   ",
-            "a\tb",
-            r#"say "hi""#,
-            r"C:\dir\",
-            r"C:\dir with space\",
-            r#"back\"slash"#,
-            r"\\\\",
-            r#"\\\""#,
-            "--profile-directory=Profile 2",
-        ];
-        for arg in awkward {
-            let line = format!("prog.exe {}", quote_arg(arg));
-            assert_eq!(
-                argv_of(&line),
-                vec!["prog.exe".to_string(), arg.to_string()],
-                "quote_arg({arg:?}) produced {line:?}, which Windows reads back as \
-                 something else"
-            );
-        }
-        // The control: the quoting is doing work. Passing these through RAW
-        // does not round-trip, so the assertions above are not satisfied by
-        // an identity function.
-        for arg in [r#"say "hi""#, "https://x.test/a b"] {
-            assert_ne!(
-                argv_of(&format!("prog.exe {arg}")),
-                vec!["prog.exe".to_string(), arg.to_string()],
-                "control: {arg:?} round-trips unquoted, so it proves nothing about quoting"
-            );
-        }
-    }
 
     /// An argument with nothing awkward in it is returned untouched -- so the
     /// command line in the tooltip is one a user recognises.
@@ -16979,41 +16709,6 @@ mod tests {
         assert_eq!(quote_arg("a b"), r#""a b""#);
     }
 
-    /// **The whole point of the feature, as one assertion.**
-    ///
-    /// `--profile-directory="Profile 2"` is passed through byte for byte, and
-    /// Windows' own parser reads the flag Chrome expects back out of the line
-    /// that would be run.
-    #[test]
-    fn the_profile_flag_reaches_the_browser_exactly_as_the_user_typed_it() {
-        let m = a_browser_match();
-        let plan = app_launch_plan(&m, "").expect("the browser match is launchable");
-        assert_eq!(
-            plan.raw_tail, r#"--profile-directory="Profile 2""#,
-            "the stored arguments were re-quoted, split or trimmed on the way to the \
-             command line"
-        );
-        assert_eq!(
-            argv_of(&command_line(&plan)),
-            vec![
-                r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
-                "--profile-directory=Profile 2".to_string(),
-            ],
-            "the command line Deskwarden would run does not deliver the profile flag"
-        );
-        // With the website too: the URL is a SECOND argument after the flag,
-        // not folded into it.
-        let with_web = app_launch_plan(&m, WEB).expect("still launchable");
-        assert_eq!(
-            argv_of(&command_line(&with_web)),
-            vec![
-                r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
-                "--profile-directory=Profile 2".to_string(),
-                WEB.to_string(),
-            ],
-            "the item's URL did not arrive as its own trailing argument"
-        );
-    }
 
     #[test]
     fn the_command_line_tail_is_the_arguments_verbatim_then_the_url() {
@@ -17094,18 +16789,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_command_line_quotes_a_program_path_with_a_space_in_it() {
-        let plan = LaunchPlan {
-            program: r"C:\Program Files\App\App.exe".to_string(),
-            raw_tail: String::new(),
-            has_raw_args: false,
-        };
-        assert_eq!(command_line(&plan), r#""C:\Program Files\App\App.exe""#);
-        assert_eq!(argv_of(&command_line(&plan)), vec![plan.program.clone()]);
-        // No tail means no trailing space.
-        assert!(!command_line(&plan).ends_with(' '));
-    }
 
     /// **The gate.** Nothing `AppMatch::launchable_path` refuses ever becomes
     /// a plan, and the plan's `program` is that function's return value rather
@@ -17534,7 +17217,7 @@ mod tests {
         assert_ne!(CHROME_NAME, a_browser_match().process);
         assert_ne!(
             Some(CHROME_NAME),
-            crate::app_identity::file_name_of(CHROME_PATH),
+            crate::app_names::file_name_of(CHROME_PATH),
             "the resolved name equals the path's own file name, so finding it on screen \
              could not tell a resolved name from the fallback"
         );
@@ -18961,6 +18644,135 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn the_totp_seed_is_masked_and_never_painted_in_the_clear() {
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
+
+        // THE CONTROL, first: an ordinary `String` holding the probe bytes is
+        // seen going past the allocator. Built before the watch is armed.
+        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
+        assert!(
+            plaintext_reached_the_allocator(move || drop(bare)),
+            "control: an ordinary String's plaintext went past the allocator unnoticed, so the \
+             assertion below is about an instrument that sees nothing"
+        );
+
+        // The item, the pane and its fonts are all built OUTSIDE the watched
+        // region: what is measured is what the masked paint does with the
+        // seed, not what the scaffolding does on its way in.
+        let item = a_login_with_a_seed("seed-probe", PROBE);
+        let mut pane = Pane::new().revealing_secrets();
+        let warm = pane.idle(&item, &a_live_code());
+        assert!(
+            warm.painted(totp_secret_label()),
+            "the premise: the row under test is not being drawn at all: {:?}",
+            warm.strings()
+        );
+        assert!(!warm.painted(PROBE), "the premise: the row starts masked");
+
+        let mut drew = false;
+        assert!(
+            !plaintext_reached_the_allocator(|| {
+                let frame = pane.idle(&item, &a_live_code());
+                drew = frame.painted(totp_secret_label()) && !frame.painted(PROBE);
+            }),
+            "painting the MASKED secret row released a copy of the seed to the allocator"
+        );
+        // The closure really drew the masked row, so it cannot have been
+        // optimised into nothing.
+        assert!(drew, "the watched frame did not draw a masked secret row");
+    }
+    /// **The seed does not reach the allocator in the clear while the row is
+    /// masked** -- the crate's `#[global_allocator]` probe, with the control
+    /// asserted FIRST, because a probe reporting clean while blind is this
+    /// codebase's signature failure.
+    ///
+    /// **What this does NOT claim.** `masked_row` materialises
+    /// `value.to_string()` -- a plain `String`, not `Zeroizing` -- for the run
+    /// it hands to egui while the row is REVEALED, exactly as the password
+    /// row has always done, and egui's galley cache holds that text past the
+    /// frame anyway, which is why a `Zeroizing` draft buffer there would be a
+    /// guarantee in name only. So the claim is about the MASKED path, which
+    /// is the state the row is in unless the user clicks the eye.
+    ///
+    /// Everything up to the paint borrows rather than copies:
+    /// `LoginData::totp` is `Option<Zeroizing<String>>`, `draw_detail_read`'s
+    /// `totp_secret` binding is a `&str` into it, and `masked_row` is handed
+    /// that `&str`.
+    /// **The seed inside a URI does not reach the allocator in the clear
+    /// either** -- the probe again, with its control asserted FIRST, because
+    /// a probe reporting clean while blind is this codebase's signature
+    /// failure.
+    ///
+    /// `the_totp_seed_is_masked_and_never_painted_in_the_clear` covers the
+    /// pass-through path, where nothing is copied at all. This one covers the
+    /// path [`totp_key_of`] added: a stored URI whose `secret=` is
+    /// percent-encoded, so the scheme match, the byte buffer, the UTF-8
+    /// validation and the trim all run over the probe bytes inside the
+    /// watched window. Every buffer on that path is `Zeroizing`; if any one
+    /// of them were a plain `String` or `Vec<u8>` this would fail.
+    ///
+    /// Same caveat as the sibling test: the claim is about the MASKED row.
+    /// `masked_row` materialises a plain `String` once REVEALED, as it always
+    /// has, and egui's galley cache holds that text past the frame anyway.
+    #[test]
+    fn the_seed_inside_a_uri_never_reaches_the_allocator_in_the_clear() {
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
+
+        // THE CONTROL, first: an ordinary `String` holding the probe bytes is
+        // seen going past the allocator. Built before the watch is armed.
+        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
+        assert!(
+            plaintext_reached_the_allocator(move || drop(bare)),
+            "control: an ordinary String's plaintext went past the allocator unnoticed, so the \
+             assertion below is about an instrument that sees nothing"
+        );
+
+        // A URI whose secret is the probe, with an escape in front of it so
+        // the decoder's byte buffer and the trim both run over those bytes.
+        let stored = format!("otpauth://totp/Offline%20code?secret=%20{PROBE}&issuer=Acme");
+        assert_eq!(
+            totp_key_of(&stored).as_str(),
+            PROBE,
+            "the premise: this fixture does not reduce to the probe, so the watch below is \
+             armed over the wrong bytes"
+        );
+
+        let item = a_login_with_a_seed("uri-probe", &stored);
+        let mut pane = Pane::new().revealing_secrets();
+        let warm = pane.idle(&item, &a_live_code());
+        assert!(
+            warm.painted(totp_secret_label()),
+            "the premise: the row under test is not being drawn at all: {:?}",
+            warm.strings()
+        );
+        assert!(!warm.painted(PROBE), "the premise: the row starts masked");
+
+        let mut drew = false;
+        assert!(
+            !plaintext_reached_the_allocator(|| {
+                let frame = pane.idle(&item, &a_live_code());
+                drew = frame.painted(totp_secret_label()) && !frame.painted(PROBE);
+            }),
+            "reducing and painting the MASKED secret row released a copy of the seed to the \
+             allocator"
+        );
+        assert!(drew, "the watched frame did not draw a masked secret row");
+
+        // The clipboard seam runs the same reduction; it must not leak on the
+        // way either. `copy_text` itself takes an owned `String` and is the
+        // documented plain copy, so the assertion stops at this function.
+        let mut got = false;
+        assert!(
+            !plaintext_reached_the_allocator(|| {
+                got = totp_secret_clipboard_text(&item).is_some_and(|k| k.as_str() == PROBE);
+            }),
+            "deriving the clipboard text released a copy of the seed to the allocator"
+        );
+        assert!(got, "the watched clipboard derivation did not produce the key");
+    }
+
 }
 
 
@@ -18992,7 +18804,7 @@ mod tests {
 /// depends on this module (`detail::TotpState`) and nothing depends on
 /// `detail_edit.rs`, so this is the direction that adds no edge.
 #[cfg(test)]
-pub(crate) mod shape_ink {
+pub mod shape_ink {
     use eframe::egui;
 
     /// Ink a reader could actually see, and the box it covers -- for ANY
@@ -19050,7 +18862,7 @@ pub(crate) mod shape_ink {
     /// Where the colour is a UV callback its alpha is not knowable here, so it
     /// counts as ink: for a test whose job is to catch things out of bounds,
     /// that is the safe direction.
-    pub(crate) fn ink_of(shape: &egui::Shape) -> Option<(&'static str, egui::Rect)> {
+    pub fn ink_of(shape: &egui::Shape) -> Option<(&'static str, egui::Rect)> {
         use egui::epaint::{ColorMode, PathStroke};
         let stroked = |stroke: &egui::Stroke| stroke.width > 0.0 && stroke.color.a() > 0;
         let path_stroked = |stroke: &PathStroke| {
@@ -19107,7 +18919,7 @@ pub(crate) mod shape_ink {
     /// `uv_rect.size`) -- the pixels, and nothing but the pixels. Glyphs that
     /// rasterise to nothing (a space) contribute nothing, and a run of only
     /// those is `None`.
-    pub(crate) fn drawn_glyph_ink(text: &egui::epaint::TextShape) -> Option<egui::Rect> {
+    pub fn drawn_glyph_ink(text: &egui::epaint::TextShape) -> Option<egui::Rect> {
         let mut ink: Option<egui::Rect> = None;
         for row in text.galley.rows.iter() {
             for glyph in row.glyphs.iter() {
@@ -19122,7 +18934,7 @@ pub(crate) mod shape_ink {
         ink
     }
 
-    pub(crate) fn glyph_ink(text: &egui::epaint::TextShape) -> Option<egui::Rect> {
+    pub fn glyph_ink(text: &egui::epaint::TextShape) -> Option<egui::Rect> {
         let mut ink: Option<egui::Rect> = None;
         for row in text.galley.rows.iter() {
             for glyph in row.glyphs.iter() {
@@ -19268,7 +19080,7 @@ mod read_pane_scroll_tests {
         ctx: egui::Context,
         size: egui::Vec2,
         reveal: RevealState,
-        apps: crate::app_identity::AppIdentityCache,
+        apps: crate::app_names::AppIdentityCache,
     }
 
     impl ShortPane {
@@ -19288,7 +19100,7 @@ mod read_pane_scroll_tests {
                 ctx,
                 size,
                 reveal: RevealState::default(),
-                apps: crate::app_identity::AppIdentityCache::default(),
+                apps: crate::app_names::AppIdentityCache::default(),
             }
         }
 
@@ -21228,7 +21040,7 @@ mod breach_badge_tests {
 
         let mut cache = BreachCache::new(Arc::new(move |_, _| answer));
         let mut reveal = RevealState::default();
-        let mut apps = crate::app_identity::AppIdentityCache::default();
+        let mut apps = crate::app_names::AppIdentityCache::default();
         let want = strip_segment(answer).expect("every status has a segment");
         let mut painted = Painted { runs: Vec::new(), fills: Vec::new() };
         for _ in 0..600 {

@@ -858,6 +858,8 @@ dependencies = [
  "png 0.17.16",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
+ "sha2",
  "zeroize",
 ]
 

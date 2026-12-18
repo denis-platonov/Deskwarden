@@ -1365,7 +1365,7 @@ mod tests {
         // frame thread. It was two while the request-head guard hand-rolled a
         // `TcpListener` server of its own; that test uses `test_http`'s server
         // now, so the site is gone and the budget comes down with it.
-        ("breach.rs", 1),
+        ("ui/breach.rs", 1),
         // One: the worker a `breach_scan` run starts. There are up to
         // `breach_scan::MAX_IN_FLIGHT` of them at a time, from this ONE site
         // in a loop -- the census counts sites, not threads, and the ceiling
@@ -1374,7 +1374,7 @@ mod tests {
         // a whole-vault scan is seconds to minutes of network, and the loop
         // it would have to run on is not running while the window that
         // started it is open.
-        ("breach_scan.rs", 1),
+        ("ui/breach_scan.rs", 1),
         // One: the waiter that sleeps out `clipboard::DEFAULT_CLEAR_AFTER` and then
         // takes a copied secret back off the clipboard. A thread rather than a
         // tick in some frame loop because the vault window can be closed --
@@ -1487,7 +1487,7 @@ mod tests {
         // The vault window's sharing worker: one call to the daemon's /sharing
         // routes per request, reported back on a channel -- `spawn_reporting`'s
         // shape in its own file, because the calls are `share_ui`'s.
-        ("vault_window/share_ui.rs", 1),
+        ("ui/vault_window/share_ui.rs", 1),
         // One: the capture loop behind design 6a's webcam route. It cannot
         // be a tick in a frame loop for a reason none of the entries above
         // has -- `IMFSourceReader::ReadSample` BLOCKS until the camera has
@@ -3463,7 +3463,9 @@ mod tests {
             (ui_manifest.len(), fnv1a64(&ui_manifest)),
             // `image`, spelled as the app spells it, for the card and bank marks that
             // moved here; before that (1140, 0x306f_3c82_0784_504d), which this reproduced.
-            (1279, 0xb83c_4227_5ab1_7f69_u64),
+            // `sha1` and `sha2`, spelled as the app spells them, for the breach check and
+            // scan that moved here; before that (1279, 0xb83c_4227_5ab1_7f69), which this reproduced.
+            (1307, 0x5e0b_8b5b_fdb9_4766_u64),
             "`src/ui/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

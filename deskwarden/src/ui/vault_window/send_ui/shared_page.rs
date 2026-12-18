@@ -378,7 +378,7 @@ enum Entry<'a> {
 
 /// Draws the Shared page and its modal; answers what was pressed.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw(
+pub fn draw(
     ui: &mut egui::Ui,
     state: &SendPaneState,
     view: &SendView<'_>,

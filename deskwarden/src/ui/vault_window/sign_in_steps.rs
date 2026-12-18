@@ -221,10 +221,10 @@ fn menu_id() -> egui::Id {
     egui::Id::new(("sign-in-steps-menu-open", SESSION.with(|s| s.get())))
 }
 
-pub(crate) const CHIP_HEIGHT: f32 = 46.0;
+pub const CHIP_HEIGHT: f32 = 46.0;
 
 /// A chip's colours: (border, fill, ink).
-pub(crate) fn chip_colours(p: &Palette, step: Step, live: bool) -> (Color32, Color32, Color32) {
+pub fn chip_colours(p: &Palette, step: Step, live: bool) -> (Color32, Color32, Color32) {
     if live {
         (p.blue, p.blue_wash, p.ink)
     } else if step.secret() {

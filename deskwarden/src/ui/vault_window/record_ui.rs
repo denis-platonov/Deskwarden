@@ -882,7 +882,7 @@ fn note(ui: &mut egui::Ui, text: &str, colour: egui::Color32) {
 /// **`pub(crate)` for the Share dialog** (design 6a), whose `RECORD` block is
 /// this chip exactly -- 6a's `.rchip` is §5a's -- and which calls this rather
 /// than a copy of it, so the two modals name their record one way.
-pub(crate) fn record_chip(ui: &mut egui::Ui, item_name: &str, kind_and_folder: &str) {
+pub fn record_chip(ui: &mut egui::Ui, item_name: &str, kind_and_folder: &str) {
     let p = crate::kit::tokens::palette(ui.ctx());
     egui::Frame::new()
         .fill(p.secondary_hover)
@@ -1061,7 +1061,7 @@ pub fn uri_count(uris: usize) -> String {
 /// line at all rather than a lonely separator.
 ///
 /// `pub(crate)` beside [`record_chip`], for the Share dialog.
-pub(crate) fn chip_subtitle(item: Option<&crate::vault_bridge::VaultItem>, folder: Option<&str>) -> String {
+pub fn chip_subtitle(item: Option<&crate::vault_bridge::VaultItem>, folder: Option<&str>) -> String {
     let Some(item) = item else {
         return String::new();
     };
@@ -1684,7 +1684,7 @@ pub fn draw_share_done(ui: &mut egui::Ui, summary: &str, link: &str) -> RecordUi
                 let copy = crate::kit::controls::button(ui, crate::kit::controls::ButtonKind::Primary, size, copy_link(), None);
                 let _ = ui.interact(copy.rect, copy_link_id(), egui::Sense::hover());
                 if copy.clicked() {
-                    crate::clipboard::copy_secret(link);
+                    crate::copy::copy_secret(link);
                     crate::kit::toast::show(ui.ctx(), link_copied());
                 }
             });

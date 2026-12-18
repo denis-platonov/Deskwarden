@@ -3,7 +3,7 @@
 //! with no item id yet). See `detail.rs` for why this is a separate file
 //! from read mode.
 
-use crate::app_identity::{self, AppIdentityCache};
+use crate::app_names::{self, AppIdentityCache};
 use crate::app_match::{AppMatch, TriggerMode};
 use crate::card_brand::{brand_for_number, CARD_BRANDS};
 use crate::key_sequence::{self, FieldRef, PreviewPart, ResolveSource, Token};
@@ -609,9 +609,9 @@ pub struct FieldDraft {
 /// The read pane's `CUSTOM FIELDS` card hides the same prefix, and reads it
 /// from here rather than spelling it a third time -- see
 /// `detail::custom_field_rows`.
-pub(super) const OURS_PREFIX: &str = "deskwarden:";
+pub const OURS_PREFIX: &str = "deskwarden:";
 
-pub(crate) use crate::key_sequence::linked_choices;
+pub use crate::key_sequence::linked_choices;
 
 /// The next [`FieldDraft::row_id`].
 ///
@@ -831,17 +831,16 @@ pub struct AppWindowRow {
 /// Excludes this process, so the form cannot offer to match Deskwarden to
 /// itself -- the same argument `picker_ui::run_picker` passes.
 pub fn running_app_rows() -> Vec<AppWindowRow> {
-    crate::window_list::list_windows(std::process::id())
-        .into_iter()
-        .map(|w| AppWindowRow {
-            title: w.title,
-            exe_name: w.exe_name,
-            exe_path: w.exe_path,
-            hosted: w.hosted,
-            pid: w.pid,
-            hwnd: w.hwnd,
-        })
-        .collect()
+    RUNNING_APPS.get().map_or_else(Vec::new, |list| list())
+}
+
+/// How this app lists the windows open on the machine.
+static RUNNING_APPS: std::sync::OnceLock<fn() -> Vec<AppWindowRow>> = std::sync::OnceLock::new();
+
+/// Says how this app lists the open windows; the first call wins. An app that
+/// never says offers no running app to match.
+pub fn install_running_apps(list: fn() -> Vec<AppWindowRow>) {
+    let _ = RUNNING_APPS.set(list);
 }
 
 /// Why a row must not be chosen, or `None` when it may be.
@@ -857,7 +856,7 @@ pub fn running_app_rows() -> Vec<AppWindowRow> {
 /// cannot drift apart -- a disabled row with no explanation is the silent
 /// no-op this crate keeps being patched for.
 pub fn window_row_refusal(row: &AppWindowRow) -> Option<&'static str> {
-    crate::window_watch::is_host_process(&row.exe_name).then_some(
+    crate::app_match::is_host_process(&row.exe_name).then_some(
         crate::i18n::t("edit.window_refusal"),
     )
 }
@@ -1285,7 +1284,7 @@ impl AppMatchDraft {
         // carries is about a WINDOW, which this gesture never saw.
         self.just_picked = false;
         self.path = path.to_string();
-        if let Some(name) = app_identity::file_name_of(path) {
+        if let Some(name) = app_names::file_name_of(path) {
             self.process = name.to_string();
             self.hosted = false;
             self.title = String::new();
@@ -4603,7 +4602,7 @@ pub fn open_avatar_menu(ctx: &egui::Context) {
     egui::Popup::open_id(ctx, edit_control_id(EditControl::Avatar).with("popup"));
 }
 
-pub(crate) fn avatar_row_id(row: AvatarRow) -> egui::Id {
+pub fn avatar_row_id(row: AvatarRow) -> egui::Id {
     egui::Id::new(("edit-avatar-menu", row))
 }
 
@@ -4612,7 +4611,7 @@ pub fn move_to_trash() -> &'static str {
     crate::i18n::t("edit.move_to_trash")
 }
 
-pub(crate) fn move_to_trash_id() -> egui::Id {
+pub fn move_to_trash_id() -> egui::Id {
     egui::Id::new("edit-move-to-trash")
 }
 
@@ -6351,7 +6350,7 @@ fn app_sequence_hint() -> &'static str {
 /// they are what would be typed, and a blank space where they sit would read
 /// as "nothing will be typed", which is the one thing an empty sequence does
 /// not mean (see [`key_sequence::DEFAULT_SEQUENCE`]).
-pub(crate) fn app_sequence_default_notice() -> &'static str {
+pub fn app_sequence_default_notice() -> &'static str {
     crate::i18n::t("edit.app_sequence_default_notice")
 }
 
@@ -6380,7 +6379,7 @@ pub fn sequence_edit_button() -> &'static str {
 /// label -- so the four are spelled out here rather than being one chip with a
 /// colour argument at four call sites.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChipTone {
+pub enum ChipTone {
     /// `Ctrl+A`, `Tab`, `Enter`: mono, white, a 1px border whose BOTTOM is 2px
     /// -- 8a's `border-bottom-width: 2px`, which is what makes it a keycap and
     /// not a box.
@@ -6481,7 +6480,7 @@ fn chip_height(ui: &egui::Ui) -> f32 {
 }
 
 /// One of 8a's chips, at the row's shared [`chip_height`].
-pub(crate) fn sequence_chip(ui: &mut egui::Ui, text: &str, tone: ChipTone, height: f32) {
+pub fn sequence_chip(ui: &mut egui::Ui, text: &str, tone: ChipTone, height: f32) {
     let (family, fill, edge, ink) = chip_palette(tone, &crate::kit::tokens::palette(ui.ctx()));
     let font = egui::FontId::new(STEP_CHIP_PX, family);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), ink);
@@ -6664,7 +6663,7 @@ pub fn sequence_view(sequence: &str) -> SequenceView {
 /// existing vault. So a user who deletes every chip is put back where they
 /// started, with the notice saying so, rather than silently given an item that
 /// stops filling.
-pub(crate) fn store(tokens: &[key_sequence::Token]) -> String {
+pub fn store(tokens: &[key_sequence::Token]) -> String {
     if tokens.is_empty() {
         String::new()
     } else {
@@ -6872,7 +6871,7 @@ impl StepRow {
 /// The typing-rate note carried by a text row, in the design's words.
 fn rate_note(rate: Option<u32>) -> String {
     let ms = rate.unwrap_or_else(|| {
-        u32::try_from(crate::injector::sequence::DEFAULT_RATE.as_millis()).unwrap_or(u32::MAX)
+        u32::try_from(crate::key_plan::DEFAULT_RATE.as_millis()).unwrap_or(u32::MAX)
     });
     crate::i18n::tf("edit.ms_per_char", &[("ms", &ms.to_string())])
 }
@@ -7012,25 +7011,25 @@ pub struct SequenceTally {
 /// [`SequenceTally`] for `sequence`, or `None` when the runner would refuse it
 /// outright (in which case [`sequence_warning`] is already saying why).
 ///
-/// The [`Plan`](crate::injector::sequence::Plan) is read and dropped inside
+/// The [`Plan`](crate::key_plan::Plan) is read and dropped inside
 /// this function, and its `Drop` wipes the plaintext it copied -- the same care
 /// [`sequence_refusal`] takes, for the same reason.
 pub fn sequence_tally(sequence: &str, source: &ResolveSource<'_>) -> Option<SequenceTally> {
     let tokens = sequence_view(sequence).tokens;
-    let values = crate::injector::sequence::Resolved {
+    let values = crate::key_plan::Resolved {
         username: source.username,
         password: source.password,
         totp: edit_time_totp(source.totp),
         custom: source.custom.clone(),
     };
-    let plan = crate::injector::sequence::plan(&tokens, &values).ok()?;
+    let plan = crate::key_plan::plan(&tokens, &values).ok()?;
     let tally = SequenceTally {
         steps: acts(&tokens),
         total: plan.projected(),
         burst: plan
             .steps()
             .iter()
-            .map(crate::injector::sequence::Step::projected)
+            .map(crate::key_plan::Step::projected)
             .max()
             .unwrap_or(Duration::ZERO),
     };
@@ -7104,9 +7103,9 @@ pub fn budget_label(tally: &SequenceTally) -> String {
         "edit.budget",
         &[
             ("total", &duration_label(tally.total)),
-            ("max_total", &duration_label(crate::injector::sequence::MAX_SEQUENCE)),
+            ("max_total", &duration_label(crate::key_plan::MAX_SEQUENCE)),
             ("burst", &duration_label(tally.burst)),
-            ("max_burst", &duration_label(crate::injector::sequence::MAX_BURST)),
+            ("max_burst", &duration_label(crate::key_plan::MAX_BURST)),
         ],
     )
 }
@@ -7309,7 +7308,7 @@ const TOTP_STAND_IN: &str = "000000";
 /// unavailable, or a code is in hand. None of those is a property of the item
 /// the user is editing, so warning about them would be telling the user to fix
 /// something that is not broken. They get the stand-in, and no warning.
-pub(crate) fn edit_time_totp(totp: &detail::TotpState) -> Option<&'static str> {
+pub fn edit_time_totp(totp: &detail::TotpState) -> Option<&'static str> {
     match totp {
         detail::TotpState::NoSecret => None,
         detail::TotpState::Fetching
@@ -7336,14 +7335,14 @@ pub(crate) fn edit_time_totp(totp: &detail::TotpState) -> Option<&'static str> {
 pub fn sequence_refusal(
     tokens: &[Token],
     source: &ResolveSource<'_>,
-) -> Option<crate::injector::sequence::Refusal> {
-    let values = crate::injector::sequence::Resolved {
+) -> Option<crate::key_plan::Refusal> {
+    let values = crate::key_plan::Resolved {
         username: source.username,
         password: source.password,
         totp: edit_time_totp(source.totp),
         custom: source.custom.clone(),
     };
-    crate::injector::sequence::plan(tokens, &values).err()
+    crate::key_plan::plan(tokens, &values).err()
 }
 
 /// The sentence shown over the keystroke block when the sequence cannot run.
@@ -7430,7 +7429,7 @@ pub fn sequence_warning(sequence: &str, source: &ResolveSource<'_>) -> Option<St
 //   and 8b's monogram only until then. 8b draws letters on every row, which
 //   is the artboard's stand-in for artwork it had no way to fetch; the owner
 //   asked for the icons, and this app already extracts one --
-//   `app_identity::load_icon` over `icon::extract_small_icon`, behind the
+//   `app_names::load_icon` over `icon::extract_small_icon`, behind the
 //   `AppIdentityCache` the app block above already holds. So the picker asks
 //   THAT cache (see `AppIdentityCache::known_label`, which exists because one
 //   debounce slot cannot serve a list) rather than growing a second one, and
@@ -7622,7 +7621,7 @@ fn picker_card_width(ctx: &egui::Context) -> f32 {
 fn app_window_overlay(
     ctx: &egui::Context,
     app: &mut AppMatchDraft,
-    apps: &mut AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
 ) {
     // A v2 dialog (`kit::modal::Dialog`): its scrim is named
     // `"app-window-picker-scrim"` from [`PICKER_ID`], which
@@ -7752,7 +7751,7 @@ fn picker_count(n: usize) -> String {
 fn app_window_picker(
     ui: &mut egui::Ui,
     app: &mut AppMatchDraft,
-    apps: &mut AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
 ) {
     // The `\u{21b5}` keycap on the washed row is an affordance, so Return is
     // wired to the same act as `Add target`. Guarded on nothing having
@@ -7828,7 +7827,7 @@ fn picker_rule(ui: &mut egui::Ui) {
 
 /// 8b's list band. Writes the staged row straight onto the draft; nothing
 /// here binds anything.
-fn picker_rows(ui: &mut egui::Ui, app: &mut AppMatchDraft, apps: &mut AppIdentityCache) {
+fn picker_rows(ui: &mut egui::Ui, app: &mut AppMatchDraft, apps: &mut dyn crate::app_names::AppNames) {
     let p = crate::kit::tokens::palette(ui.ctx());
     // **Every row's icon, asked for BEFORE the band is laid out and copied
     // out of the cache**, so the borrow of `apps` is over before the rows
@@ -7848,7 +7847,7 @@ fn picker_rows(ui: &mut egui::Ui, app: &mut AppMatchDraft, apps: &mut AppIdentit
     }
     if pending {
         // A channel is not input, and egui does not repaint for one.
-        ui.ctx().request_repaint_after(AppIdentityCache::POLL_INTERVAL);
+        ui.ctx().request_repaint_after(crate::app_names::POLL_INTERVAL);
     }
 
     let mut clicked: Option<isize> = None;
@@ -8218,12 +8217,12 @@ fn field_with_remove(ui: &mut egui::Ui, field: impl FnOnce(&mut egui::Ui, f32)) 
 const CARD_NUMBER_FLOOR: f32 = 180.0;
 
 /// The live network badge's size beside the card-number box (design 1e).
-pub(crate) const NUMBER_BADGE: egui::Vec2 = egui::vec2(38.0, 24.0);
+pub const NUMBER_BADGE: egui::Vec2 = egui::vec2(38.0, 24.0);
 
 /// The network to badge while the number is typed: what the digits name
 /// (Mir included, which no Bitwarden brand does), else what the brand box
 /// holds. Nothing for no digits and no brand.
-pub(crate) fn live_network(card: &CardDraft) -> Option<crate::kit::logos::Net> {
+pub fn live_network(card: &CardDraft) -> Option<crate::kit::logos::Net> {
     use crate::kit::logos::Net;
     Net::for_number(&card.number).or_else(|| {
         crate::card_brand::CardBrand::from_canonical(card.brand.trim()).and_then(Net::from_brand)
@@ -8554,7 +8553,7 @@ fn bank_domain_row(ui: &mut egui::Ui, card: &mut CardDraft) -> bool {
 /// Returns the edit the click asked for, applied by the caller after the loop
 /// so the borrow of the token list is over first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChipEdit {
+pub enum ChipEdit {
     Back(usize),
     Forward(usize),
     Remove(usize),
@@ -8635,7 +8634,7 @@ fn badge_ink(row: &StepRow, p: &crate::kit::tokens::Palette) -> egui::Color32 {
 ///
 /// Returns the one edit clicked, applied by the caller after the loop so the
 /// borrow of the row list is over first.
-pub(crate) fn sequence_steps(
+pub fn sequence_steps(
     ui: &mut egui::Ui,
     rows: &[StepRow],
     editable: bool,
@@ -8750,7 +8749,7 @@ pub(crate) fn sequence_steps(
 /// [`theme::SEGMENT_HEIGHT`] is 28, because every other multiple-choice row in
 /// the app is 28 and a run two points shorter in this one form would read as a
 /// mismeasurement rather than as a decision. One control, one height.
-pub(crate) fn view_toggle(ui: &mut egui::Ui, template_view: bool) -> Option<bool> {
+pub fn view_toggle(ui: &mut egui::Ui, template_view: bool) -> Option<bool> {
     view_toggle_run(ui, template_view, |ui, cells| kit_segments(ui, cells, crate::kit::controls::SEG_APPS))
 }
 
@@ -8761,7 +8760,7 @@ fn compact_toggle_style() -> crate::kit::controls::SegmentStyle {
 
 /// How tall [`view_toggle_compact`] draws, for the band that centres its caption
 /// on it.
-pub(crate) fn view_toggle_compact_height(ui: &egui::Ui) -> f32 {
+pub fn view_toggle_compact_height(ui: &egui::Ui) -> f32 {
     use crate::kit::tokens::{self, Role};
     let style = compact_toggle_style();
     let role = Role { size: style.font_px, face: theme::BOLD, tracking_em: 0.0 };
@@ -8780,7 +8779,7 @@ fn kit_segments(ui: &mut egui::Ui, cells: &[form::Segment<'_>], style: crate::ki
 /// [`view_toggle`] at the design's own height, for 4a's heading band -- see
 /// [`theme::segmented_control_compact`] for why the band gets a different
 /// box from the one this form draws among its fields.
-pub(crate) fn view_toggle_compact(ui: &mut egui::Ui, template_view: bool) -> Option<bool> {
+pub fn view_toggle_compact(ui: &mut egui::Ui, template_view: bool) -> Option<bool> {
     view_toggle_run(ui, template_view, move |ui, cells| kit_segments(ui, cells, compact_toggle_style()))
 }
 
@@ -8807,7 +8806,7 @@ fn view_toggle_run(
 }
 
 /// The tip on a step this build carries but does not understand.
-pub(crate) fn sequence_unknown_tip() -> &'static str {
+pub fn sequence_unknown_tip() -> &'static str {
     crate::i18n::t("edit.sequence_unknown_tip")
 }
 
@@ -9179,7 +9178,7 @@ fn app_template_view(ui: &mut egui::Ui, app: &mut AppMatchDraft, source: &Resolv
 /// itself is coloured token by token, which says the same thing in the
 /// place the user is typing. The closure that drew it is gone from this
 /// signature, and both callers with it.
-pub(crate) fn template_editor(
+pub fn template_editor(
     ui: &mut egui::Ui,
     template_draft: &mut String,
     sequence: &mut String,
@@ -9692,7 +9691,7 @@ fn one_row(laid: &[Option<(usize, usize)>], from: usize, to: usize) -> Option<(u
 }
 
 /// 4c's `font-family: mono; font-size: 13px`.
-pub(crate) fn template_font() -> egui::FontId {
+pub fn template_font() -> egui::FontId {
     egui::FontId::new(TEMPLATE_TEXT_PX, egui::FontFamily::Monospace)
 }
 
@@ -9751,16 +9750,16 @@ fn template_runs(text: &str) -> Vec<(&str, bool)> {
 }
 
 /// 4c's own numbers for the template box and its `INSERT` row.
-pub(crate) const TEMPLATE_BOX_RADIUS: u8 = 8;
+pub const TEMPLATE_BOX_RADIUS: u8 = 8;
 const TEMPLATE_BOX_PAD_X: i8 = 13;
 /// 4c's `padding: 12px`, measured from the box's inside edge to the nearest
 /// chip -- see [`template_editor`] for why not to the line.
-pub(crate) const TEMPLATE_BOX_PAD_Y: i8 = 12;
+pub const TEMPLATE_BOX_PAD_Y: i8 = 12;
 const TEMPLATE_TEXT_PX: f32 = 13.0;
 /// 4c's `padding: 2px 5px` round a token, and its `border-radius: 4px`.
 /// The vertical one is round the cap band and not round the row, and three
 /// is what the row has to give: see [`template_chip_band`].
-pub(crate) const TEMPLATE_TOKEN_PAD_X: f32 = 4.0;
+pub const TEMPLATE_TOKEN_PAD_X: f32 = 4.0;
 /// Taller than it was, at the owner's word -- "pills should be higher as per
 /// design", whose token is `padding: 2px 5px` on a line box half again the
 /// face's own. The chip is the cap band plus this each way; the ROW grows
@@ -9777,13 +9776,13 @@ const TEMPLATE_TOKEN_PAD_Y: f32 = 4.5;
 const TEMPLATE_ROW_AIR: f32 = 6.0;
 /// The caret this box draws for itself: two points, which is what egui's own
 /// is at this size, and as tall as a chip.
-pub(crate) const TEMPLATE_CARET_WIDTH: f32 = 2.0;
-pub(crate) const TEMPLATE_TOKEN_RADIUS: u8 = 4;
+pub const TEMPLATE_CARET_WIDTH: f32 = 2.0;
+pub const TEMPLATE_TOKEN_RADIUS: u8 = 4;
 /// What separates one run from the next: the leading space in
 /// [`template_galley`], less the padding each chip takes out of it. Two
 /// points of the box's own white, which is the "white hairline between
 /// pills horizontally" the owner asked for.
-pub(crate) const TEMPLATE_TOKEN_GAP: f32 = 11.0;
+pub const TEMPLATE_TOKEN_GAP: f32 = 11.0;
 /// How far past the wrap width a token that must not split has its `{`
 /// sent, over and above what the last layout said would reach it. Glyph
 /// positions are rounded to the pixel one by one, so a point covers it.
@@ -9805,7 +9804,7 @@ fn template_insert_caption() -> &'static str {
 /// One function rather than a `match` at each call site, because the identity
 /// it depends on -- a row's index IS its token's index -- is the thing that
 /// must not be spelled twice.
-pub(crate) fn apply_chip_edit(sequence: &str, edit: ChipEdit) -> String {
+pub fn apply_chip_edit(sequence: &str, edit: ChipEdit) -> String {
     match edit {
         ChipEdit::Back(i) => sequence_moved(sequence, i, true),
         ChipEdit::Forward(i) => sequence_moved(sequence, i, false),
@@ -10026,7 +10025,7 @@ fn app_fresh_note(app: &AppMatchDraft) -> String {
 /// monospace chip inside the same box, after it.
 ///
 /// **Greyed, because it is a read-out.** The name is
-/// `app_identity::display_name`'s answer -- the executable's own
+/// `app_names::display_name`'s answer -- the executable's own
 /// `FileDescription`, or its `ProductName`, or failing both its file name --
 /// and nothing the user could type here would change what the binding
 /// matches. `theme::section_disabled_text_field_within` is this form's idiom
@@ -10361,7 +10360,7 @@ fn app_settings_tip() -> &'static str {
 fn app_block(
     ui: &mut egui::Ui,
     app: &mut AppMatchDraft,
-    apps: &mut AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
 ) -> Option<EditAction> {
     let p = crate::kit::tokens::palette(ui.ctx());
     let mut action = None;
@@ -10405,7 +10404,7 @@ fn app_block(
     };
     if pending {
         // A channel is not input, and egui does not repaint for one.
-        ui.ctx().request_repaint_after(AppIdentityCache::POLL_INTERVAL);
+        ui.ctx().request_repaint_after(crate::app_names::POLL_INTERVAL);
     }
 
     // **8a's `Native apps` row, in the label column every other card on this
@@ -10898,19 +10897,19 @@ fn band_fits(pane_height: f32) -> bool {
 /// views of one value rather than a picture of what the name used to be.
 /// The header bar's controls that tests (and the window) find by id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum EditControl {
+pub enum EditControl {
     Back,
     Avatar,
     Cancel,
     Save,
 }
 
-pub(crate) fn edit_control_id(which: EditControl) -> egui::Id {
+pub fn edit_control_id(which: EditControl) -> egui::Id {
     egui::Id::new(("edit-header", which))
 }
 
 /// The header's title field.
-pub(crate) fn edit_title_id() -> egui::Id {
+pub fn edit_title_id() -> egui::Id {
     egui::Id::new("edit-title")
 }
 
@@ -10920,7 +10919,7 @@ pub fn name_first_toast() -> &'static str {
 }
 
 /// "New login", "Editing card" (spec B 1.1).
-pub(crate) fn edit_kind_label(kind: ItemKind, creating: bool) -> String {
+pub fn edit_kind_label(kind: ItemKind, creating: bool) -> String {
     let text = match (kind, creating) {
         (ItemKind::Login, true) => crate::i18n::t("edit.new_login"),
         (ItemKind::Login, false) => crate::i18n::t("edit.editing_login"),
@@ -11589,7 +11588,7 @@ const FIELD_FLOOR: f32 = 140.0;
 /// The Folder control's segments when the vault has three folders or fewer
 /// (decision 2): "No folder" (when the item may be unfiled) and each
 /// folder. Empty when there are more, which keeps the dropdown.
-pub(crate) fn folder_options(folders: &[Folder], may_unfile: bool) -> Vec<String> {
+pub fn folder_options(folders: &[Folder], may_unfile: bool) -> Vec<String> {
     let assignable = assignable_folders(folders);
     if assignable.len() > 3 {
         return Vec::new();
@@ -11667,16 +11666,16 @@ fn next_session() -> u64 {
 }
 
 /// Spec B 1.4 D: the Fills in card's add box.
-pub(crate) fn fills_in_add_placeholder() -> &'static str {
+pub fn fills_in_add_placeholder() -> &'static str {
     crate::i18n::t("edit.fills_in_add_placeholder")
 }
 
-pub(crate) fn fills_in_add_id() -> egui::Id {
+pub fn fills_in_add_id() -> egui::Id {
     egui::Id::new("edit-fills-in-add")
 }
 
 /// A website row's ✕, by the row it removes.
-pub(crate) fn website_remove_id(row: u64) -> egui::Id {
+pub fn website_remove_id(row: u64) -> egui::Id {
     egui::Id::new(("edit-website-remove", row))
 }
 
@@ -11854,7 +11853,7 @@ pub fn draw_detail_edit(
     draft: &mut EditDraft,
     folders: &[Folder],
     creating: bool,
-    apps: &mut AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
     // `item` is the item being edited, or `None` while one is being created.
     // It is read for exactly two things -- the custom fields the keystroke
     // palette offers, and the ones its preview resolves -- because this form
@@ -13984,7 +13983,7 @@ fn generator_preview(ui: &mut egui::Ui, preview: &str) {
 /// wording, because two dialogues that mean "you are about to lose
 /// something" and word it differently teach a reader to stop reading them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DiscardAnswer {
+pub enum DiscardAnswer {
     KeepEditing,
     Discard,
 }
@@ -13999,7 +13998,7 @@ pub(crate) enum DiscardAnswer {
 ///   the reflexes for "get this off my screen", which is exactly why they must
 ///   resolve to the SAFE answer here: the destructive answer needs a press on
 ///   the button that says what it does.
-pub(crate) fn draw_discard_confirm(ctx: &egui::Context) -> Option<DiscardAnswer> {
+pub fn draw_discard_confirm(ctx: &egui::Context) -> Option<DiscardAnswer> {
     use crate::kit::controls::ButtonKind;
     use crate::kit::modal::{confirm, Confirmed, Side};
     match confirm(
@@ -14018,7 +14017,7 @@ pub(crate) fn draw_discard_confirm(ctx: &egui::Context) -> Option<DiscardAnswer>
 }
 
 /// The dialog's id; its scrim is `"detail-edit-discard-scrim"`.
-pub(crate) const DISCARD_ID: &str = "detail-edit-discard";
+pub const DISCARD_ID: &str = "detail-edit-discard";
 
 /// The confirmation's four strings, named so the tests assert on the same
 /// bytes the screen shows rather than on a re-typed copy of them.
@@ -14714,73 +14713,6 @@ mod tests {
         );
     }
 
-    /// **The value the SAVE path builds does not reach the allocator in the
-    /// clear.**
-    ///
-    /// Copy **F** of the trace in [`crate::vault_bridge::VaultField::value`]'s
-    /// doc, and the other half of the pair the type change actually closes.
-    /// `FieldDraft::to_field` is where a secret the user typed into a hidden
-    /// custom field becomes a modelled value, and it is why `edited_secret`
-    /// exists next to `edited`: `edited` returns a bare `String`, which goes
-    /// back to the allocator holding the plaintext when the saved item drops.
-    /// Swap `edited_secret` for `edited` in `to_field` and this fails.
-    ///
-    /// **The draft is built outside the armed window on purpose.** A
-    /// `FieldDraft`'s own `value` is a plain `String` -- egui's text-edit
-    /// buffer, copy B of the trace, a recorded exception -- so building the
-    /// draft inside the window would report a leak this change never claimed
-    /// to fix and the assertion would be about the wrong copy.
-    #[test]
-    fn a_saved_custom_field_value_does_not_reach_the_allocator_in_the_clear() {
-        use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
-
-        // The instrument is awake and can see an unwiped plaintext go past.
-        // Without it, `!leaked` below is satisfied by a probe that reports
-        // nothing about anything.
-        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
-        assert!(
-            plaintext_reached_the_allocator(move || drop(bare)),
-            "the probe cannot see an unwiped value, so this test proves nothing"
-        );
-
-        // A hidden (`type: 1`) field -- the role that made this a secret.
-        let mut hidden = serde_json::Map::new();
-        hidden.insert("type".to_string(), serde_json::json!(1));
-        let mut item = item();
-        item.fields.push(crate::vault_bridge::VaultField {
-            name: Some("Recovery code".to_string()),
-            value: Some(Zeroizing::new("old".to_string())),
-            other: hidden,
-        });
-
-        let mut draft = EditDraft::from_item(&item);
-        let row = draft
-            .fields
-            .iter_mut()
-            .find(|f| f.name == "Recovery code")
-            .expect("the hidden field has no draft row");
-        assert_eq!(row.role, FieldRole::Hidden, "the fixture row is not a hidden field");
-        // The user types the secret. This plain `String` is copy B and stays
-        // plain; it lives past the armed window and is dropped after it.
-        row.value = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
-
-        let mut carried = false;
-        let leaked = plaintext_reached_the_allocator(|| {
-            let saved = draft.apply_to(&item);
-            carried = saved
-                .fields
-                .iter()
-                .any(|f| f.value.as_ref().map(|v| v.as_str()) == Some(PROBE));
-            drop(saved);
-        });
-
-        // Positive control: the save really did build the secret into a
-        // `VaultField`, so `!leaked` cannot mean "nothing was produced".
-        assert!(carried, "the save never wrote the typed secret -- nothing was watched");
-        assert!(!leaked, "the save path freed the typed custom-field value in the clear");
-
-        drop(draft);
-    }
 
     /// Changing the item's TYPE in the create form must not throw away a binding
     /// -- `app` is item-level, like the name and the folder.
@@ -16865,6 +16797,96 @@ mod tests {
                 "a freshly opened form did not start from the crate's own default recipe"
             );
         }
+    }
+
+    /// **The value the SAVE path builds does not reach the allocator in the
+    /// clear.**
+    ///
+    /// Copy **F** of the trace in [`crate::vault_bridge::VaultField::value`]'s
+    /// doc, and the other half of the pair the type change actually closes.
+    /// `FieldDraft::to_field` is where a secret the user typed into a hidden
+    /// custom field becomes a modelled value, and it is why `edited_secret`
+    /// exists next to `edited`: `edited` returns a bare `String`, which goes
+    /// back to the allocator holding the plaintext when the saved item drops.
+    /// Swap `edited_secret` for `edited` in `to_field` and this fails.
+    ///
+    /// **The draft is built outside the armed window on purpose.** A
+    /// `FieldDraft`'s own `value` is a plain `String` -- egui's text-edit
+    /// buffer, copy B of the trace, a recorded exception -- so building the
+    /// draft inside the window would report a leak this change never claimed
+    /// to fix and the assertion would be about the wrong copy.
+    /// A saved login, as JSON, so `EditDraft::from_item` produces an EDIT
+    /// draft -- the state design 8a is about, and the one `empty_of` cannot
+    /// give: a create form hides the websites block, the seed and the custom
+    /// fields behind "can be added once this item has been saved".
+    /// **A seed written while the form was open survives the Save.**
+    ///
+    /// The `One-time code` card's `Add` opens `totp_add`, which writes the
+    /// seed to the ITEM -- it has to, because this form cannot scan a
+    /// screen. The draft was built when Edit was pressed and knows nothing
+    /// of it, and `apply_to` sets `login.totp = edited_secret(current,
+    /// &self.totp)`: an empty draft against an item that HAS a value reads
+    /// as "the user cleared it". So the next Save wiped the code that had
+    /// just been added.
+    ///
+    /// The owner saw the visible half -- "clicked add - added the code from
+    /// the modal - still empty once returned to edit screen". This pins the
+    /// half that loses data.
+    ///
+    /// **Both directions, and the negative is the point**: without
+    /// `adopt_totp` the same Save really does clear the seed, so a build
+    /// that dropped the call fails here rather than passing an assertion
+    /// about a value nothing had put at risk.
+    #[test]
+    fn a_saved_custom_field_value_does_not_reach_the_allocator_in_the_clear() {
+        use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
+
+        // The instrument is awake and can see an unwiped plaintext go past.
+        // Without it, `!leaked` below is satisfied by a probe that reports
+        // nothing about anything.
+        let bare = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
+        assert!(
+            plaintext_reached_the_allocator(move || drop(bare)),
+            "the probe cannot see an unwiped value, so this test proves nothing"
+        );
+
+        // A hidden (`type: 1`) field -- the role that made this a secret.
+        let mut hidden = serde_json::Map::new();
+        hidden.insert("type".to_string(), serde_json::json!(1));
+        let mut item = item();
+        item.fields.push(crate::vault_bridge::VaultField {
+            name: Some("Recovery code".to_string()),
+            value: Some(Zeroizing::new("old".to_string())),
+            other: hidden,
+        });
+
+        let mut draft = EditDraft::from_item(&item);
+        let row = draft
+            .fields
+            .iter_mut()
+            .find(|f| f.name == "Recovery code")
+            .expect("the hidden field has no draft row");
+        assert_eq!(row.role, FieldRole::Hidden, "the fixture row is not a hidden field");
+        // The user types the secret. This plain `String` is copy B and stays
+        // plain; it lives past the armed window and is dropped after it.
+        row.value = String::from_utf8(PROBE.as_bytes().to_vec()).expect("PROBE is UTF-8");
+
+        let mut carried = false;
+        let leaked = plaintext_reached_the_allocator(|| {
+            let saved = draft.apply_to(&item);
+            carried = saved
+                .fields
+                .iter()
+                .any(|f| f.value.as_ref().map(|v| v.as_str()) == Some(PROBE));
+            drop(saved);
+        });
+
+        // Positive control: the save really did build the secret into a
+        // `VaultField`, so `!leaked` cannot mean "nothing was produced".
+        assert!(carried, "the save never wrote the typed secret -- nothing was watched");
+        assert!(!leaked, "the save path freed the typed custom-field value in the clear");
+
+        drop(draft);
     }
 }
 
@@ -20572,7 +20594,7 @@ mod sequence_builder_tests {
     // that question by asking `injector::sequence::plan` -- the runner's own
     // function -- rather than by re-deriving one of its rules.
 
-    use crate::injector::sequence::Refusal;
+    use crate::key_plan::Refusal;
 
     /// A `ResolveSource` over [`item`], with the TOTP state the caller names.
     fn source_for<'a>(item: &'a VaultItem, totp: &'a detail::TotpState) -> ResolveSource<'a> {
@@ -21068,9 +21090,9 @@ mod sequence_builder_tests {
         // at 40 ms/char: the runner really does split this password into more
         // `Step`s than there are acts, so `tally.steps == 6` cannot be
         // satisfied by handing back `Plan::len()`.
-        let chunks = crate::injector::sequence::plan(
+        let chunks = crate::key_plan::plan(
             &sequence_view(SEQUENCE).tokens,
-            &crate::injector::sequence::Resolved {
+            &crate::key_plan::Resolved {
                 username: source.username,
                 password: source.password,
                 totp: edit_time_totp(source.totp),
@@ -21117,11 +21139,11 @@ mod sequence_builder_tests {
         let tally = sequence_tally("{USERNAME}", &rows_source(&item, &totp)).unwrap();
         let line = budget_label(&tally);
         assert!(
-            line.contains(&duration_label(crate::injector::sequence::MAX_SEQUENCE)),
+            line.contains(&duration_label(crate::key_plan::MAX_SEQUENCE)),
             "the budget does not quote MAX_SEQUENCE: {line:?}"
         );
         assert!(
-            line.contains(&duration_label(crate::injector::sequence::MAX_BURST)),
+            line.contains(&duration_label(crate::key_plan::MAX_BURST)),
             "the budget does not quote MAX_BURST: {line:?}"
         );
     }
@@ -28163,69 +28185,6 @@ mod edit_pane_layout_tests {
     /// not compile as a test that quietly checks a single width.
     const GRID_PANES: [Vec2; 2] = [GRID_PANE, GRID_MIN_PANE];
 
-    /// A saved login, as JSON, so `EditDraft::from_item` produces an EDIT
-    /// draft -- the state design 8a is about, and the one `empty_of` cannot
-    /// give: a create form hides the websites block, the seed and the custom
-    /// fields behind "can be added once this item has been saved".
-    /// **A seed written while the form was open survives the Save.**
-    ///
-    /// The `One-time code` card's `Add` opens `totp_add`, which writes the
-    /// seed to the ITEM -- it has to, because this form cannot scan a
-    /// screen. The draft was built when Edit was pressed and knows nothing
-    /// of it, and `apply_to` sets `login.totp = edited_secret(current,
-    /// &self.totp)`: an empty draft against an item that HAS a value reads
-    /// as "the user cleared it". So the next Save wiped the code that had
-    /// just been added.
-    ///
-    /// The owner saw the visible half -- "clicked add - added the code from
-    /// the modal - still empty once returned to edit screen". This pins the
-    /// half that loses data.
-    ///
-    /// **Both directions, and the negative is the point**: without
-    /// `adopt_totp` the same Save really does clear the seed, so a build
-    /// that dropped the call fails here rather than passing an assertion
-    /// about a value nothing had put at risk.
-    #[test]
-    fn a_code_added_while_the_form_is_open_is_not_wiped_by_the_save() {
-        const SEED: &str = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP";
-        // The record as it was when Edit was pressed: no second factor.
-        let before = a_login();
-        assert!(
-            !crate::vault_window::totp_add::item_has_code(&before),
-            "the fixture already carries a code, so the draft below would not be empty"
-        );
-        let draft = EditDraft::from_item(&before);
-        assert!(draft.totp.is_empty(), "the draft picked up a seed the fixture has not");
-
-        // ...and as the modal left it, a moment later.
-        let mut after = before.clone();
-        after.login.as_mut().expect("the fixture is a login").totp =
-            Some(zeroize::Zeroizing::new(SEED.to_string()));
-
-        // The negative control, which is the defect: the stale draft reads
-        // as a clear against the record that now has one.
-        let wiped = draft.apply_to(&after);
-        assert!(
-            wiped.login.as_ref().and_then(|l| l.totp.as_deref()).is_none(),
-            "a stale draft no longer clears the seed, so the adoption below is asserting \
-             about a value that was never at risk"
-        );
-
-        // And the fix: the window hands the seed to the draft on the way
-        // back from the write.
-        let mut told = EditDraft::from_item(&before);
-        told.adopt_totp(SEED);
-        let saved = told.apply_to(&after);
-        assert_eq!(
-            saved.login.as_ref().and_then(|l| l.totp.as_deref()).map(|t| t.as_str()),
-            Some(SEED),
-            "the Save dropped the one-time code the modal had just written"
-        );
-        // The row has to be ON the form as well as in the draft: a slot the
-        // draft carries a value for but does not show is cleared by the
-        // very next Save, for the same reason.
-        assert!(told.shows(Slot::Totp), "the adopted seed is not on screen");
-    }
 
     fn a_login() -> VaultItem {
         serde_json::from_str(

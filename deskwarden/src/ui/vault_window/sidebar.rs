@@ -17,7 +17,7 @@ use crate::vault_bridge::{Folder, ItemKind, VaultItem};
 use eframe::egui::{self, CornerRadius};
 
 pub use crate::kit::nav::panel_frame;
-pub(crate) use crate::kit::nav::PANEL_PAD_X;
+pub use crate::kit::nav::PANEL_PAD_X;
 use crate::kit::nav::{
     count_galley, logo as logo_row, paint_row, palette as sb, row as sidebar_row, section_label, FOLDER_ROW_HEIGHT, GLYPH_GAP,
     ROW_GAP, ROW_HEIGHT, ROW_INSET_X,
@@ -403,7 +403,7 @@ impl SidebarFilter {
     /// carrying `deletedDate`, against the same vault whose default list has
     /// 1654 and none. The row was not unimplementable; it was reading the
     /// wrong list. See [`FilterSource`].
-    pub(crate) fn scope_contains(&self, item: &VaultItem) -> bool {
+    pub fn scope_contains(&self, item: &VaultItem) -> bool {
         match self {
             SidebarFilter::All => true,
             SidebarFilter::Favorites => item.favorite,
@@ -1467,7 +1467,7 @@ pub fn drop_outcomes(
 
 /// What the Lock row's right-hand count shows: the running time out of
 /// "Locks in m:ss", or "Off" when auto-lock is off.
-pub(crate) fn lock_count(countdown: &str) -> &str {
+pub fn lock_count(countdown: &str) -> &str {
     let locks_in = crate::i18n::tf("vault.locks_in", &[("time", "\u{0}")]);
     if let Some(time) = super::top_bar::unfill(&locks_in, countdown) {
         time
@@ -3264,23 +3264,23 @@ mod tests {
 
     /// The four screen flags the gear menu can set, in and out.
     #[derive(Default, Clone, Copy)]
-    pub(super) struct GearFlags {
-        pub(super) sends: bool,
-        pub(super) health: bool,
-        pub(super) generator: bool,
-        pub(super) settings: bool,
+    pub struct GearFlags {
+        pub sends: bool,
+        pub health: bool,
+        pub generator: bool,
+        pub settings: bool,
     }
 
-    pub(super) struct GearRun {
+    pub struct GearRun {
         /// Every painted string while the menu is open (before any press).
-        pub(super) painted: Vec<(String, egui::Rect)>,
-        pub(super) flags: GearFlags,
-        pub(super) asked_settings: bool,
+        pub painted: Vec<(String, egui::Rect)>,
+        pub flags: GearFlags,
+        pub asked_settings: bool,
     }
 
     /// The gear menu, driven like a user: click its anchor, let it paint, and
     /// -- with `press` -- click the row labelled so.
-    pub(super) fn gear_menu(lists: VaultLists<'_>, start: GearFlags, press: Option<&str>) -> GearRun {
+    pub fn gear_menu(lists: VaultLists<'_>, start: GearFlags, press: Option<&str>) -> GearRun {
         let ctx = egui::Context::default();
         let base = |events: Vec<egui::Event>| egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 600.0))),
@@ -3357,7 +3357,7 @@ mod tests {
     }
 
     /// What the menu paints before its anchor is clicked: nothing.
-    pub(super) fn gear_menu_closed(lists: VaultLists<'_>) -> Vec<(String, egui::Rect)> {
+    pub fn gear_menu_closed(lists: VaultLists<'_>) -> Vec<(String, egui::Rect)> {
         let ctx = egui::Context::default();
         let raw = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 600.0))),
@@ -3395,7 +3395,7 @@ mod tests {
 
     /// The one painted string sitting on the same row as `label` but not the
     /// label itself -- i.e. that row's right-aligned count badge.
-    pub(super) fn badge_beside(painted: &[(String, egui::Rect)], label: &str) -> String {
+    pub fn badge_beside(painted: &[(String, egui::Rect)], label: &str) -> String {
         let row_y = painted
             .iter()
             .find(|(text, _)| text == label)

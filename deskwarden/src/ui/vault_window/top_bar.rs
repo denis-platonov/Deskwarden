@@ -59,7 +59,7 @@ pub struct SyncPill {
 /// The part of `text` that stands where the NUL sits in `probe`, if `text` is
 /// `probe` with something put there -- how a label that was built from a
 /// catalog template is taken apart again without knowing its language.
-pub(crate) fn unfill<'a>(probe: &str, text: &'a str) -> Option<&'a str> {
+pub fn unfill<'a>(probe: &str, text: &'a str) -> Option<&'a str> {
     let (head, tail) = probe.split_once('\u{0}')?;
     text.strip_prefix(head)?.strip_suffix(tail)
 }

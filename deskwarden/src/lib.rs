@@ -51,11 +51,11 @@ pub use deskwarden_ui::brand_mark;
 /// once per size. **It does create a window**, and says so; see its docs and
 /// `foreground`'s classification.
 pub mod card_shell;
-pub mod breach;
+pub use deskwarden_ui::breach;
 /// The whole-vault breach scan the Preferences page drives: one lookup per
 /// distinct password, bounded concurrency, failures counted out loud, and
 /// nothing that starts on its own.
-pub mod breach_scan;
+pub use deskwarden_ui::breach_scan;
 /// The page a browser window is showing, read from its address bar through UI
 /// Automation when the account picker is asked for -- and never logged.
 pub mod browser_url;
@@ -113,7 +113,7 @@ pub use deskwarden_ui::item_icon;
 pub use deskwarden_core::item_facts;
 pub mod job_object;
 pub use deskwarden_core::key_sequence;
-pub mod kind_mark;
+pub use deskwarden_ui::kind_mark;
 /// The v2 design's widget kit: tokens, motion, icons, controls, cards, tips
 /// and toasts. Screens move onto it slice by slice; `theme` stays the v1 look.
 pub use deskwarden_ui::kit;

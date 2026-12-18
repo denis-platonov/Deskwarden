@@ -746,7 +746,7 @@ fn spawn_check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::login_ui::password_lifetime_tests::{plaintext_reached_the_allocator, PROBE};
+    use crate::allocator_probe::{plaintext_reached_the_allocator, PROBE};
     use std::net::TcpListener;
     use std::sync::Mutex;
 
@@ -1650,7 +1650,7 @@ mod tests {
 
     /// This module's own source, read off disk.
     fn this_module_source() -> String {
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/breach.rs"))
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/breach.rs"))
             .expect("breach.rs is readable")
     }
 
@@ -1805,7 +1805,7 @@ mod tests {
                 }
             }
         }
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let mut files = Vec::new();
         walk(root, root, &mut files);
         files
@@ -1842,7 +1842,7 @@ mod tests {
         // that really does occur in this crate, just not here.
         let elsewhere = crate_source_files()
             .into_iter()
-            .filter(|(path, _)| path != "breach.rs")
+            .filter(|(path, _)| path != "ui/breach.rs")
             .any(|(_, text)| text.contains(BARE_STRING));
         assert!(
             elsewhere,
@@ -1966,7 +1966,7 @@ mod tests {
             .filter(|needle| {
                 files
                     .iter()
-                    .filter(|(path, _)| path != "breach.rs")
+                    .filter(|(path, _)| path != "ui/breach.rs")
                     .any(|(_, text)| text.contains(**needle))
             })
             .count();
@@ -2211,13 +2211,13 @@ mod tests {
         assert!(files.len() > 20, "the walk found only {} files; src/ has far more", files.len());
         let this = files
             .iter()
-            .find(|(path, _)| path == "breach.rs")
+            .find(|(path, _)| path == "ui/breach.rs")
             .expect("the walk did not reach breach.rs");
         assert!(this.1.contains(FN_NAME), "control: the walk's copy of breach.rs is not it");
 
         let offenders: Vec<&str> = files
             .iter()
-            .filter(|(path, _)| path != "breach.rs")
+            .filter(|(path, _)| path != "ui/breach.rs")
             .filter(|(_, text)| text.contains(FN_NAME))
             .map(|(path, _)| path.as_str())
             .collect();
@@ -2305,7 +2305,7 @@ mod tests {
         assert!(files.len() > 20, "the walk found only {} files; src/ has far more", files.len());
         let this = files
             .iter()
-            .find(|(path, _)| path == "breach.rs")
+            .find(|(path, _)| path == "ui/breach.rs")
             .expect("the walk did not reach breach.rs");
         assert!(
             this.1.contains(TYPE_NAME) && this.1.contains(CRATE_PATH),
@@ -2314,7 +2314,7 @@ mod tests {
 
         let mut offenders = Vec::new();
         for (path, text) in &files {
-            if path == "breach.rs" || path == HMAC_EXEMPT || path == OAEP_EXEMPT {
+            if path == "ui/breach.rs" || path == HMAC_EXEMPT || path == OAEP_EXEMPT {
                 continue;
             }
             for needle in [TYPE_NAME, CRATE_PATH] {
@@ -2480,7 +2480,7 @@ mod tests {
         assert!(files.len() > 20, "the walk found only {} files; src/ has far more", files.len());
         let elsewhere = files
             .iter()
-            .filter(|(path, _)| path != "breach.rs")
+            .filter(|(path, _)| path != "ui/breach.rs")
             .any(|(_, text)| text.to_ascii_lowercase().contains(DEFAULT));
         assert!(
             elsewhere,

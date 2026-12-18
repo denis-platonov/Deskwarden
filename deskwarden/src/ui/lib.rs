@@ -5,22 +5,38 @@
 //! The app re-exports [`kit`] and [`theme`] under their old paths.
 
 pub use deskwarden_core::{
-    app_match, app_profile, card_brand, settings, favicon, generator_mode, i18n, local_time, look, password_strength, record, vault_bridge,
+    app_match, app_profile, card_brand, daemon_link, favicon, generator_mode, invite_link, key_plan, key_sequence, look,
+    change_feed, fill_stats, vault_api, vault_cache, vault_host,
+    http_agent, password_gen, password_strength, receive_history, record, rest, scan_history, sent_history, settings, uri_match, vault_bridge,
 };
+/// What a Send is, under the name the screens have always used.
+pub use deskwarden_core::send_model as send;
 
 pub mod app_names;
 pub mod brand_mark;
+pub mod breach;
+pub mod breach_scan;
 pub mod card_mark;
 pub mod chrome;
+pub mod i18n;
+pub mod local_time;
 pub mod copy;
 pub mod item_icon;
 pub mod item_look;
+pub mod kind_mark;
 pub mod kit;
 pub mod theme;
 pub mod theme_watch;
+pub mod vault_window;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use deskwarden_core::test_scratch;
+pub use deskwarden_core::{allocator_probe, below_cut, test_http, test_scratch};
+
+/// The probe every "does this secret reach the allocator in the clear" test
+/// in this crate asks, registered for this crate's own test binary only.
+#[cfg(test)]
+#[global_allocator]
+static WATCHER: allocator_probe::Watcher = allocator_probe::Watcher;
 
 #[cfg(test)]
 mod tests {

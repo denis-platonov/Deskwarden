@@ -43,79 +43,79 @@ use super::detail::ShareControl;
 // ---- the words (mock 6e's STATUS LINES) -----------------------------------------
 
 /// The header's Share tooltip (mock 6b's hover).
-pub(crate) fn share_tooltip() -> &'static str {
+pub fn share_tooltip() -> &'static str {
     crate::i18n::t("share.share_tooltip")
 }
 /// A sharing request from a window with no line to the daemon -- said on the
 /// card by [`request`]. It no longer ends "This sends a link instead": no
 /// Share-shaped control opens a Send any more (final review, I3), so the
 /// sentence says only what is missing.
-pub(crate) fn sharing_unavailable() -> &'static str {
+pub fn sharing_unavailable() -> &'static str {
     crate::i18n::t("share.sharing_unavailable")
 }
 /// The greyed Share control's hover on a server too old to share
 /// (`server-too-old`, official-path spec §2): a route sharing needs answered
 /// as missing. Any server can be updated, so the sentence names none.
-pub(crate) fn share_too_old_tooltip() -> &'static str {
+pub fn share_too_old_tooltip() -> &'static str {
     crate::i18n::t("share.share_too_old_tooltip")
 }
 /// The Share dialog's warning where people a record is shared with can list
 /// each other (official-path spec §3.4) --
 /// [`SharingView::roster_visible_to_recipients`].
-pub(crate) fn roster_visible_warning() -> &'static str {
+pub fn roster_visible_warning() -> &'static str {
     crate::i18n::t("share.roster_visible_warning")
 }
 /// A "Share anyway" with no fingerprint behind it -- see
 /// [`SharingPane::share_anyway`]. The card never builds one (it offers the
 /// button only beside a fingerprint it fetched), so this is the sentence a
 /// wiring mistake would show, rather than a confirm the user never checked.
-pub(crate) fn check_fingerprint_first() -> &'static str {
+pub fn check_fingerprint_first() -> &'static str {
     crate::i18n::t("share.check_fingerprint_first")
 }
 /// A worker that panicked: the call's own kind of failure, in words.
-pub(crate) fn panicked() -> &'static str {
+pub fn panicked() -> &'static str {
     crate::i18n::t("share.panicked")
 }
 /// A write asked for while another is still out -- see [`request`], which
 /// says this rather than dropping the second one without a word.
-pub(crate) fn busy() -> &'static str {
+pub fn busy() -> &'static str {
     crate::i18n::t("share.busy")
 }
 /// A Show fingerprint while another is out -- [`request`]'s answer to it,
 /// said rather than dropped. The card greys every Show while one is out, so
 /// this is the sentence a wiring mistake would show.
-pub(crate) fn fingerprint_busy() -> &'static str {
+pub fn fingerprint_busy() -> &'static str {
     crate::i18n::t("share.fingerprint_busy")
 }
 
-pub(crate) fn shared_toast(email: &str) -> String {
+pub fn shared_toast(email: &str) -> String {
     crate::i18n::tf("share.toast_shared", &[("email", email)])
 }
 
-pub(crate) fn waiting_toast(email: &str, record: &str) -> String {
+pub fn waiting_toast(email: &str, record: &str) -> String {
     crate::i18n::tf("share.toast_waiting", &[("email", email), ("record", record)])
 }
 
 /// Share anyway went through: the record is on its way to the key whose
 /// fingerprint was compared.
-pub(crate) fn confirmed_toast(email: &str) -> String {
+pub fn confirmed_toast(email: &str) -> String {
     crate::i18n::tf("share.toast_confirmed", &[("email", email)])
 }
 
 /// Stop receiving went through: every record from them has left the vault.
-pub(crate) fn stopped_receiving_toast(from: &str) -> String {
+pub fn stopped_receiving_toast(from: &str) -> String {
     crate::i18n::tf("share.toast_stopped_receiving", &[("from", from)])
 }
 
 /// A Re-invite went through.
-pub(crate) fn reinvited_toast(email: &str) -> String {
+pub fn reinvited_toast(email: &str) -> String {
     crate::i18n::tf("share.toast_reinvited", &[("email", email)])
 }
 
 /// A share the server left as a pending invitation, said as a toast when no
 /// dialog is open to say it. It claims nothing about an account
 /// (official-path spec §3.4).
-pub(crate) fn invited_toast(email: &str) -> String {
+pub fn invited_toast(email: &str) -> String {
     crate::i18n::tf("share.toast_invited", &[("email", email)])
 }
 
@@ -131,28 +131,28 @@ const MILLIS_PER_DAY: i64 = 86_400_000;
 /// `detail::draw_detail_read`'s public signature, carries a slice of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonLine {
-    pub(crate) email: String,
-    pub(crate) state: PersonState,
+    pub email: String,
+    pub state: PersonState,
     /// The status line under the address (mock 6b).
-    pub(crate) line: String,
+    pub line: String,
     /// The view's [`crate::rest::sharing::PersonEntry::authenticated`]: their
     /// collection's name was written under the org key. `false` is a person
     /// known only from a plaintext name the server could have written -- the
     /// card shows them, says so ([`unverified_prefix()`]), and offers Stop
     /// alone: Re-invite and Share anyway are grants (final review, I1).
-    pub(crate) authenticated: bool,
+    pub authenticated: bool,
 }
 
 /// What the status line of a person known only from a plaintext collection
 /// name opens with. Shown rather than hidden: the record is filed where the
 /// server says, so the row is who may see it, and Stop is the way to take it
 /// back.
-pub(crate) fn unverified_prefix() -> &'static str {
+pub fn unverified_prefix() -> &'static str {
     crate::i18n::t("share.unverified_prefix")
 }
 
 impl PersonLine {
-    pub(crate) fn pill(&self) -> theme::SharePillKind {
+    pub fn pill(&self) -> theme::SharePillKind {
         match self.state {
             PersonState::Shared => theme::SharePillKind::Shared,
             PersonState::WaitingAccept | PersonState::WaitingSignIn | PersonState::Invited => theme::SharePillKind::Invited,
@@ -166,20 +166,20 @@ impl PersonLine {
     /// person who is gone (official-path spec §3.4) -- and never for an
     /// unverified person, whose Re-invite the engine refuses anyway
     /// (`Sharing::reinvite`): it can make them a recipient.
-    pub(crate) fn reinvite(&self) -> bool {
+    pub fn reinvite(&self) -> bool {
         self.authenticated && matches!(self.state, PersonState::Invited | PersonState::Gone)
     }
 
     /// Show fingerprint only where a key is held (mock 6b: "only for someone
     /// whose key we hold").
-    pub(crate) fn fingerprint(&self) -> bool {
+    pub fn fingerprint(&self) -> bool {
         matches!(self.state, PersonState::Shared | PersonState::KeyChanged)
     }
 
     /// Where the card may put "Share anyway" -- beside a changed key. The
     /// button itself only ever sends [`SharingPane::share_anyway`]'s call,
     /// which does not exist until Show fingerprint has answered.
-    pub(crate) fn share_anyway(&self) -> bool {
+    pub fn share_anyway(&self) -> bool {
         self.authenticated && self.state == PersonState::KeyChanged
     }
 }
@@ -215,7 +215,7 @@ fn since(history: &SentHistory, item_id: &str, email: &str) -> Option<i64> {
 
 /// **The people one record is shared with**, each with its status line --
 /// what the window hands the read pane in `detail::PeopleSharing::people`.
-pub(crate) fn person_lines(
+pub fn person_lines(
     view: Option<&SharingView>,
     item_id: &str,
     history: &SentHistory,
@@ -254,7 +254,7 @@ pub(crate) fn person_lines(
 
 /// The Sent row's short state (mock 6c: "to anna@example.com · Shared"),
 /// for [`share_rows`].
-pub(crate) fn short_state(state: PersonState) -> &'static str {
+pub fn short_state(state: PersonState) -> &'static str {
     match state {
         PersonState::Shared => crate::i18n::t("share.short_shared"),
         PersonState::WaitingAccept | PersonState::Invited => crate::i18n::t("share.short_waiting"),
@@ -283,7 +283,7 @@ pub(crate) fn short_state(state: PersonState) -> &'static str {
 ///
 /// Whatever this answers, `detail::header_controls_for` reserves room for
 /// exactly what is painted.
-pub(crate) fn share_control(view: Option<&SharingView>, linked: bool, item: &VaultItem) -> Option<ShareControl> {
+pub fn share_control(view: Option<&SharingView>, linked: bool, item: &VaultItem) -> Option<ShareControl> {
     if !linked {
         return None;
     }
@@ -314,7 +314,7 @@ pub(crate) fn share_control(view: Option<&SharingView>, linked: bool, item: &Vau
 /// The names of the records shared with `email`, for the forget question
 /// (spec 11.7: records and Sends in one list) -- `vault_window::mod`'s
 /// `forget_request_for`.
-pub(crate) fn records_shared_with(view: Option<&SharingView>, email: &str, items: &[VaultItem]) -> Vec<String> {
+pub fn records_shared_with(view: Option<&SharingView>, email: &str, items: &[VaultItem]) -> Vec<String> {
     let Some(view) = view else {
         return Vec::new();
     };
@@ -331,9 +331,9 @@ pub(crate) fn records_shared_with(view: Option<&SharingView>, email: &str, items
 /// **Everything the window keeps about sharing between frames.** The view is
 /// the daemon's; the rest is what the user is in the middle of.
 #[derive(Default)]
-pub(crate) struct SharingPane {
+pub struct SharingPane {
     /// The daemon's last answer to `GET /sharing`.
-    pub(crate) view: Option<SharingView>,
+    pub view: Option<SharingView>,
     stale: bool,
     fetching: bool,
     /// The last view read failed: when, in egui seconds, to try again. See
@@ -346,7 +346,7 @@ pub(crate) struct SharingPane {
     /// does not take the slot -- see [`request`].
     busy: bool,
     /// The Share dialog, while it is open.
-    pub(crate) dialog: Option<ShareDialog>,
+    pub dialog: Option<ShareDialog>,
     /// **Paste an invite link's text**, between frames: lent to the list as
     /// [`PeopleRows::paste`] while it is drawn. A `Yes` to the join question
     /// sends a `Zeroizing` CLONE of it ([`send_pasted_link`]) and the box is
@@ -357,22 +357,22 @@ pub(crate) struct SharingPane {
     /// keeps copies of its own while the box is edited (its layout and undo
     /// state) that this cannot reach: the exposure the master-password field
     /// already has, and no wider.
-    pub(crate) paste: Zeroizing<String>,
+    pub paste: Zeroizing<String>,
     /// **The join question is up**, with its title (fix round 1, M2): Accept
     /// was pressed on a link that reads, and nothing is sent until the user
     /// answers [`draw_join_confirm`].
-    pub(crate) join_asking: Option<String>,
+    pub join_asking: Option<String>,
     /// Stop sharing's step two is up for `(item id, email)`.
-    pub(crate) stop_confirming: Option<(String, String)>,
+    pub stop_confirming: Option<(String, String)>,
     /// A stop is running for `(item id, email)`.
-    pub(crate) stopping: Option<(String, String)>,
+    pub stopping: Option<(String, String)>,
     /// **The fingerprint shown**: `(normalised email, the daemon's answer)`.
     ///
     /// The whole [`Fingerprint`] and not just its phrase, because the hash in
     /// it is what "Share anyway" sends back: the engine confirms only the key
     /// the user compared (Task 12), and this is where the window keeps which
     /// key that was. Spent by the Confirm it binds -- see [`request`].
-    pub(crate) fingerprint: Option<(String, Fingerprint)>,
+    pub fingerprint: Option<(String, Fingerprint)>,
     /// **Where that person stood in the view when their fingerprint came
     /// back** -- `None` when the view did not list them. A view that answers
     /// with a DIFFERENT state for them drops the fingerprint ([`apply`]): a
@@ -387,12 +387,12 @@ pub(crate) struct SharingPane {
     /// greys every Show while this is set. Taken by [`request`], freed by the
     /// answer in [`apply`] -- a failure and a panicked worker included, since
     /// both come back as the call's own `Fingerprint` report.
-    pub(crate) fingerprinting: Option<String>,
+    pub fingerprinting: Option<String>,
     /// A toast and when it goes, in egui seconds.
-    pub(crate) toast: Option<(String, f64)>,
+    pub toast: Option<(String, f64)>,
     /// A failed request's sentence, shown on the card until the next write.
     /// Shown, never logged: see the module doc. Set through [`Self::say`].
-    pub(crate) notice: Option<String>,
+    pub notice: Option<String>,
     /// **The record [`Self::notice`] is about**, when it is a write's answer:
     /// the record on screen when that write was asked. `None` for a sentence
     /// about no record in particular -- a refusal, a busy slot, a fingerprint.
@@ -420,7 +420,7 @@ pub(crate) struct SharingPane {
 /// Where the daemon's half of forgetting one person stands -- what the
 /// window's forget question waits on before it forgets the person locally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DaemonForget {
+pub enum DaemonForget {
     /// No forget was sent for them: nothing was shared, so there is nothing
     /// on the daemon's side to wait for.
     NotAsked,
@@ -438,7 +438,7 @@ const TOAST_SECONDS: f64 = 5.0;
 /// How long after a failed view read the window asks again, unasked. The
 /// vault window's own frame schedule already wakes it at least every half
 /// second, so the check needs no timer of its own.
-pub(crate) const VIEW_RETRY_SECONDS: f64 = 30.0;
+pub const VIEW_RETRY_SECONDS: f64 = 30.0;
 
 /// **How old the view may get while nothing can push a change**, in
 /// seconds. With push off -- or the hub down -- the window hears of no
@@ -446,17 +446,17 @@ pub(crate) const VIEW_RETRY_SECONDS: f64 = 30.0;
 /// a record another PC shared. A view read is one loopback request answered
 /// from the daemon's memory (spec 11.3), so asking once a minute costs
 /// nothing worth saving (final review, I2). See [`SharingPane::heartbeat`].
-pub(crate) const VIEW_HEARTBEAT_SECONDS: f64 = 60.0;
+pub const VIEW_HEARTBEAT_SECONDS: f64 = 60.0;
 
 impl SharingPane {
     /// The last stop's move home, once: `(old id, new id)`. See
     /// `vault_window::mod`'s `follow_moved_home`.
-    pub(crate) fn take_moved_home(&mut self) -> Option<(String, String)> {
+    pub fn take_moved_home(&mut self) -> Option<(String, String)> {
         self.moved_home.take()
     }
 
     /// The daemon said the view changed, or this window changed it.
-    pub(crate) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.stale = true;
     }
 
@@ -471,7 +471,7 @@ impl SharingPane {
     /// never: with push off, or no sharing change for hours, a window whose
     /// first read failed would sit with no view, a rail that counts nothing
     /// shared and no Share control. `now_seconds` is egui's input time.
-    pub(crate) fn wants_view(&self, now_seconds: f64) -> bool {
+    pub fn wants_view(&self, now_seconds: f64) -> bool {
         let due = match self.retry_at {
             Some(at) => now_seconds >= at,
             None => self.view.is_none(),
@@ -492,14 +492,14 @@ impl SharingPane {
     /// while a retry is pending, or a view that is old AND failing would be
     /// marked stale every frame -- and `stale` outranks `retry_at` there --
     /// turning a failing daemon into a request per frame.
-    pub(crate) fn heartbeat(&mut self, now_seconds: f64, push_live: bool) {
+    pub fn heartbeat(&mut self, now_seconds: f64, push_live: bool) {
         if !push_live && self.retry_at.is_none() && self.viewed_at.is_some_and(|at| now_seconds - at >= VIEW_HEARTBEAT_SECONDS) {
             self.stale = true;
         }
     }
 
     /// A view request was started.
-    pub(crate) fn begin_view(&mut self) {
+    pub fn begin_view(&mut self) {
         self.fetching = true;
         self.stale = false;
     }
@@ -510,17 +510,17 @@ impl SharingPane {
 
     /// A write holds the one slot ([`request`]): what greys Paste an invite
     /// link's Accept ([`PeopleRows::busy`]).
-    pub(crate) fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.busy
     }
 
     /// Handed to the read pane by [`people_sharing`], for the SHARING card.
-    pub(crate) fn confirming_for(&self, item_id: &str) -> Option<&str> {
+    pub fn confirming_for(&self, item_id: &str) -> Option<&str> {
         self.stop_confirming.as_ref().filter(|(id, _)| id == item_id).map(|(_, e)| e.as_str())
     }
 
     /// Handed to the read pane by [`people_sharing`], for the SHARING card.
-    pub(crate) fn stopping_for(&self, item_id: &str) -> Option<&str> {
+    pub fn stopping_for(&self, item_id: &str) -> Option<&str> {
         self.stopping.as_ref().filter(|(id, _)| id == item_id).map(|(_, e)| e.as_str())
     }
 
@@ -536,7 +536,7 @@ impl SharingPane {
     /// matters is the hash, which the engine checks against the key it would
     /// confirm and refuses on a mismatch -- this is the window's half, the
     /// engine's is the one that cannot be bypassed.
-    pub(crate) fn share_anyway(&self, email: &str) -> Option<SharingCall> {
+    pub fn share_anyway(&self, email: &str) -> Option<SharingCall> {
         let email = normalise_email(email);
         let (shown_for, fingerprint) = self.fingerprint.as_ref()?;
         if *shown_for != email {
@@ -563,7 +563,7 @@ impl SharingPane {
     /// `from_dialog`: the forget question came from the Share dialog's
     /// suggestions, so the answer is that dialog's to show (the flag goes on
     /// the dialog itself, so a dialog opened later does not inherit it).
-    pub(crate) fn begin_forget(&mut self, email: &str, from_dialog: bool) {
+    pub fn begin_forget(&mut self, email: &str, from_dialog: bool) {
         self.daemon_forget = Some((normalise_email(email), None));
         if from_dialog {
             if let Some(dialog) = self.dialog.as_mut() {
@@ -573,7 +573,7 @@ impl SharingPane {
     }
 
     /// Where the daemon's half of forgetting `email` stands.
-    pub(crate) fn daemon_forget(&self, email: &str) -> DaemonForget {
+    pub fn daemon_forget(&self, email: &str) -> DaemonForget {
         match &self.daemon_forget {
             Some((who, answer)) if *who == normalise_email(email) => match answer {
                 None => DaemonForget::Waiting,
@@ -585,7 +585,7 @@ impl SharingPane {
     }
 
     /// The forget question is settled, either way: nothing is waited on.
-    pub(crate) fn end_forget(&mut self) {
+    pub fn end_forget(&mut self) {
         self.daemon_forget = None;
     }
 
@@ -593,14 +593,14 @@ impl SharingPane {
     /// record it is about -- `None` for one about no record in particular.
     /// Setting the two together is what keeps a tag from an earlier notice
     /// pinning a new one to the wrong record.
-    pub(crate) fn say(&mut self, sentence: String, record: Option<String>) {
+    pub fn say(&mut self, sentence: String, record: Option<String>) {
         self.notice = Some(sentence);
         self.notice_record = record;
     }
 
     /// The notice the card on `item_id` shows: one about that record, or
     /// about none.
-    pub(crate) fn notice_for(&self, item_id: &str) -> Option<&str> {
+    pub fn notice_for(&self, item_id: &str) -> Option<&str> {
         match &self.notice_record {
             Some(record) if record != item_id => None,
             _ => self.notice.as_deref(),
@@ -609,7 +609,7 @@ impl SharingPane {
 
     /// Hide fingerprint: the words and the state they were fetched in go
     /// together, so Share anyway has nothing to confirm until Show runs again.
-    pub(crate) fn hide_fingerprint(&mut self) {
+    pub fn hide_fingerprint(&mut self) {
         self.fingerprint = None;
         self.fingerprint_state = None;
     }
@@ -625,7 +625,7 @@ impl SharingPane {
 /// with a different record -- a stop asked on Acme VPN that failed after the
 /// user moved on to Wi-Fi -- is said once in the corner, where it names
 /// itself, rather than on a card it is not about or not at all.
-pub(crate) fn route_stray_notice(pane: &mut SharingPane, item_id: &str, now_seconds: f64) {
+pub fn route_stray_notice(pane: &mut SharingPane, item_id: &str, now_seconds: f64) {
     if pane.notice_record.as_deref().is_some_and(|record| record != item_id) {
         if let Some(sentence) = pane.notice.take() {
             pane.toast(sentence, now_seconds);
@@ -642,7 +642,7 @@ pub(crate) fn route_stray_notice(pane: &mut SharingPane, item_id: &str, now_seco
 /// shared with them. So the question is asked of all of those records, not
 /// of the one on screen -- a plain record's card must not be a door around
 /// a protected one's prompt. No view, no records: nothing is sent anyway.
-pub(crate) fn shares_a_protected_record(view: Option<&SharingView>, email: &str, items: &[VaultItem]) -> bool {
+pub fn shares_a_protected_record(view: Option<&SharingView>, email: &str, items: &[VaultItem]) -> bool {
     let Some(view) = view else {
         return false;
     };
@@ -661,33 +661,33 @@ pub(crate) fn shares_a_protected_record(view: Option<&SharingView>, email: &str,
 /// No `Debug`: it holds the typed master password (the crate's rule for a
 /// body that mentions `Zeroizing`), and an [`InviteCode`], which is a
 /// credential for registering.
-pub(crate) struct ShareDialog {
-    pub(crate) item_id: String,
-    pub(crate) item_name: String,
-    pub(crate) email: String,
+pub struct ShareDialog {
+    pub item_id: String,
+    pub item_name: String,
+    pub email: String,
     /// A share is out and its answer has not come: the dialog's spinner.
     /// Set only by [`answer_dialog`] when `request` started the call, and
     /// taken down by the answer or, on a refusal, at once.
-    pub(crate) in_flight: bool,
+    pub in_flight: bool,
     /// The last attempt's sentence.
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
     /// A share that left the person invited, not yet accepted: on official
     /// Bitwarden and with invitation email on, they accept from the email's
     /// link; with no account yet, after they register (official-path spec
     /// §4.1).
-    pub(crate) invited: Option<String>,
+    pub invited: Option<String>,
     /// **A share that stopped to ask** whether to use an organisation
     /// Deskwarden did not create (official-path spec §3.1, fix round 1):
     /// the dialog asks it with Yes and No until it is answered or closed.
     /// Closing answers nothing, and nothing is chosen for the user.
-    pub(crate) adopt: Option<crate::rest::sharing::AdoptionQuestion>,
+    pub adopt: Option<crate::rest::sharing::AdoptionQuestion>,
     /// The master password, typed to mint an invite code. Wiped on drop, and
     /// taken out -- leaving an empty one -- the moment Create is pressed,
     /// whatever the mint answers. Never logged, never in a `Debug`.
-    pub(crate) password: Zeroizing<String>,
+    pub password: Zeroizing<String>,
     /// A mint is out: [`Self::in_flight`]'s twin for the invite code.
-    pub(crate) minting: bool,
-    pub(crate) invite_code: Option<InviteCode>,
+    pub minting: bool,
+    pub invite_code: Option<InviteCode>,
     // A suggestion's ✕ is not state: the dialog REPORTS it, as
     // [`ShareDialogAction::Forget`], in the frame it was pressed, and the
     // window asks the forget question. The `forget` field that stood here for
@@ -696,18 +696,18 @@ pub(crate) struct ShareDialog {
     /// focused on open -- one field, so the dialog is for typing into it --
     /// and asking once rather than every frame is what lets a click on a
     /// suggestion or a button take the focus away.
-    pub(crate) focused: bool,
+    pub focused: bool,
     /// The daemon's forget running now was asked from THIS dialog's
     /// suggestions -- so its answer lands here, and only here
     /// ([`SharingPane::begin_forget`]).
-    pub(crate) forget_asked: bool,
+    pub forget_asked: bool,
 }
 
 impl ShareDialog {
     /// A fresh dialog for one record. Called by `vault_window::mod`'s
     /// `permit_share` alone, behind the re-prompt
     /// (`exactly_one_line_opens_the_share_dialog`).
-    pub(crate) fn opening(item_id: &str, item_name: &str) -> Self {
+    pub fn opening(item_id: &str, item_name: &str) -> Self {
         Self {
             item_id: item_id.to_string(),
             item_name: item_name.to_string(),
@@ -730,7 +730,7 @@ impl ShareDialog {
 /// **How a share treats the organisation question** (official-path spec
 /// §3.1, fix round 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum OrgAnswer {
+pub enum OrgAnswer {
     /// A share as the user typed it: the daemon may stop and ask.
     Ask,
     /// Yes: the org is adopted, then the share runs again -- one worker,
@@ -753,7 +753,7 @@ pub(crate) enum OrgAnswer {
 /// AcceptLink by Shared with me's Paste an invite link; Leave by a received
 /// record's Stop receiving. AcceptLink's link, like InviteCode's password,
 /// stays `Zeroizing` until the call is dropped at the end of [`run`].
-pub(crate) enum SharingCall {
+pub enum SharingCall {
     View,
     /// `org` is the answer to the organisation question, when the dialog
     /// asked one ([`OrgAnswer`]).
@@ -783,7 +783,7 @@ impl SharingCall {
     /// not, and the window would never ask for the view again), a mint stops
     /// the dialog's spinner, a stop clears `stopping`. Built before the call
     /// runs, since running it moves it; it copies no password.
-    pub(crate) fn failed(&self, sentence: &str) -> SharingReport {
+    pub fn failed(&self, sentence: &str) -> SharingReport {
         let err = sentence.to_string();
         match self {
             Self::View => SharingReport::View(Err(err)),
@@ -814,7 +814,7 @@ impl SharingCall {
 
 /// **What came back.** Every `Err` is the engine's or the daemon's sentence,
 /// for the pane only -- see the module doc, and this type's `Debug` below.
-pub(crate) enum SharingReport {
+pub enum SharingReport {
     View(Result<SharingView, String>),
     /// `item_name` is the call's own, so a toast can name the record
     /// whether or not the dialog is still open when the answer comes.
@@ -868,7 +868,7 @@ impl std::fmt::Debug for SharingReport {
 
 /// **One call, synchronously** -- the worker thread's whole body, and
 /// callable from a test without a thread.
-pub(crate) fn run(client: &SharingClient, call: SharingCall) -> SharingReport {
+pub fn run(client: &SharingClient, call: SharingCall) -> SharingReport {
     match call {
         SharingCall::View => SharingReport::View(client.view()),
         SharingCall::Share { item_id, item_name, email, org } => {
@@ -916,7 +916,7 @@ pub(crate) fn run(client: &SharingClient, call: SharingCall) -> SharingReport {
 /// nothing -- `spawn_reporting`'s rule in `vault_window::mod`, with
 /// [`SharingCall::failed`] as its `on_panic`. Registered in `job_object`'s
 /// `THREAD_SPAWN_SITES`.
-pub(crate) fn spawn_sharing_call(
+pub fn spawn_sharing_call(
     ctx: egui::Context,
     tx: mpsc::Sender<SharingReport>,
     client: SharingClient,
@@ -949,7 +949,7 @@ pub(crate) fn spawn_sharing_call(
 /// its own instead, [`SharingPane::fingerprinting`]: a second while one is
 /// out is refused with [`fingerprint_busy()`].
 #[must_use]
-pub(crate) fn request(
+pub fn request(
     pane: &mut SharingPane,
     client: Option<&SharingClient>,
     ctx: &egui::Context,
@@ -1017,7 +1017,7 @@ pub(crate) fn request(
 /// stands on that card, and is routed to a toast if the user has moved on
 /// (`route_stray_notice`).
 #[must_use]
-pub(crate) fn request_on(
+pub fn request_on(
     pane: &mut SharingPane,
     record: &str,
     client: Option<&SharingClient>,
@@ -1033,7 +1033,7 @@ pub(crate) fn request_on(
 }
 
 /// Takes every report that has arrived. Called once per frame.
-pub(crate) fn drain(rx: &mpsc::Receiver<SharingReport>, pane: &mut SharingPane, now_seconds: f64) {
+pub fn drain(rx: &mpsc::Receiver<SharingReport>, pane: &mut SharingPane, now_seconds: f64) {
     while let Ok(report) = rx.try_recv() {
         apply(pane, report, now_seconds);
     }
@@ -1043,7 +1043,7 @@ pub(crate) fn drain(rx: &mpsc::Receiver<SharingReport>, pane: &mut SharingPane, 
 }
 
 /// One report into the pane.
-pub(crate) fn apply(pane: &mut SharingPane, report: SharingReport, now_seconds: f64) {
+pub fn apply(pane: &mut SharingPane, report: SharingReport, now_seconds: f64) {
     let toast = |pane: &mut SharingPane, text: String| pane.toast(text, now_seconds);
     match report {
         SharingReport::View(result) => {
@@ -1267,7 +1267,7 @@ pub(crate) fn apply(pane: &mut SharingPane, report: SharingReport, now_seconds: 
 /// Held so a re-read of the file -- which the window does when the daemon
 /// says sharing moved, because the daemon re-keys the file when a record
 /// comes home -- does not quietly undo it: the file never heard of it.
-pub(crate) enum UnsavedSent {
+pub enum UnsavedSent {
     Record(crate::sent_history::SentRecord),
     Forget(String),
 }
@@ -1296,7 +1296,7 @@ impl UnsavedSent {
 /// user just made from the Recipient suggestions (and brings back a person
 /// they just forgot), and saving the WHOLE in-memory history would write the
 /// pre-re-key item ids back over the daemon's.
-pub(crate) fn reload_sent_history(path: &std::path::Path, unsaved: &mut Vec<UnsavedSent>) -> SentHistory {
+pub fn reload_sent_history(path: &std::path::Path, unsaved: &mut Vec<UnsavedSent>) -> SentHistory {
     if !unsaved.is_empty() {
         match crate::sent_history::update(path, |history| unsaved.iter().for_each(|change| change.apply_to(history))) {
             Ok(_) => unsaved.clear(),
@@ -1315,7 +1315,7 @@ pub(crate) fn reload_sent_history(path: &std::path::Path, unsaved: &mut Vec<Unsa
 /// stop and fingerprint states, and who shares a received record. Both of
 /// the window's read-pane callers build it here, so the pane behind the
 /// sequence builder and the live one cannot resolve the header two ways.
-pub(crate) fn people_sharing<'a>(
+pub fn people_sharing<'a>(
     pane: &'a SharingPane,
     linked: bool,
     item: &VaultItem,
@@ -1343,22 +1343,22 @@ pub(crate) fn people_sharing<'a>(
 // called, not copied -- and only what 6a draws that 5a does not (the share
 // mark on the title, the access sentence, the no-account band) is new here.
 
-pub(crate) fn share_button() -> &'static str {
+pub fn share_button() -> &'static str {
     crate::i18n::t("share.share_button")
 }
-pub(crate) fn cancel_button() -> &'static str {
+pub fn cancel_button() -> &'static str {
     crate::i18n::t("share.cancel_button")
 }
-pub(crate) fn done_button() -> &'static str {
+pub fn done_button() -> &'static str {
     crate::i18n::t("share.done_button")
 }
 /// The organisation question's answers (official-path spec §3.1, fix round
 /// 1): the owner's plain Yes and No, under a question that says what each
 /// does.
-pub(crate) fn adopt_yes() -> &'static str {
+pub fn adopt_yes() -> &'static str {
     crate::i18n::t("share.adopt_yes")
 }
-pub(crate) fn adopt_no() -> &'static str {
+pub fn adopt_no() -> &'static str {
     crate::i18n::t("share.adopt_no")
 }
 /// The line under the question: what Deskwarden checked, what it cannot,
@@ -1370,14 +1370,14 @@ fn adopt_body() -> &'static str {
 /// The administrator's button on the no-account band. An invite code is
 /// NodeWarden's way in for a new account (plan decision 4: no email is sent),
 /// minted for the one pending invitation the share just left.
-pub(crate) fn make_code_button() -> &'static str {
+pub fn make_code_button() -> &'static str {
     crate::i18n::t("share.make_code_button")
 }
-pub(crate) fn copy_code_button() -> &'static str {
+pub fn copy_code_button() -> &'static str {
     crate::i18n::t("share.copy_code_button")
 }
 /// What the copy confirmation calls the code: "Invite code copied".
-pub(crate) fn invite_code_label() -> &'static str {
+pub fn invite_code_label() -> &'static str {
     crate::i18n::t("share.invite_code_label")
 }
 fn record_eyebrow() -> &'static str {
@@ -1471,7 +1471,7 @@ fn invited_band(email: &str, record: &str, admin: bool) -> (String, String) {
 
 /// What an invite code is handed on as: the link where the server gave one,
 /// the bare code otherwise.
-pub(crate) fn invite_text(code: &InviteCode) -> &str {
+pub fn invite_text(code: &InviteCode) -> &str {
     code.link.as_deref().unwrap_or(&code.code)
 }
 
@@ -1489,7 +1489,7 @@ fn person_count_words(person: &crate::sent_history::Person) -> String {
 
 /// What the dialog asked for this frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ShareDialogAction {
+pub enum ShareDialogAction {
     None,
     Submit,
     Cancel,
@@ -1517,7 +1517,7 @@ pub(crate) enum ShareDialogAction {
 /// and Escape are all refused while a share or a mint is out -- the Send
 /// composer's rule, and the reason is the same: a dialog closed under its own
 /// spinner has an answer coming that nothing is waiting for.
-pub(crate) fn draw_share_modal(
+pub fn draw_share_modal(
     ctx: &egui::Context,
     dialog: &mut ShareDialog,
     item: Option<&VaultItem>,
@@ -1677,7 +1677,7 @@ pub(crate) fn draw_share_modal(
 }
 
 /// The share dialog's id; its scrim is `"record-share-scrim"`.
-pub(crate) const SHARE_ID: &str = "record-share";
+pub const SHARE_ID: &str = "record-share";
 
 /// The Share dialog's three looks, for the UI preview.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1883,7 +1883,7 @@ fn band_job(head: &str, body: &str, width: f32) -> egui::text::LayoutJob {
 /// Answers what the window must do itself: [`ShareDialogAction::Forget`]
 /// (the forget question is the window's) and
 /// [`ShareDialogAction::CopyCode`] (so is the clipboard); `None` otherwise.
-pub(crate) fn answer_dialog(
+pub fn answer_dialog(
     pane: &mut SharingPane,
     mut dialog: ShareDialog,
     action: ShareDialogAction,
@@ -1969,7 +1969,7 @@ pub(crate) fn answer_dialog(
 /// error, so it is said once and where the user is looking. For the window's
 /// own requests made from the dialog (a forget from a suggestion's ✕) as
 /// well as [`answer_dialog`]'s.
-pub(crate) fn say_refusal_in_dialog(pane: &mut SharingPane) {
+pub fn say_refusal_in_dialog(pane: &mut SharingPane) {
     if let Some(dialog) = pane.dialog.as_mut() {
         dialog.in_flight = false;
         dialog.minting = false;
@@ -1988,23 +1988,23 @@ pub(crate) fn say_refusal_in_dialog(pane: &mut SharingPane) {
 // Send, so the two blocks of one card cannot come to disagree about where a
 // control sits or how tall an entry is.
 
-pub(crate) fn stop_label() -> &'static str {
+pub fn stop_label() -> &'static str {
     crate::i18n::t("share.stop_label")
 }
 /// Stop sharing's hover, on the SHARING card and on a share's Sent detail.
-pub(crate) fn stop_hover() -> &'static str {
+pub fn stop_hover() -> &'static str {
     crate::i18n::t("share.stop_hover")
 }
-pub(crate) fn reinvite_label() -> &'static str {
+pub fn reinvite_label() -> &'static str {
     crate::i18n::t("share.reinvite_label")
 }
-pub(crate) fn share_anyway_label() -> &'static str {
+pub fn share_anyway_label() -> &'static str {
     crate::i18n::t("share.share_anyway_label")
 }
-pub(crate) fn show_fingerprint() -> &'static str {
+pub fn show_fingerprint() -> &'static str {
     crate::i18n::t("share.show_fingerprint")
 }
-pub(crate) fn hide_fingerprint_text() -> &'static str {
+pub fn hide_fingerprint_text() -> &'static str {
     crate::i18n::t("share.hide_fingerprint")
 }
 /// The fingerprint box's own Hide, at the right of its eyebrow (mock 6b).
@@ -2012,17 +2012,17 @@ fn hide_short() -> &'static str {
     crate::i18n::t("share.hide_short")
 }
 /// Where Show fingerprint stood, while its answer is on the way.
-pub(crate) fn fetching_fingerprint() -> &'static str {
+pub fn fetching_fingerprint() -> &'static str {
     crate::i18n::t("share.fetching_fingerprint")
 }
-pub(crate) fn remove_label() -> &'static str {
+pub fn remove_label() -> &'static str {
     crate::i18n::t("share.remove_label")
 }
 /// Mock 6e's "Stop sharing, running".
-pub(crate) fn stopping_label() -> &'static str {
+pub fn stopping_label() -> &'static str {
     crate::i18n::t("share.stopping_label")
 }
-pub(crate) fn stop_hint() -> &'static str {
+pub fn stop_hint() -> &'static str {
     crate::i18n::t("share.stop_hint")
 }
 /// A greyed Share anyway's hover: what it is waiting for.
@@ -2036,12 +2036,12 @@ fn fingerprint_eyebrow() -> &'static str {
     crate::i18n::t("share.fingerprint_eyebrow")
 }
 /// 6b's `.chead .side`, which the SHARING card wears once it lists people.
-pub(crate) fn sharing_side() -> &'static str {
+pub fn sharing_side() -> &'static str {
     crate::i18n::t("share.sharing_side")
 }
 /// 6b's `.cnote`, which speaks for both blocks -- and so replaces 5d's own
 /// note once the card lists people.
-pub(crate) fn people_note() -> &'static str {
+pub fn people_note() -> &'static str {
     crate::i18n::t("share.people_note")
 }
 
@@ -2119,7 +2119,7 @@ const TOAST_RADIUS: u8 = 8;
 const TOAST_STACK_GAP: f32 = 8.0;
 
 /// Mock 6b's red question, with the record and the person in it.
-pub(crate) fn stop_question(record: &str, email: &str) -> String {
+pub fn stop_question(record: &str, email: &str) -> String {
     crate::i18n::tf("share.stop_question", &[("record", record), ("email", email)])
 }
 
@@ -2134,7 +2134,7 @@ fn fingerprint_note(email: &str) -> String {
 /// -- the new key came over the same server the old one did, so a phrase
 /// read off this screen and the other person's screen alike proves nothing
 /// unless the two people say it to each other.
-pub(crate) fn key_changed_note(email: &str) -> String {
+pub fn key_changed_note(email: &str) -> String {
     crate::i18n::tf("share.key_changed_note", &[("email", email)])
 }
 
@@ -2154,14 +2154,14 @@ fn content_width(ui: &egui::Ui) -> f32 {
 
 /// Which mark a block's stacked label carries (6b's `.bl`).
 #[derive(Clone, Copy)]
-pub(crate) enum BlockMark {
+pub enum BlockMark {
     Person,
     Plane,
 }
 
 /// **One block of the SHARING card**: 6b's `.cblock` -- the stacked label
 /// with its mark, then whatever `add` draws, then the rule under the block.
-pub(crate) fn sharing_block(ui: &mut egui::Ui, mark: BlockMark, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub fn sharing_block(ui: &mut egui::Ui, mark: BlockMark, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let p = crate::kit::tokens::palette(ui.ctx());
     let width = (content_width(ui) - f32::from(BLOCK_PAD_X) * 2.0).max(0.0);
     egui::Frame::new()
@@ -2193,14 +2193,14 @@ pub(crate) fn sharing_block(ui: &mut egui::Ui, mark: BlockMark, label: &str, add
 
 /// The room a row of `the v2 row button`s takes, `.cctl`'s gap between
 /// them -- measured off the galleys the buttons will lay, never estimated.
-pub(crate) fn controls_room(ui: &egui::Ui, labels: &[&str]) -> f32 {
+pub fn controls_room(ui: &egui::Ui, labels: &[&str]) -> f32 {
     let gaps = CONTROL_GAP * labels.len().saturating_sub(1) as f32;
     labels.iter().map(|label| crate::kit::controls::row_button_width(ui, label)).sum::<f32>() + gaps
 }
 
 /// An entry's leading mark.
 #[derive(Clone, Copy)]
-pub(crate) enum EntryTile<'a> {
+pub enum EntryTile<'a> {
     /// Round, with the first letter of this address.
     Person(&'a str),
     /// Square, with the paper plane.
@@ -2210,7 +2210,7 @@ pub(crate) enum EntryTile<'a> {
 /// The pill after an entry's first line: a share pill for a person (5-point
 /// corners, person mark), a Send's stadium state pill for a link.
 #[derive(Clone, Copy)]
-pub(crate) enum EntryPill<'a> {
+pub enum EntryPill<'a> {
     Share(theme::SharePillKind),
     Send(theme::PillTone, &'a str),
 }
@@ -2272,7 +2272,7 @@ fn paint_entry_tile(painter: &egui::Painter, rect: egui::Rect, tile: EntryTile<'
 /// never the controls of the moment: a question going up swaps Stop sharing
 /// for a narrower Cancel, and an entry that re-measured would move its words,
 /// or jump from two lines to one, under the pointer that pressed it.
-pub(crate) fn sharing_entry(
+pub fn sharing_entry(
     ui: &mut egui::Ui,
     tile: EntryTile<'_>,
     controls_room: f32,
@@ -2314,7 +2314,7 @@ pub(crate) fn sharing_entry(
 
 /// An entry's first line: the name at 14px, cut short with an ellipsis
 /// before it can push the pill after it off the entry, then the pill.
-pub(crate) fn entry_title(ui: &mut egui::Ui, title: &str, pill: EntryPill<'_>) {
+pub fn entry_title(ui: &mut egui::Ui, title: &str, pill: EntryPill<'_>) {
     let p = crate::kit::tokens::palette(ui.ctx());
     let width = ui.available_width();
     let pill_width = pill.width(ui.painter());
@@ -2333,7 +2333,7 @@ pub(crate) fn entry_title(ui: &mut egui::Ui, title: &str, pill: EntryPill<'_>) {
 /// An entry's second line: the status words at 11px, and after them -- past
 /// a middle dot -- a link, `(label, pressable)`. Answers whether the link was
 /// pressed. The words give way to the link, not the other way round.
-pub(crate) fn entry_line(ui: &mut egui::Ui, line: &str, link: Option<(&str, bool)>) -> bool {
+pub fn entry_line(ui: &mut egui::Ui, line: &str, link: Option<(&str, bool)>) -> bool {
     let p = crate::kit::tokens::palette(ui.ctx());
     let width = ui.available_width();
     let mut pressed = false;
@@ -2370,7 +2370,7 @@ pub(crate) fn entry_line(ui: &mut egui::Ui, line: &str, link: Option<(&str, bool
 
 /// What goes under an entry (6b's `.extra`): the stop question, or the
 /// fingerprint -- indented to the words, clear of the tile.
-pub(crate) fn entry_extra(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub fn entry_extra(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let width = (ui.available_width() - f32::from(EXTRA_INDENT)).max(0.0);
     egui::Frame::new()
         .inner_margin(egui::Margin { left: EXTRA_INDENT, right: 0, top: 0, bottom: EXTRA_PAD_BOTTOM })
@@ -2386,7 +2386,7 @@ pub(crate) fn entry_extra(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// status line with its fingerprint link, and the controls. Stop sharing is
 /// the app's two-step: Cancel in Stop's own slot, and the question and the
 /// red button under the row, so nothing above moves under the pointer.
-pub(crate) fn draw_people_block(
+pub fn draw_people_block(
     ui: &mut egui::Ui,
     record: &str,
     people: &super::detail::PeopleSharing<'_>,
@@ -2557,7 +2557,7 @@ fn fingerprint_box(ui: &mut egui::Ui, phrase: &str, note: &str) -> bool {
 /// drawn here and logged nowhere (module doc). It stands at the foot and not
 /// the head for `detail::sharing_card`'s reason: a sentence arriving while
 /// the pointer is on a row must not push that row away.
-pub(crate) fn draw_card_note(ui: &mut egui::Ui, notice: Option<&str>, note: Option<&str>) {
+pub fn draw_card_note(ui: &mut egui::Ui, notice: Option<&str>, note: Option<&str>) {
     let p = crate::kit::tokens::palette(ui.ctx());
     if notice.is_none() && note.is_none() {
         return;
@@ -2603,7 +2603,7 @@ pub(crate) fn draw_card_note(ui: &mut egui::Ui, notice: Option<&str>, note: Opti
 /// **`clear_of` is a live copy confirmation's box**, if one is up: the two
 /// share the corner, so this one stands [`TOAST_STACK_GAP`] above it rather
 /// than on top of it (`detail::live_copy_toast_rect`).
-pub(crate) fn draw_share_toast(ui: &egui::Ui, pane_rect: egui::Rect, clear_of: Option<egui::Rect>, pane: &SharingPane) {
+pub fn draw_share_toast(ui: &egui::Ui, pane_rect: egui::Rect, clear_of: Option<egui::Rect>, pane: &SharingPane) {
     let p = crate::kit::tokens::palette(ui.ctx());
     let Some((text, _)) = &pane.toast else {
         return;
@@ -2635,56 +2635,56 @@ pub(crate) fn draw_share_toast(ui: &egui::Ui, pane_rect: egui::Rect, clear_of: O
 
 /// A share row's selection key starts with this, so it can never be taken
 /// for a Send's id -- `send_ui`'s detail tells the two apart by it.
-pub(crate) const SHARE_KEY_PREFIX: &str = "share:";
+pub const SHARE_KEY_PREFIX: &str = "share:";
 /// 6c's header, beside the share pill.
-pub(crate) fn shared_with_a_person() -> &'static str {
+pub fn shared_with_a_person() -> &'static str {
     crate::i18n::t("share.shared_with_a_person")
 }
 /// 6c's PERSON rows. `Since` falls back to [`since_unknown()`] for a share this
 /// PC holds no record of -- made on another PC, or before the sent history
 /// kept shares. "On another PC" would be a guess; this is what is known.
-pub(crate) fn shared_with_row() -> &'static str {
+pub fn shared_with_row() -> &'static str {
     crate::i18n::t("share.shared_with_row")
 }
-pub(crate) fn since_row() -> &'static str {
+pub fn since_row() -> &'static str {
     crate::i18n::t("share.since_row")
 }
-pub(crate) fn since_unknown() -> &'static str {
+pub fn since_unknown() -> &'static str {
     crate::i18n::t("share.since_unknown")
 }
-pub(crate) fn access_row() -> &'static str {
+pub fn access_row() -> &'static str {
     crate::i18n::t("share.access_row")
 }
-pub(crate) fn view_only() -> &'static str {
+pub fn view_only() -> &'static str {
     crate::i18n::t("share.view_only")
 }
-pub(crate) fn their_copy_row() -> &'static str {
+pub fn their_copy_row() -> &'static str {
     crate::i18n::t("share.their_copy_row")
 }
-pub(crate) fn follows_edits() -> &'static str {
+pub fn follows_edits() -> &'static str {
     crate::i18n::t("share.follows_edits")
 }
 /// A person who does not hold the record yet (or any more) has no copy to
 /// follow anything, so their row says where they stand instead.
-pub(crate) fn status_row() -> &'static str {
+pub fn status_row() -> &'static str {
     crate::i18n::t("share.status_row")
 }
 /// 6c's WHAT THEY SEE: the whole record, and 6c's Access hint split at its
 /// own sentence boundary into what they can and cannot do -- one fact per
 /// row, on the card's one label column, in the mock's words.
-pub(crate) fn whole_record() -> &'static str {
+pub fn whole_record() -> &'static str {
     crate::i18n::t("share.whole_record")
 }
-pub(crate) fn can_row() -> &'static str {
+pub fn can_row() -> &'static str {
     crate::i18n::t("share.can_row")
 }
-pub(crate) fn can_value() -> &'static str {
+pub fn can_value() -> &'static str {
     crate::i18n::t("share.can_value")
 }
-pub(crate) fn cannot_row() -> &'static str {
+pub fn cannot_row() -> &'static str {
     crate::i18n::t("share.cannot_row")
 }
-pub(crate) fn cannot_value() -> &'static str {
+pub fn cannot_value() -> &'static str {
     crate::i18n::t("share.cannot_value")
 }
 
@@ -2711,7 +2711,7 @@ pub struct ShareRow {
 impl ShareRow {
     /// The pill the row and its detail wear -- the SHARING card's own
     /// ([`PersonLine::pill`]), so one person is one pill wherever they are.
-    pub(crate) fn pill(&self) -> theme::SharePillKind {
+    pub fn pill(&self) -> theme::SharePillKind {
         PersonLine { email: self.email.clone(), state: self.state, line: String::new(), authenticated: true }.pill()
     }
 
@@ -2719,7 +2719,7 @@ impl ShareRow {
     /// spaces, so the first " · " is the one [`share_rows`] wrote. (Not
     /// named `status`: `job_object`'s scan reads a method call of that name
     /// as a `Command` starting a child.)
-    pub(crate) fn state_words(&self) -> &str {
+    pub fn state_words(&self) -> &str {
         self.subtitle.split_once(" \u{b7} ").map_or(self.subtitle.as_str(), |(_, state)| state)
     }
 }
@@ -2727,12 +2727,12 @@ impl ShareRow {
 /// A share's selection key. An item id is a GUID and has no `:`, so
 /// [`parse_share_key`] splits at the first one after the prefix and the
 /// address -- which may not -- comes back whole.
-pub(crate) fn share_key(item_id: &str, email: &str) -> String {
+pub fn share_key(item_id: &str, email: &str) -> String {
     format!("{SHARE_KEY_PREFIX}{item_id}:{email}")
 }
 
 /// `(item id, email)` back out of a [`share_key`]; `None` for a Send's id.
-pub(crate) fn parse_share_key(key: &str) -> Option<(String, String)> {
+pub fn parse_share_key(key: &str) -> Option<(String, String)> {
     let rest = key.strip_prefix(SHARE_KEY_PREFIX)?;
     let (item_id, email) = rest.split_once(':')?;
     Some((item_id.to_string(), email.to_string()))
@@ -2755,7 +2755,7 @@ pub(crate) fn parse_share_key(key: &str) -> Option<(String, String)> {
 /// (`vault_window::mod` hands it `share_rows.len()`), so the badge and the
 /// column say one number whichever it is. A person the view lists on a
 /// record twice is one row -- the key is the row's identity.
-pub(crate) fn share_rows(
+pub fn share_rows(
     view: Option<&SharingView>,
     sources: &[&[VaultItem]],
     history: &SentHistory,
@@ -2808,29 +2808,29 @@ pub(crate) fn share_rows(
 /// of `send_ui::draw_send_pane`'s public signature, which the UI preview
 /// example calls with [`PeopleRows::none`]. Its fields stay the crate's.
 pub struct PeopleRows<'a> {
-    pub(crate) shares: &'a [ShareRow],
+    pub shares: &'a [ShareRow],
     /// The share key whose stop is armed.
-    pub(crate) confirming: Option<String>,
+    pub confirming: Option<String>,
     /// The share key whose stop is running.
-    pub(crate) stopping: Option<String>,
+    pub stopping: Option<String>,
     /// **A sharing sentence for the share on screen** -- a stop that failed,
     /// a refusal -- which the detail shows at its foot. The engine's
     /// sentence, so shown and never logged (module doc). The window hands it
     /// over only for the record on screen ([`SharingPane::notice_for`]); one
     /// about another record went to a toast ([`route_stray_notice`]).
-    pub(crate) notice: Option<String>,
+    pub notice: Option<String>,
     /// Out: what was pressed this frame.
-    pub(crate) asked: Option<PeopleAsk>,
+    pub asked: Option<PeopleAsk>,
     /// **Shared with me's FROM PEOPLE** (mock 6d): the records other people
     /// share with this account, which [`draw_received_group`] lists above
     /// the imported Sends. Only rows: a received record has no two-step here
     /// -- a click opens it in the vault, and its pane is view-only there.
-    pub(crate) received: &'a [ReceivedShareRow],
+    pub received: &'a [ReceivedShareRow],
     /// **Paste an invite link's box** (official-path spec §4.1), lent by the
     /// window for the frame ([`SharingPane::paste`]) and handed back after
     /// it; `None` where sharing is not available, and the row is not drawn.
     /// [`draw_paste_and_waiting`] puts it first in Shared with me.
-    pub(crate) paste: Option<Zeroizing<String>>,
+    pub paste: Option<Zeroizing<String>>,
     /// **The sharers this account accepted and who have not finished yet**
     /// -- the view's `waiting`, each named by [`waiting_from`]: with
     /// `(unverified)`, and the spec's tooltip, where the sharer is the org
@@ -2838,11 +2838,11 @@ pub struct PeopleRows<'a> {
     /// an accepted sharing org shows its member nothing until the sharer's
     /// daemon confirms them, and without the line an accept would look like
     /// it did nothing.
-    pub(crate) waiting: &'a [crate::rest::sharing::WaitingEntry],
+    pub waiting: &'a [crate::rest::sharing::WaitingEntry],
     /// **A sharing write is out** ([`SharingPane::is_busy`]): Paste's Accept
     /// is drawn greyed and senses nothing, rather than being pressed only for
     /// [`request`] to refuse it with [`busy()`].
-    pub(crate) busy: bool,
+    pub busy: bool,
 }
 
 impl<'a> PeopleRows<'a> {
@@ -2888,7 +2888,7 @@ impl PeopleRows<'static> {
 /// A press in the Sends pane's sharing half. `Stop`'s keys are
 /// [`share_key`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PeopleAsk {
+pub enum PeopleAsk {
     /// Stop sharing's step one: put the question up.
     Stop(String),
     /// "Remove from their vault": step two.
@@ -2911,12 +2911,12 @@ pub(crate) enum PeopleAsk {
 /// for an imported Send's key or a share's -- the Received detail finds no
 /// row for it and shows its "nothing picked" pane, which is right: the row's
 /// click has already opened the record in the vault.
-pub(crate) const RECEIVED_KEY_PREFIX: &str = "recv:";
+pub const RECEIVED_KEY_PREFIX: &str = "recv:";
 /// Mock 6d's two `.lgroup` eyebrows over Shared with me's list.
-pub(crate) fn from_people_eyebrow() -> &'static str {
+pub fn from_people_eyebrow() -> &'static str {
     crate::i18n::t("share.from_people_eyebrow")
 }
-pub(crate) fn from_sends_eyebrow() -> &'static str {
+pub fn from_sends_eyebrow() -> &'static str {
     crate::i18n::t("share.from_sends_eyebrow")
 }
 const GROUP_EYEBROW_INSET: f32 = 4.0;
@@ -2947,7 +2947,7 @@ pub struct ReceivedShareRow {
 /// A received row's subtitle: who shares it and that it is view-only, with
 /// `unverified` between where the sharer is only the organisation name's
 /// claim (official-path spec §4.3).
-pub(crate) fn received_subtitle(row: &ReceivedShareRow) -> String {
+pub fn received_subtitle(row: &ReceivedShareRow) -> String {
     if row.verified {
         crate::i18n::tf("share.received_subtitle", &[("from", &row.from)])
     } else {
@@ -2960,7 +2960,7 @@ pub(crate) fn received_subtitle(row: &ReceivedShareRow) -> String {
 /// whose item the vault does not hold -- a view a frame older than a sync --
 /// is left out, for [`share_rows`]' reason: the vault is where a name comes
 /// from, and a nameless row is not one to show.
-pub(crate) fn received_share_rows(view: Option<&SharingView>, items: &[VaultItem]) -> Vec<ReceivedShareRow> {
+pub fn received_share_rows(view: Option<&SharingView>, items: &[VaultItem]) -> Vec<ReceivedShareRow> {
     let Some(view) = view else {
         return Vec::new();
     };
@@ -3007,10 +3007,10 @@ pub(crate) fn received_share_rows(view: Option<&SharingView>, items: &[VaultItem
 // none, and an invitation nobody answers expires.
 
 /// The paste box's hint, and its button.
-pub(crate) fn paste_hint() -> &'static str {
+pub fn paste_hint() -> &'static str {
     crate::i18n::t("share.paste_hint")
 }
-pub(crate) fn paste_accept_label() -> &'static str {
+pub fn paste_accept_label() -> &'static str {
     crate::i18n::t("share.paste_accept_label")
 }
 /// A pasted link was accepted. The records arrive once the sharer's daemon
@@ -3018,21 +3018,21 @@ pub(crate) fn paste_accept_label() -> &'static str {
 /// the link's org name is a claim (`Sharing::accept_link`), and the listing
 /// marks it unverified unless a roster names the owner -- so this toast is
 /// the whole answer until then.
-pub(crate) fn link_accepted() -> &'static str {
+pub fn link_accepted() -> &'static str {
     crate::i18n::t("share.link_accepted")
 }
 /// The paste row: one kit text field (50) high.
-pub(crate) const PASTE_ROW_HEIGHT: f32 = 50.0;
+pub const PASTE_ROW_HEIGHT: f32 = 50.0;
 const PASTE_BUTTON_GAP: f32 = 8.0;
 /// One [`waiting_line`]: 12pt words in a band as tall as a group eyebrow's
 /// row pair, inset as the eyebrows are.
-pub(crate) const WAITING_LINE_HEIGHT: f32 = 24.0;
+pub const WAITING_LINE_HEIGHT: f32 = 24.0;
 const WAITING_LINE_SIZE: f32 = 12.0;
 
 /// "Waiting for denis@… to finish sharing" (spec 6.9): accepted, not yet
 /// confirmed. The sharer's daemon confirms on its next pass; until then the
 /// org shows this account nothing, and this line is why.
-pub(crate) fn waiting_line(from: &str) -> String {
+pub fn waiting_line(from: &str) -> String {
     crate::i18n::tf("share.waiting_line", &[("from", from)])
 }
 
@@ -3041,14 +3041,14 @@ pub(crate) fn waiting_line(from: &str) -> String {
 /// a sharer being waited on is no more proved than one whose records have
 /// arrived (`received_subtitle`). Parenthesised, not a `·` run, because it
 /// sits inside the line's sentence.
-pub(crate) fn waiting_from(entry: &crate::rest::sharing::WaitingEntry) -> String {
+pub fn waiting_from(entry: &crate::rest::sharing::WaitingEntry) -> String {
     named_sharer(&entry.from, entry.verified)
 }
 
 /// A sharer named inside a sentence: `from`, with `(unverified)` after it
 /// where it is only the org name's claim -- the waiting line's form, and
 /// "Stop receiving from X?"'s (fix round 1, m9).
-pub(crate) fn named_sharer(from: &str, verified: bool) -> String {
+pub fn named_sharer(from: &str, verified: bool) -> String {
     if verified {
         from.to_string()
     } else {
@@ -3119,20 +3119,20 @@ pub(crate) fn draw_paste_and_waiting(ui: &mut egui::Ui, people: &mut PeopleRows<
 }
 
 /// The join question's body, and its two answers (fix round 1, M2).
-pub(crate) fn join_body() -> &'static str {
+pub fn join_body() -> &'static str {
     crate::i18n::t("share.join_body")
 }
-pub(crate) fn join_yes_label() -> &'static str {
+pub fn join_yes_label() -> &'static str {
     crate::i18n::t("share.join_yes_label")
 }
-pub(crate) fn join_no_label() -> &'static str {
+pub fn join_no_label() -> &'static str {
     crate::i18n::t("share.join_no_label")
 }
 
 /// `Join "Shared by denis@example.com"?` -- the organisation's name as the
 /// link carries it, quoted because it is the link's claim and not the
 /// server's word; "this organisation" for a link that carries none.
-pub(crate) fn join_title(name: Option<&str>) -> String {
+pub fn join_title(name: Option<&str>) -> String {
     match name {
         Some(name) => crate::i18n::tf("share.join_title_named", &[("name", name)]),
         None => crate::i18n::t("share.join_title").to_string(),
@@ -3148,7 +3148,7 @@ pub(crate) fn join_title(name: Option<&str>) -> String {
 /// ([`crate::invite_link::LinkError::sentence`]), with nothing sent and the
 /// text left in the box. The daemon reads the link again before it accepts:
 /// this read only words the question.
-pub(crate) fn ask_to_join(pane: &mut SharingPane) {
+pub fn ask_to_join(pane: &mut SharingPane) {
     match crate::invite_link::parse(&pane.paste) {
         Ok(link) => pane.join_asking = Some(join_title(link.organization_name.as_deref())),
         Err(not_a_link) => pane.say(not_a_link.sentence().to_string(), None),
@@ -3159,7 +3159,7 @@ pub(crate) fn ask_to_join(pane: &mut SharingPane) {
 /// as [`SharingCall::AcceptLink`] -- the box keeps the link until the accept
 /// comes back `Ok` ([`apply`]). The question goes either way. `false` when
 /// [`request`] refused, having said why.
-pub(crate) fn send_pasted_link(
+pub fn send_pasted_link(
     pane: &mut SharingPane,
     client: Option<&SharingClient>,
     ctx: &egui::Context,
@@ -3177,7 +3177,7 @@ pub(crate) fn send_pasted_link(
 ///
 /// The scrim's id is a literal, spelled in the declaration, for
 /// `item_list::MODAL_SCRIM_AREAS`'s census.
-pub(crate) fn draw_join_confirm(ctx: &egui::Context, title: &str) -> Option<bool> {
+pub fn draw_join_confirm(ctx: &egui::Context, title: &str) -> Option<bool> {
     use crate::kit::controls::ButtonKind;
     use crate::kit::modal::{confirm, Confirmed, Side};
     match confirm(
@@ -3196,17 +3196,17 @@ pub(crate) fn draw_join_confirm(ctx: &egui::Context, title: &str) -> Option<bool
 }
 
 /// The dialog's id; its scrim is `"record-join-scrim"`.
-pub(crate) const JOIN_ID: &str = "record-join";
+pub const JOIN_ID: &str = "record-join";
 
 /// The leave question's two answers.
-pub(crate) fn stop_receiving_label() -> &'static str {
+pub fn stop_receiving_label() -> &'static str {
     crate::i18n::t("share.stop_receiving_label")
 }
-pub(crate) fn keep_receiving_label() -> &'static str {
+pub fn keep_receiving_label() -> &'static str {
     crate::i18n::t("share.keep_receiving_label")
 }
 
-pub(crate) fn stop_receiving_title(from: &str) -> String {
+pub fn stop_receiving_title(from: &str) -> String {
     crate::i18n::tf("share.stop_receiving_title", &[("from", from)])
 }
 
@@ -3215,7 +3215,7 @@ pub(crate) fn stop_receiving_title(from: &str) -> String {
 /// a manager adds an existing account directly -- no invitation to accept or
 /// decline -- so "They can invite you again later" promised a question that
 /// never comes.
-pub(crate) fn stop_receiving_body(from: &str) -> String {
+pub fn stop_receiving_body(from: &str) -> String {
     crate::i18n::tf("share.stop_receiving_body", &[("from", from)])
 }
 
@@ -3228,7 +3228,7 @@ pub(crate) fn stop_receiving_body(from: &str) -> String {
 /// The scrim is its own and spelled in the declaration, so
 /// `item_list::MODAL_SCRIM_AREAS` names it (its census reads the literal)
 /// and the item list's arrow keys stand down behind the question.
-pub(crate) fn draw_leave_confirm(ctx: &egui::Context, from: &str) -> Option<bool> {
+pub fn draw_leave_confirm(ctx: &egui::Context, from: &str) -> Option<bool> {
     use crate::kit::controls::ButtonKind;
     use crate::kit::modal::{confirm, Confirmed, Side};
     let title = stop_receiving_title(from);
@@ -3249,7 +3249,7 @@ pub(crate) fn draw_leave_confirm(ctx: &egui::Context, from: &str) -> Option<bool
 }
 
 /// The dialog's id; its scrim is `"record-leave-scrim"`.
-pub(crate) const LEAVE_ID: &str = "record-leave";
+pub const LEAVE_ID: &str = "record-leave";
 
 #[cfg(test)]
 mod tests {

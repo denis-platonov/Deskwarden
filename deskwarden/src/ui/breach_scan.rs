@@ -1156,7 +1156,7 @@ mod tests {
     /// call sites and not about this function.
     #[test]
     fn nothing_in_this_crate_starts_a_scan_except_a_click() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         collect_rs(&root, &mut files);
         assert!(files.len() > 40, "the walk found only {} files", files.len());
@@ -1206,7 +1206,7 @@ mod tests {
     /// screen about breached passwords must not do.
     #[test]
     fn only_a_scan_writes_a_finding_in_production() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         collect_rs(&root, &mut files);
         assert!(files.len() > 40, "the walk found only {} files", files.len());

@@ -7,8 +7,8 @@
 use super::detail::{kind_offers_edit, kind_offers_fill};
 use super::detail_edit::assignable_folders;
 use super::sidebar::{FilterSource, OutOfVault, SidebarFilter};
-pub use deskwarden_ui::item_look::{card_last_four, card_net, card_network, initials, item_bank};
-pub(crate) use deskwarden_ui::item_look::row_look;
+pub use crate::item_look::{card_last_four, card_net, card_network, initials, item_bank};
+pub use crate::item_look::row_look;
 pub use crate::kit::item_row::{AVATAR_SIZE, ROW_PAD_X, ROW_RADIUS, ROW_TILE_HEIGHT};
 use crate::theme;
 use crate::vault_bridge::{Folder, ItemKind, VaultItem};
@@ -198,7 +198,7 @@ impl RowCommand {
     /// `super::delete_modal` -- the app already treats "needs a sentence and
     /// a confirmation" and "is destructive" as the same set, and this keeps
     /// the colour on that same set rather than inventing a second one.
-    pub(super) fn is_destructive(&self) -> bool {
+    pub fn is_destructive(&self) -> bool {
         matches!(self, Self::Delete | Self::PurgeForever)
     }
 
@@ -224,7 +224,7 @@ impl RowCommand {
     /// arrives anyway -- from the pane's own ⋮, or a menu drawn a frame
     /// before a sync turned the record view-only.
     #[must_use]
-    pub(crate) fn writes_the_record(&self) -> bool {
+    pub fn writes_the_record(&self) -> bool {
         matches!(
             self,
             Self::SelectIcon
@@ -434,7 +434,7 @@ fn already_in_no_folder() -> &'static str {
 /// from it rather than repeating the word: that pane had `("Delete", "Delete
 /// this item")` typed into it, so the row menu and the kebab were two
 /// spellings of one label and a rename would have moved only one of them.
-pub(super) fn delete_label() -> &'static str {
+pub fn delete_label() -> &'static str {
     crate::i18n::t("list.delete")
 }
 
@@ -602,7 +602,7 @@ pub fn menu_entries(
 /// what a trashed item can do, and the one that is not the one being read is
 /// the one that goes stale. See `detail::draw_out_of_vault_read`, which maps
 /// each [`RowCommand`] here to the `DetailAction` it reports.
-pub(super) fn out_of_vault_entries_for(item: &VaultItem, out: OutOfVault) -> Vec<MenuEntry> {
+pub fn out_of_vault_entries_for(item: &VaultItem, out: OutOfVault) -> Vec<MenuEntry> {
     let mut entries = out_of_vault_entries(out);
     // **An `edit: false` record's Trash and Archive menus are empty**: every
     // entry here -- Restore, Delete forever, Unarchive -- writes the record
@@ -625,14 +625,14 @@ pub(super) fn out_of_vault_entries_for(item: &VaultItem, out: OutOfVault) -> Vec
 ///
 /// Pure, for [`menu_entries`]' reason: a decision made inside the popup's
 /// closure is one no test could reach.
-pub(super) fn empty_menu_footer(entries: &[MenuEntry]) -> Option<&'static str> {
+pub fn empty_menu_footer(entries: &[MenuEntry]) -> Option<&'static str> {
     entries.is_empty().then_some(super::detail::view_only_footer_text())
 }
 
 /// [`out_of_vault_entries_for`] without the item: the menu for an item this
 /// account may write, which is what the tests that compare the two menus
 /// compare.
-pub(super) fn out_of_vault_entries(out: OutOfVault) -> Vec<MenuEntry> {
+pub fn out_of_vault_entries(out: OutOfVault) -> Vec<MenuEntry> {
     match out {
         OutOfVault::Trash => vec![
             enabled_command(crate::i18n::t("list.restore"), RowCommand::Restore),
@@ -664,7 +664,7 @@ pub(super) fn out_of_vault_entries(out: OutOfVault) -> Vec<MenuEntry> {
 /// produces, and building it here is what puts it under the same
 /// [`RowCommand::is_destructive`] rule as every entry that does come from a
 /// list, instead of under a hand-rolled red of its own.
-pub(super) fn plain_command(label: &str, command: RowCommand) -> MenuCommand {
+pub fn plain_command(label: &str, command: RowCommand) -> MenuCommand {
     MenuCommand {
         label: label.to_string(),
         command,
@@ -716,7 +716,7 @@ fn enabled_command(label: &str, command: RowCommand) -> MenuEntry {
 /// A `false` here also keeps `EditDraft::may_unfile`'s reasoning intact: that
 /// form still withholds the option on its own rule, so the two surfaces agree
 /// on `bw serve` and the form is simply the stricter of the two on REST.
-pub(super) fn move_menu(item: &VaultItem, folders: &[Folder], may_unfile: bool) -> MoveMenu {
+pub fn move_menu(item: &VaultItem, folders: &[Folder], may_unfile: bool) -> MoveMenu {
     let assignable = assignable_folders(folders);
     if assignable.is_empty() && !may_unfile {
         return MoveMenu::Empty(no_assignable_folders());
@@ -1081,7 +1081,7 @@ fn draw_list_placeholder(ui: &mut egui::Ui, placeholder: ListPlaceholder) {
 const PLACEHOLDER_TITLE: tokens::Role = tokens::Role { size: 17.0, face: theme::BOLD, tracking_em: 0.0 };
 
 /// The list container's `gap: 6px`.
-pub(crate) const ROW_GAP: f32 = 4.0;
+pub const ROW_GAP: f32 = 4.0;
 /// The list container's `padding: 10px`.
 ///
 /// `pub(crate)` because the **Password health** screen takes this same column
@@ -1089,9 +1089,9 @@ pub(crate) const ROW_GAP: f32 = 4.0;
 /// one column and each spell their own `10.0` are two numbers that must agree,
 /// which is this codebase's standing defect. See
 /// `password_health::PANE_PADDING`.
-pub(crate) const LIST_PADDING: f32 = 14.0;
+pub const LIST_PADDING: f32 = 14.0;
 /// Spec 3.1's row list padding `4 14 14`: the top is the 4.
-pub(crate) const LIST_PADDING_TOP: f32 = 4.0;
+pub const LIST_PADDING_TOP: f32 = 4.0;
 
 /// The search field's own id.
 ///
@@ -1103,7 +1103,7 @@ pub(crate) const LIST_PADDING_TOP: f32 = 4.0;
 /// other reading a dead id that would simply never match.
 /// `ctrl_k_still_focuses_the_search_field_after_the_move` is what says the
 /// field really carries it.
-pub(crate) fn search_field_id() -> egui::Id {
+pub fn search_field_id() -> egui::Id {
     egui::Id::new("vault-search")
 }
 
@@ -1178,7 +1178,7 @@ const MODAL_SCRIM_AREAS: &[&str] = &[
 /// The rule is that the toast belongs to the topmost surface. A modal is
 /// topmost whenever one is up, so the pane stands down and the modal draws
 /// it; with no modal up the pane draws it as it always has.
-pub(crate) fn a_modal_is_up(ctx: &egui::Context) -> bool {
+pub fn a_modal_is_up(ctx: &egui::Context) -> bool {
     ctx.memory(|m| {
         MODAL_SCRIM_AREAS.iter().any(|name| {
             m.areas()
@@ -1802,7 +1802,7 @@ pub struct RowMarks<'a> {
 /// [`text_column_height`] has to measure exactly what [`item_row`] then
 /// draws; a size stated twice would drift. `pub(crate)` for the row geometry's
 /// reason: the Sent list's rows set their two lines in these.
-pub(crate) const TITLE_SIZE: f32 = 16.0;
+pub const TITLE_SIZE: f32 = 16.0;
 
 /// What one drawn row reports back to [`draw_item_list`].
 struct RowOutcome {
@@ -1850,7 +1850,7 @@ struct RowOutcome {
 /// kind still get the name's monogram -- `kind_mark::avatar` is the one place
 /// that branch is made, and its module doc carries why a card's tile is the
 /// generic card mark while `VISA` stays out on the trailing pill.
-pub(crate) fn row_tile(
+pub fn row_tile(
     ui: &mut egui::Ui,
     icon: Option<&egui::TextureHandle>,
     kind: ItemKind,
@@ -2094,7 +2094,7 @@ const NEW_BUTTON_SIZE: f32 = 34.0;
 
 /// The `+`'s own id: it paints no words to be found by, so the window's
 /// tests read its rect back off the context (`ctx.read_response`).
-pub(crate) fn new_button_id() -> egui::Id {
+pub fn new_button_id() -> egui::Id {
     egui::Id::new("vault-list-new")
 }
 
@@ -2230,7 +2230,7 @@ impl Entrance {
 
 /// A row's subtitle: a card's masked last four, or the login's username.
 /// Spec C §3: a trashed row says when it went, from `deletedDate`.
-pub(crate) fn deleted_line(item: &VaultItem, today: i64) -> Option<String> {
+pub fn deleted_line(item: &VaultItem, today: i64) -> Option<String> {
     let deleted = item.other.get("deletedDate")?.as_str()?;
     let days = (today - super::detail::date_days(deleted)?).max(0);
     Some(match days {
@@ -2240,7 +2240,7 @@ pub(crate) fn deleted_line(item: &VaultItem, today: i64) -> Option<String> {
     })
 }
 
-pub(crate) fn row_subtitle(item: &VaultItem) -> String {
+pub fn row_subtitle(item: &VaultItem) -> String {
     if let Some(line) = deleted_line(item, super::detail::today_days()) {
         return line;
     }
@@ -2252,7 +2252,7 @@ pub(crate) fn row_subtitle(item: &VaultItem) -> String {
 
 /// Whether `item` is a login with a passkey saved on it: what the Passkeys
 /// filter holds and the Passkey tag marks.
-pub(crate) fn has_passkey(item: &VaultItem) -> bool {
+pub fn has_passkey(item: &VaultItem) -> bool {
     item.login
         .as_ref()
         .and_then(|login| login.other.get("fido2Credentials"))
@@ -2262,7 +2262,7 @@ pub(crate) fn has_passkey(item: &VaultItem) -> bool {
 
 /// A row's tags, in spec 3.1's order: App, 2FA, Passkey, then View only and
 /// Shared.
-pub(crate) fn row_tags(item: &VaultItem, marks: RowMarks<'_>) -> Vec<kit::card::TagKind> {
+pub fn row_tags(item: &VaultItem, marks: RowMarks<'_>) -> Vec<kit::card::TagKind> {
     use kit::card::TagKind;
     let mut tags = Vec::with_capacity(5);
     if crate::vault_bridge::extract_app_match(item).is_some() {
@@ -2407,7 +2407,7 @@ fn drag_ghost(ui: &egui::Ui, name: &str) {
 /// `pub(super)` for [`move_menu`]'s reason: the detail pane's kebab draws the
 /// same [`MenuCommand`]s and must grey them, and state their reason, exactly
 /// as this does.
-pub(super) fn menu_command(ui: &mut egui::Ui, entry: &MenuCommand) -> bool {
+pub fn menu_command(ui: &mut egui::Ui, entry: &MenuCommand) -> bool {
     if menu_command_button(ui, entry).clicked() {
         ui.close();
         return true;
@@ -2439,7 +2439,7 @@ pub(super) fn menu_command(ui: &mut egui::Ui, entry: &MenuCommand) -> bool {
 /// not, takes the theme's hover exactly as its siblings do. See
 /// `detail::tests::the_pointer_tints_the_kebabs_delete_the_way_it_tints_its_siblings`,
 /// which is the assertion that keeps it that way.
-pub(super) fn menu_command_button(ui: &mut egui::Ui, entry: &MenuCommand) -> egui::Response {
+pub fn menu_command_button(ui: &mut egui::Ui, entry: &MenuCommand) -> egui::Response {
     // One row of the kit's menu: the red is the row's `danger` and nothing else
     // is touched, so every entry, red or not, takes the same hover wash. A row
     // is one line and the menu widens to it -- an entry is a name to click,
@@ -6639,12 +6639,12 @@ mod list_placeholder_paint_tests {
 
     const PANE_WIDTH: f32 = 390.0;
 
-    /// `true` for `mod NAME {`, `pub mod NAME {` and `pub(crate) mod NAME {`,
+    /// `true` for `mod NAME {`, `pub mod NAME {` and `pub mod NAME {`,
     /// and for nothing else. The same shape `foreground.rs` walks with,
     /// deliberately exact rather than a `starts_with`: a whole module written
     /// on one line is not a module opener as far as this walk is concerned.
     fn is_module_opener(line: &str) -> bool {
-        let t = line.strip_prefix("pub(crate) ").unwrap_or(line);
+        let t = line.strip_prefix("pub ").unwrap_or(line);
         let t = t.strip_prefix("pub ").unwrap_or(t);
         let Some(rest) = t.strip_prefix("mod ") else {
             return false;
@@ -6885,7 +6885,8 @@ mod list_placeholder_paint_tests {
     /// anything about whether this list's fetch is still running.
     #[test]
     fn the_window_passes_this_lists_own_failure_and_not_the_bands() {
-        let raw = include_str!("mod.rs");
+        // `draw_item_list`'s real call site is the Windows window's.
+        let raw = include_str!("../../vault_window/mod.rs");
 
         // **The presence pin reads the production half; the absence pin below
         // reads the whole file.** Deliberately two different sources, because
@@ -7504,7 +7505,8 @@ mod keyboard_selection_tests {
     /// file is scanned without this test changing. The same shape
     /// `debug_leak_guard` and `send_ui` already use.
     fn crate_sources() -> Vec<(String, String)> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The whole tree, both crates: a modal anywhere can sit over this list.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut out = Vec::new();
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {

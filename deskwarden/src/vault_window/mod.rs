@@ -5,32 +5,36 @@
 //! (`draw_window_chrome`/`round_window_corners`) rather than duplicating
 //! it -- both are already `pub fn` there for exactly this reason.
 
-pub mod delete_modal;
-pub mod detail;
-pub mod detail_edit;
+pub use deskwarden_ui::vault_window::delete_modal;
+pub use deskwarden_ui::vault_window::detail;
+pub use deskwarden_ui::vault_window::detail_edit;
 pub mod detail_slide;
-pub mod folder_modal;
+pub use deskwarden_ui::vault_window::folder_modal;
 pub mod generator_screen;
 pub mod icon_modal;
 pub mod import_formats;
 pub mod import_ui;
-pub mod item_list;
-pub mod new_item_modal;
-pub mod password_health;
+pub use deskwarden_ui::vault_window::item_list;
+pub use deskwarden_ui::vault_window::new_item_modal;
+pub use deskwarden_ui::vault_window::password_health;
 pub mod preflight;
-pub mod record_ui;
+pub use deskwarden_ui::vault_window::record_ui;
 pub mod rehearsal;
-pub mod relative_time;
-pub mod send_ui;
+/// Tests of the shared screens that need this app; test-only by its own
+/// `#![cfg(test)]`.
+mod screen_app_tests;
+pub use deskwarden_ui::vault_window::relative_time;
+pub use deskwarden_ui::vault_window::send_ui;
 /// Personal sharing: the Share dialog, the people on a record, share rows in Sent and received records in Shared with me.
-pub mod share_ui;
-pub mod sequence_builder;
-pub mod sign_in_steps;
+pub use deskwarden_ui::vault_window::share_ui;
+pub use deskwarden_ui::vault_window::sequence_builder;
+pub use deskwarden_ui::vault_window::sign_in_steps;
 pub mod trash_modal;
-pub mod sidebar;
+pub use deskwarden_ui::vault_window::sidebar;
+pub use deskwarden_ui::vault_window::{is_safe_web_url, ModalSubject, LIST_WIDTH, LOADING_FRAME_INTERVAL, SIDEBAR_WIDTH};
 pub use crate::kit::splash;
 pub mod totp_add;
-pub mod top_bar;
+pub use deskwarden_ui::vault_window::top_bar;
 
 use crate::bw_serve::{self, readiness_schedule, wait_for_vault_ready, READINESS_DEADLINE};
 use crate::clipboard::ClearTrigger;
@@ -38,7 +42,7 @@ use crate::fill_stats::FillStats;
 use crate::login_ui::round_window_corners;
 use crate::settings::AutoLock;
 use crate::theme;
-use crate::vault_bridge::{Folder, ItemKind, VaultError, VaultItem};
+use crate::vault_bridge::{Folder, VaultError, VaultItem};
 use crate::vault_cache::{PopulateOutcome, VaultCache, VaultEra, VaultSnapshot, VaultUnavailable};
 use detail::{draw_detail_read, DetailAction, LaunchPlan, TotpState};
 use detail_edit::{draw_detail_edit, EditAction, EditDraft};
@@ -64,95 +68,7 @@ fn auto_lock_off_label() -> &'static str {
     crate::i18n::t("vault.auto_lock_off")
 }
 
-/// What a modal shows about the item it is asking about: **the very row the
-/// results list draws for it** -- the item's own tile, its name, and its
-/// username under the name.
-///
-/// # Why a copy, and never a borrow
-///
-/// [`delete_modal::DeleteConfirmState`] and
-/// [`icon_modal::IconPickState`] each carry one of these, and both hold it by
-/// value for the reason their ids are ids and not items: a modal is open
-/// across frames, a sync can replace the snapshot under it, and a card
-/// holding `&VaultItem` would be holding a row that no longer exists. Every
-/// field here is owned -- including the [`egui::TextureHandle`], which is a
-/// reference-counted handle to the icon cache's texture and costs a pointer
-/// to keep alive, not a copy of the picture.
-///
-/// # Why it lives here and not in `theme`
-///
-/// The branch it carries is a decision about vault items: the favicon when
-/// the icon cache has one, the item's KIND mark when it does not, and the
-/// name's monogram when the kind has no mark of its own. `theme` knows
-/// nothing about [`crate::vault_bridge::ItemKind`] and is under `item_list`
-/// in the dependency order, so it draws the LINE -- the tile's size, the two
-/// type sizes, the gap -- and takes what goes in the tile as a closure. This
-/// is the one place that closure is written, which is the same rule
-/// `theme::modal_card` exists to enforce one level up: a layout written out
-/// again at every call site is a design that drifts one modal at a time.
-///
-/// `kind_mark::avatar` is in turn the one place the kind-versus-monogram half
-/// of the branch is made, so this reproduces neither of the two decisions
-/// `item_list::item_row` makes -- it calls both of them.
-pub struct ModalSubject {
-    name: String,
-    /// The login's username, or `""` for an item that has no login block at
-    /// all. Empty rather than `Option`, because that is the shape
-    /// `item_row` reads it in and `crate::kit::pills::modal_subject` answers to.
-    username: String,
-    kind: ItemKind,
-    icon: Option<egui::TextureHandle>,
-}
 
-impl ModalSubject {
-    /// Copies out of `item` everything the card will draw, at the moment the
-    /// modal opens.
-    ///
-    /// `icon` is the caller's `icons.textures.get(item.id.as_str())` -- the
-    /// same lookup the row and the detail header make, passed in rather than
-    /// made here for the reason the modals do not read the vault: this runs
-    /// where the cache is in hand, and the card that draws it runs where
-    /// nothing is.
-    pub fn of(item: &VaultItem, icon: Option<&egui::TextureHandle>) -> Self {
-        Self {
-            name: item.name.clone(),
-            username: item
-                .login
-                .as_ref()
-                .and_then(|l| l.username.as_deref())
-                .unwrap_or_default()
-                .to_string(),
-            kind: ItemKind::of(item),
-            icon: icon.cloned(),
-        }
-    }
-
-    /// The item's name, for the one caller that needs the words rather than
-    /// the line -- a refusal sentence naming what could not be deleted.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Draws the line.
-    ///
-    /// Never emphasized: `item_row`'s `selected` argument is what turns a
-    /// tile's edge blue, and on a card there is nothing to be selected
-    /// against -- the modal is about exactly one item, so a treatment that
-    /// distinguishes it from its neighbours has no neighbours to do it among.
-    pub fn draw(&self, ui: &mut egui::Ui) {
-        crate::kit::pills::modal_subject(ui, &self.name, &self.username, |ui, size| match &self.icon {
-            // `avatar_artwork_tile` then `avatar_image`, which is
-            // `item_row`'s pair and not a second way of saying it: the tile
-            // is drawn unfilled and the artwork fills it, clipped to the
-            // tile's own radius, with the border re-drawn on top.
-            Some(texture) => {
-                let tile = crate::kit::pills::artwork_tile(ui, size, false);
-                crate::kit::pills::artwork_image(ui, tile, texture, false);
-            }
-            None => crate::kind_mark::avatar(ui, self.kind, &self.name, size, false),
-        });
-    }
-}
 
 /// Which auto-lock policy a frame of the open window must honour.
 ///
@@ -291,8 +207,6 @@ pub(crate) const WINDOW_TITLE: &str = "Deskwarden";
 /// appearing somewhere else (see `login_ui::vault_skeleton`). Copies of these
 /// three numbers over there would be three numbers that drift.
 pub(crate) const WINDOW_SIZE: [f32; 2] = [1280.0, 820.0];
-pub(crate) const SIDEBAR_WIDTH: f32 = 252.0;
-pub(crate) const LIST_WIDTH: f32 = 380.0;
 
 /// The detail pane's width once it has finished coming in: everything the
 /// window has that the sidebar and the item list do not.
@@ -343,10 +257,6 @@ const TOTP_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// closure, above every early return; see the call site.
 const FRAME_INTERVAL: Duration = Duration::from_millis(500);
 
-/// The tighter cadence the loading body asks for on top of [`FRAME_INTERVAL`],
-/// so the spinner animates smoothly and a landed load is painted promptly.
-/// Roughly one 60Hz refresh.
-const LOADING_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 /// The cadence the camera preview asks for on top of [`FRAME_INTERVAL`],
 /// while `totp_add`'s webcam stage is on screen.
@@ -9192,6 +9102,31 @@ pub mod landing {
     }
 }
 
+/// Tells the shared screens how this app does what only Windows can: copy a
+/// secret, read the time zone and the regional date format, and list the open
+/// windows. Idempotent; the first call wins.
+pub fn install_windows_seams() {
+    deskwarden_ui::copy::install(crate::clipboard::copy_secret);
+    deskwarden_ui::local_time::install_zone(|utc| {
+        use crate::local_time::LocalOffset as _;
+        crate::local_time::SystemZone.offset_millis_at(utc)
+    });
+    deskwarden_ui::i18n::install_day_time(crate::i18n::day_time);
+    detail_edit::install_running_apps(|| {
+        crate::window_list::list_windows(std::process::id())
+            .into_iter()
+            .map(|w| detail_edit::AppWindowRow {
+                title: w.title,
+                exe_name: w.exe_name,
+                exe_path: w.exe_path,
+                hosted: w.hosted,
+                pid: w.pid,
+                hwnd: w.hwnd,
+            })
+            .collect()
+    });
+}
+
 /// Opens the vault window in its OWN event loop and blocks until it's closed
 /// (the X/window-close path) or locked (the `Lock` button or the auto-lock
 /// timer).
@@ -9224,6 +9159,7 @@ pub fn run(
     // to keep its window in the daemon.
     initial_search: String,
 ) -> VaultWindowResult {
+    install_windows_seams();
     // A window that opens on an open vault is a vault with no lock to explain.
     crate::lock_reason::forget_current();
     // **`build_frame_with_search`, not `build_frame`**, because this host has
@@ -15936,20 +15872,6 @@ fn apply_icon_write(
     favicon_requested.remove(&saved.id);
 }
 
-/// True when `url` is safe to hand off to the shell to open: an `http://`
-/// or `https://` URL (case-insensitive scheme), nothing else. This is
-/// defense in depth alongside `webbrowser_open`'s use of `ShellExecuteW`
-/// (which, unlike the `cmd.exe /C start` invocation it replaced, isn't
-/// vulnerable to shell-metacharacter injection in the first place) -- the
-/// URL here is vault data, reachable from shared/imported collections and
-/// not just what the user typed themselves, so a `javascript:`/`file:`/
-/// no-scheme value is rejected outright rather than trusted to be a normal
-/// web link.
-fn is_safe_web_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
-}
 
 /// Opens `url` in the user's default browser. Uses `ShellExecuteW` rather
 /// than the previous `std::process::Command::new("cmd").args(["/C",
@@ -40252,7 +40174,7 @@ mod send_create_wiring {
             "control: the crate walk found only {} source files, which is not this crate",
             files.len()
         );
-        for required in ["vault_window/mod.rs", "vault_window/record_ui.rs", "send.rs"] {
+        for required in ["vault_window/mod.rs", "ui/vault_window/record_ui.rs", "send.rs"] {
             assert!(
                 files.iter().any(|(p, _)| p == required),
                 "control: the crate walk never reached {required:?}, so a blocking receive \
@@ -40399,8 +40321,11 @@ mod send_create_wiring {
         own_production()
             .lines()
             .filter_map(|line| {
-                line.trim()
-                    .strip_prefix("pub mod ")
+                let line = line.trim();
+                // A screen that moved to `deskwarden-ui` is re-exported here
+                // under its old name, and is still one of this window's.
+                line.strip_prefix("pub mod ")
+                    .or_else(|| line.strip_prefix("pub use deskwarden_ui::vault_window::"))
                     .and_then(|rest| rest.strip_suffix(';'))
             })
             .filter(|name| !name.contains(' '))
@@ -40483,9 +40408,11 @@ mod send_create_wiring {
         );
 
         for module in &modules {
+            // In this window's folder, or in the look's for a screen that moved.
             let own = format!("vault_window/{module}.rs");
+            let moved = format!("ui/vault_window/{module}.rs");
             assert!(
-                files.iter().any(|(path, _)| path == &own),
+                files.iter().any(|(path, _)| path == &own || path == &moved),
                 "control: {own:?} is declared but the crate walk never reached it, so the \
                  search below would call it unreachable for the wrong reason"
             );
@@ -40541,9 +40468,13 @@ mod send_create_wiring {
     fn declared_draw_functions() -> Vec<(String, String, String)> {
         let mut out = Vec::new();
         for module in declared_ui_modules() {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/vault_window")
-                .join(format!("{module}.rs"));
+            let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vault_window");
+            let moved = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/vault_window");
+            let path = [here, moved]
+                .into_iter()
+                .map(|dir| dir.join(format!("{module}.rs")))
+                .find(|path| path.exists())
+                .unwrap_or_else(|| panic!("`{module}` is in neither the window's folder nor the look's"));
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("cannot read {path:?}: {e}"));
             let code = send_delete_wiring::code_braces_only(production_half(&text));
@@ -40829,8 +40760,8 @@ mod send_create_wiring {
         // `DetailMode`s -- `Edit` and `Sequence` -- so the window is showing
         // one or the other or neither, never both.
         const SCREENS: [&str; 2] = [
-            "vault_window/sequence_builder.rs",
-            "vault_window/detail_edit.rs",
+            "ui/vault_window/sequence_builder.rs",
+            "ui/vault_window/detail_edit.rs",
         ];
         let elsewhere: Vec<String> = every_source_file()
             .into_iter()
@@ -41004,7 +40935,7 @@ mod send_create_wiring {
         // `T` is told this constant may move rather than left guessing.
         let detail = every_source_file()
             .into_iter()
-            .find(|(path, _)| path == "vault_window/detail.rs")
+            .find(|(path, _)| path == "ui/vault_window/detail.rs")
             .map(|(_, text)| code_without_comments(&text))
             .expect("the crate walk did not reach detail.rs");
         assert!(

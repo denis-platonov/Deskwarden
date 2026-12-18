@@ -17050,10 +17050,11 @@ mod tests {
                 }
                 // `src/a/b.rs` publishes as `a::b`, `src/a.rs` as `a`. What lives
                 // in `src/core/` is the same module to this binary: the library
-                // re-exports it under its old name.
+                // re-exports it under its old name, and so is `src/ui/`'s.
                 let relative = path.strip_prefix(&src).unwrap();
                 let module = relative
                     .strip_prefix("core")
+                    .or_else(|_| relative.strip_prefix("ui"))
                     .unwrap_or(relative)
                     .with_extension("")
                     .to_string_lossy()

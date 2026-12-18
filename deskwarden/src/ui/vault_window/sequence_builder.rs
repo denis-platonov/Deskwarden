@@ -48,7 +48,6 @@
 //! **The hatch on the password step.** [`super::detail_edit`] argues that one
 //! at length: the colour carries the meaning and egui has no tiling brush.
 
-use crate::app_identity::AppIdentityCache;
 use crate::key_sequence::{self, FieldRef, ResolveSource, Token};
 use crate::kit::modal::{Dialog, ModalOutcome};
 use crate::theme;
@@ -64,7 +63,7 @@ use std::time::Duration;
 
 /// One ACT of a sequence: the unit 4a's timing strip draws a bar for.
 ///
-/// **Not a row and not a [`crate::injector::sequence::Step`]**, which is the
+/// **Not a row and not a [`crate::key_plan::Step`]**, which is the
 /// same distinction [`detail_edit::SequenceTally::steps`] argues: a
 /// `{DELAY=n}` is a row and no act, a run of text either side of a
 /// `{USERNAME}` is three rows and one act, and the runner chops a long text
@@ -191,26 +190,26 @@ pub struct TimingSpan {
 /// **Every duration comes off the runner's own plan** and none is computed
 /// here. The plan's `Step`s are merged back into acts -- adjacent
 /// `Step::Text`s are one act, which is the inverse of the burst chunking
-/// [`crate::injector::sequence::plan`] applies -- and then paired, in order,
+/// [`crate::key_plan::plan`] applies -- and then paired, in order,
 /// with [`acts`]. If the two ever disagree in length this answers `None`
 /// rather than drawing a strip whose bars are labelled with the wrong acts.
 ///
-/// The [`Plan`](crate::injector::sequence::Plan) is read and dropped inside
+/// The [`Plan`](crate::key_plan::Plan) is read and dropped inside
 /// this function; its `Drop` wipes the plaintext it copied. Nothing it held
 /// reaches the return value: a span carries a label built from the TOKENS.
 pub fn timing_spans(sequence: &str, source: &ResolveSource<'_>) -> Option<Vec<TimingSpan>> {
     let tokens = detail_edit::sequence_view(sequence).tokens;
-    let values = crate::injector::sequence::Resolved {
+    let values = crate::key_plan::Resolved {
         username: source.username,
         password: source.password,
         totp: detail_edit::edit_time_totp(source.totp),
         custom: source.custom.clone(),
     };
-    let plan = crate::injector::sequence::plan(&tokens, &values).ok()?;
+    let plan = crate::key_plan::plan(&tokens, &values).ok()?;
     let mut lengths: Vec<Duration> = Vec::new();
     let mut last_was_text = false;
     for step in plan.steps() {
-        let is_text = matches!(step, crate::injector::sequence::Step::Text { .. });
+        let is_text = matches!(step, crate::key_plan::Step::Text { .. });
         if is_text && last_was_text {
             if let Some(last) = lengths.last_mut() {
                 *last += step.projected();
@@ -312,7 +311,7 @@ pub struct Check {
 /// **Every one of these is a statement this crate can stand behind**, which is
 /// why there are three and not the six a plausible-looking card would have.
 /// The one `Fact` is an enforcement that really exists --
-/// [`crate::injector::sequence::plan`] emits no step for an empty text run --
+/// [`crate::key_plan::plan`] emits no step for an empty text run --
 /// and the two others are properties of the token list that can be read off it
 /// without guessing.
 ///
@@ -1003,7 +1002,7 @@ pub fn draw_sequence_builder(
     palette: &[FieldRef],
     source: &ResolveSource<'_>,
     item_icon: Option<&egui::TextureHandle>,
-    apps: &mut AppIdentityCache,
+    apps: &mut dyn crate::app_names::AppNames,
 ) -> BuilderAction {
     let p = crate::kit::tokens::palette(ui.ctx());
     let ctx = ui.ctx().clone();
@@ -1019,7 +1018,7 @@ pub fn draw_sequence_builder(
         let label = apps.known_label(&ctx, &draft.app.path, &draft.app.process);
         if label.pending {
             // A channel is not input, and egui does not repaint for one.
-            ctx.request_repaint_after(AppIdentityCache::POLL_INTERVAL);
+            ctx.request_repaint_after(crate::app_names::POLL_INTERVAL);
         }
         label.icon.cloned()
     };
@@ -1391,7 +1390,7 @@ enum BandBeside<'a> {
 /// **The tile shows the real artwork when there is any**, and the monogram
 /// only as the fallback: the item's favicon, which the read pane's header
 /// under the scrim was drawing a click ago, and the program's own icon, which
-/// [`crate::app_identity::AppIdentityCache`] resolved for the edit form's app
+/// [`crate::app_names::AppIdentityCache`] resolved for the edit form's app
 /// row. Through `kit::avatar::tile` and `kit::avatar::tile`,
 /// as that row draws it: the artwork and the monogram are the same tile, at
 /// the same size, with the same edge, and only the contents differ. 4a fills
@@ -3777,7 +3776,7 @@ mod tests {
                 custom: Vec::new(),
                 totp: &totp,
             };
-            let mut apps = AppIdentityCache::default();
+            let mut apps = crate::app_names::AppIdentityCache::default();
             let mut action = BuilderAction::None;
             let input = egui::RawInput { modifiers, ..self.input(&[event]) };
             let _ = self.ctx.run_ui(input, |ui| {
@@ -3802,7 +3801,7 @@ mod tests {
                 custom: Vec::new(),
                 totp: &totp,
             };
-            let mut apps = AppIdentityCache::default();
+            let mut apps = crate::app_names::AppIdentityCache::default();
             let output = self.ctx.run_ui(input, |ui| {
                 let _ = draw_sequence_builder(
                     ui,

@@ -398,7 +398,7 @@ impl HealthFilter {
 /// would have no way to tell which of the two was lying -- exactly the
 /// argument the module docs make for having one weakness rule and two
 /// surfaces.
-pub(crate) fn password_of(item: &VaultItem) -> Option<&str> {
+pub fn password_of(item: &VaultItem) -> Option<&str> {
     item.login
         .as_ref()
         .and_then(|login| login.password.as_ref())
@@ -1759,7 +1759,7 @@ mod tests {
         // in `crate::breach`, so banning them means something. A needle that
         // had drifted would ban nothing and this guard would be vacuous.
         let breach = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/breach.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("breach.rs"),
         )
         .expect("breach.rs is readable");
         for real in ["fn check_prefix", "fn build_agent", "struct BreachCache", "fn split_hash"] {
@@ -1789,7 +1789,7 @@ mod tests {
     /// that wants to look at the file as written.
     fn own_source() -> String {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/vault_window/password_health.rs");
+            .join("vault_window/password_health.rs");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("cannot read {path:?}: {e}"));
         let marker = "#[cfg(test)]";
@@ -2211,7 +2211,7 @@ mod tests {
         // The row and the nav section are named in the English catalog now
         // (`prefs.breach_label`, `prefs.section_breaches`), which `prefs_ui.rs`
         // reads by key; the catalog is where their words live.
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/en.txt");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales/en.txt");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("cannot read {path:?}: {e}"));
         let label = breach_setting_location()
