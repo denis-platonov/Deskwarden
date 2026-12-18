@@ -7,7 +7,8 @@ name = "deskwarden-mac"
 #
 # It lives inside the app's `src/` for the core's reason: the source guards
 # walk `src/` off disk. It compiles on Windows too, where its tests also run;
-# only the pasteboard is macOS-only.
+# only the pasteboard, the browser and Touch ID are macOS-only. On a Mac it links
+# the Swift that scripts/mac/touch-id.sh builds: set RUSTFLAGS as it says.
 #
 # NOT a default member of the workspace, so the Windows build and release
 # never build it. Ask for it: `cargo test -p deskwarden-mac`.
@@ -30,6 +31,10 @@ path = "main.rs"
 [[example]]
 name = "mac_demo"
 path = "examples/mac_demo.rs"
+
+[[example]]
+name = "touch_probe"
+path = "examples/touch_probe.rs"
 
 [dependencies]
 deskwarden-core = { path = "../core" }

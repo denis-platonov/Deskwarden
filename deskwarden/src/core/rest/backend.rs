@@ -466,6 +466,14 @@ impl RestBackend {
         self.keys_only().map(|_| ())
     }
 
+    /// Writes the login as it is now into `store`. The server may hand out a
+    /// new refresh token whenever it renews the session, so a login stored
+    /// once at sign-in can go stale; the Mac app stores it again after each
+    /// read. `Ok(false)` when there is nothing that could be stored.
+    pub fn store_login(&self, store: &crate::user_key_store::UserKeyStore) -> std::io::Result<bool> {
+        store.save(&self.locked())
+    }
+
     /// The sharing engine, for tests and for `VaultBackend::sharing`.
     #[must_use]
     pub fn sharing_engine(&self) -> Arc<crate::rest::sharing::Sharing> {

@@ -2,6 +2,7 @@
 //!
 //! * [`sign_in`]: which server, and what is remembered between launches.
 //! * [`session`]: the worker that talks to the server and holds the keys.
+//! * [`touch`]: unlocking with Touch ID.
 //! * [`clip`]: copying, and taking it back.
 //! * [`icons`]: the websites' pictures.
 //! * [`pane`]: the open item, in the shared details and edit screens.
@@ -18,5 +19,6 @@ pub mod look;
 pub mod pane;
 pub mod session;
 pub mod sign_in;
+pub mod touch;
 pub mod vault_view;
 pub mod window;

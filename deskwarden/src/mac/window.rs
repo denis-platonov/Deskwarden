@@ -1,8 +1,8 @@
 //! The window: which screen is up, what the worker answered, and when the
 //! vault locks itself.
 //!
-//! Locking drops everything: the items, the keys and the session. Nothing
-//! secret is kept on the Mac yet, so unlocking is signing in again.
+//! Locking drops everything: the items, the keys and the session. Unlocking is
+//! signing in again, or Touch ID where the user has set it up.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -11,12 +11,13 @@ use deskwarden_ui::kit::{select, splash, toast};
 use eframe::egui::{self, Ui};
 use zeroize::Zeroizing;
 
-use crate::auth_view::{self, CodeAsk, CodeForm, SignInForm, Spot};
+use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::session::{Worker, WorkerAsk, WorkerTold};
 use crate::sign_in::{server_address, Remembered};
+use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, OpenItem, Sync, VaultAsk, VaultScreen};
 
 /// The vault locks itself after this long without a key or the pointer.
@@ -31,6 +32,11 @@ pub struct MacWindow {
     worker: Worker,
     clip: Clip,
     icons: SiteIcons,
+    touch: TouchId,
+    /// This sign-in was asked to set Touch ID up.
+    setting_up_touch: bool,
+    /// The window has just opened: ask for a finger without being told to.
+    ask_for_finger: bool,
     remembered: Remembered,
     store: Option<PathBuf>,
     screen: MacScreen,
@@ -50,15 +56,19 @@ enum MacScreen {
 impl MacWindow {
     /// `store` is the file the server and email are remembered in; `None`
     /// remembers nothing.
-    pub fn new(ctx: &egui::Context, store: Option<PathBuf>, clip: Clip) -> Self {
+    pub fn new(ctx: &egui::Context, store: Option<PathBuf>, clip: Clip, touch: TouchId) -> Self {
         look::apply(ctx);
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
+        let offer = offer(&touch, &remembered);
         let (waker, icon_waker) = (ctx.clone(), ctx.clone());
         Self {
-            worker: Worker::start(move || waker.request_repaint()),
+            worker: Worker::start(touch.clone(), move || waker.request_repaint()),
             icons: SiteIcons::start(move || icon_waker.request_repaint()),
             clip,
-            screen: MacScreen::SignIn(SignInForm::starting_with(&remembered, None)),
+            screen: MacScreen::SignIn(SignInForm::starting_with(&remembered, offer, None)),
+            touch,
+            setting_up_touch: false,
+            ask_for_finger: offer == TouchOffer::Unlock,
             remembered,
             store,
             last_active: SystemTime::now(),
@@ -69,11 +79,20 @@ impl MacWindow {
 
     /// Fills in the sign-in form and submits it.
     pub fn sign_in(&mut self, server: &str, email: &str, password: &str) {
+        self.fill_in(server, email, password, false);
+    }
+
+    /// [`Self::sign_in`], setting Touch ID up as well.
+    pub fn sign_in_setting_up_touch(&mut self, server: &str, email: &str, password: &str) {
+        self.fill_in(server, email, password, true);
+    }
+
+    fn fill_in(&mut self, server: &str, email: &str, password: &str, set_up_touch: bool) {
         if let MacScreen::SignIn(form) = &mut self.screen {
             form.server = server.to_string();
             form.email = email.to_string();
             form.password = password.to_string();
-            self.submit_sign_in();
+            self.submit_sign_in(set_up_touch);
         }
     }
 
@@ -105,7 +124,9 @@ impl MacWindow {
         self.worker.forget();
         self.icons.forget();
         self.opening = false;
-        self.screen = MacScreen::SignIn(SignInForm::starting_with(&self.remembered, why.map(str::to_string)));
+        self.setting_up_touch = false;
+        let offer = offer(&self.touch, &self.remembered);
+        self.screen = MacScreen::SignIn(SignInForm::starting_with(&self.remembered, offer, why.map(str::to_string)));
     }
 
     /// Answers from the worker, and the idle lock. Runs even while the window
@@ -138,6 +159,20 @@ impl MacWindow {
     fn hear(&mut self, told: WorkerTold) {
         match (told, &mut self.screen) {
             (WorkerTold::Opening, _) => self.opening = true,
+            (WorkerTold::TouchKept(kept), _) => {
+                if std::mem::take(&mut self.setting_up_touch) && !kept {
+                    self.say = Some("Touch ID couldn't be set up on this Mac".into());
+                }
+                self.remembered.touch = kept;
+                self.remember();
+                if let MacScreen::SignIn(form) = &mut self.screen {
+                    form.touch = offer(&self.touch, &self.remembered);
+                }
+            }
+            (WorkerTold::TouchEnded(TouchEnd::Cancelled), MacScreen::SignIn(form)) => form.rest(),
+            (WorkerTold::TouchEnded(TouchEnd::Failed), MacScreen::SignIn(form)) => {
+                form.fail(Spot::Anywhere, "Touch ID didn't unlock your vault. Try again, or use your vault password.");
+            }
             (WorkerTold::Unlocked(vault), _) => {
                 self.opening = false;
                 self.last_active = SystemTime::now();
@@ -215,7 +250,26 @@ impl MacWindow {
         }
     }
 
-    fn submit_sign_in(&mut self) {
+    fn remember(&self) {
+        if let Some(Err(e)) = self.store.as_deref().map(|path| self.remembered.save(path)) {
+            log::warn!("the server and email could not be remembered: {e}");
+        }
+    }
+
+    fn unlock_with_touch(&mut self) {
+        let MacScreen::SignIn(form) = &mut self.screen else { return };
+        if form.busy || !form.locked || form.touch != TouchOffer::Unlock {
+            return;
+        }
+        form.busy = true;
+        form.trouble = None;
+        let Remembered { server, email, device, .. } = self.remembered.clone();
+        self.worker.ask(WorkerAsk::Touch { server, email, device });
+    }
+
+    /// `set_up_touch` also leaves a login for Touch ID, as does having set it
+    /// up before for this account.
+    fn submit_sign_in(&mut self, set_up_touch: bool) {
         let MacScreen::SignIn(form) = &mut self.screen else { return };
         if form.busy {
             return;
@@ -234,13 +288,12 @@ impl MacWindow {
         form.busy = true;
         form.trouble = None;
         let password = Zeroizing::new(std::mem::take(&mut form.password));
-        self.remembered.server.clone_from(&server);
-        self.remembered.email.clone_from(&email);
-        if let Some(Err(e)) = self.store.as_deref().map(|path| self.remembered.save(path)) {
-            log::warn!("the server and email could not be remembered: {e}");
-        }
+        self.remembered.signing_in(&server, &email);
+        self.remember();
+        self.setting_up_touch = set_up_touch;
+        let keep = set_up_touch || self.remembered.touch;
         let device = self.remembered.device.clone();
-        self.worker.ask(WorkerAsk::SignIn { server, email, device, password });
+        self.worker.ask(WorkerAsk::SignIn { server, email, device, password, keep });
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
@@ -252,9 +305,15 @@ impl MacWindow {
         select::protect_copies(ui.ctx(), clip::copy_selected);
         match &mut self.screen {
             MacScreen::SignIn(form) => {
-                if auth_view::sign_in(ui, form) {
-                    self.submit_sign_in();
+                match auth_view::sign_in(ui, form) {
+                    Some(SignInAsk::Submit) => self.submit_sign_in(false),
+                    Some(SignInAsk::SubmitAndSetUpTouch) => self.submit_sign_in(true),
+                    Some(SignInAsk::Touch) => self.unlock_with_touch(),
+                    Some(SignInAsk::TouchOff) => self.worker.ask(WorkerAsk::TouchOff),
+                    None if self.ask_for_finger => self.unlock_with_touch(),
+                    None => {}
                 }
+                self.ask_for_finger = false;
             }
             MacScreen::Code(form) => {
                 let ask = auth_view::code(ui, form);
@@ -298,6 +357,16 @@ impl MacWindow {
     }
 }
 
+/// Unlocking with Touch ID needs a finger to ask for, an account it was set up
+/// for, and the login that was kept then.
+fn offer(touch: &TouchId, remembered: &Remembered) -> TouchOffer {
+    match (touch.ready(), remembered.touch && touch.holds_a_login()) {
+        (false, _) => TouchOffer::No,
+        (true, false) => TouchOffer::SetUp,
+        (true, true) => TouchOffer::Unlock,
+    }
+}
+
 impl eframe::App for MacWindow {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.keep_house(ctx);
@@ -317,6 +386,8 @@ mod tests {
     use super::*;
     use crate::clip::tests::{over, TestBoard};
     use crate::session::tests::{vault_server, PASSWORD};
+    use deskwarden_core::at_rest::TEST_AT_REST;
+    use deskwarden_core::test_scratch::ScratchDir;
     use deskwarden_core::i18n::t;
     use deskwarden_core::rest::api::SecondFactor;
     use deskwarden_core::rest::backend::fixtures;
@@ -346,10 +417,14 @@ mod tests {
 
     impl TestWindow {
         fn locked(ciphers: &[serde_json::Value]) -> Self {
+            Self::locked_with(ciphers, TouchId::system(None), None)
+        }
+
+        fn locked_with(ciphers: &[serde_json::Value], touch: TouchId, store: Option<PathBuf>) -> Self {
             let server = vault_server(ciphers);
             let ctx = egui::Context::default();
             let board = TestBoard::default();
-            let window = MacWindow::new(&ctx, None, over(&board, Duration::from_secs(60)));
+            let window = MacWindow::new(&ctx, store, over(&board, Duration::from_secs(60)), touch);
             let mut run = Self { ctx, window, board, time: 0.0, _server: server };
             run.settle();
             run
@@ -605,5 +680,69 @@ mod tests {
         let said = run.place(t("login.err_bad_credentials"));
         assert!(said.top() > run.place(t("login.master_password_label")).top());
         assert!(said.bottom() < run.place(t("login.server_label")).top());
+    }
+
+    #[test]
+    fn touch_id_is_not_offered_where_there_is_none() {
+        let mut run = TestWindow::unlocked(&[]);
+        run.window.lock(None);
+        run.settle();
+        assert!(run.sees(t("login.unlock")), "control: the lock screen");
+        assert!(!run.sees("Unlock and set up Touch ID") && !run.sees("Unlock with Touch ID"));
+    }
+
+    #[test]
+    fn touch_id_is_set_up_with_the_password_unlocks_and_can_be_stopped() {
+        let dir = ScratchDir::new("mac-touch-window");
+        let touch = TouchId::pretend(TEST_AT_REST, dir.path().join(crate::touch::FILE_NAME));
+        let mut run = TestWindow::locked_with(&[open_one()], touch.clone(), None);
+        assert!(run.sees("Log in and set up Touch ID"));
+        let url = run._server.url();
+        run.window.sign_in_setting_up_touch(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        assert!(run.window.remembered.touch && touch.holds_a_login());
+
+        run.window.lock(None);
+        run.settle();
+        let MacScreen::SignIn(form) = &run.window.screen else { panic!("not the lock screen") };
+        assert!(!form.busy, "locking must not ask for a finger by itself");
+        run.click("Unlock with Touch ID");
+        run.until(|w| w.is_unlocked());
+
+        // Typing the password instead leaves Touch ID as it was.
+        run.window.lock(None);
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        assert!(run.window.remembered.touch && touch.holds_a_login());
+
+        run.window.lock(None);
+        run.settle();
+        run.click("Stop using Touch ID");
+        run.until(|w| !w.remembered.touch);
+        assert!(!touch.holds_a_login());
+        run.settle();
+        assert!(run.sees("Unlock and set up Touch ID"));
+    }
+
+    #[test]
+    fn opening_the_app_asks_for_a_finger_once() {
+        let dir = ScratchDir::new("mac-touch-window");
+        let (store, file) = (dir.path().join("remembered.json"), dir.path().join(crate::touch::FILE_NAME));
+        let touch = crate::touch::tests::refused(file);
+        assert!(touch.store().unwrap().store_a_fixture_key().unwrap());
+        let remembered =
+            Remembered { server: "http://127.0.0.1:1".into(), email: "a@b.c".into(), touch: true, ..Remembered::fresh() };
+        remembered.save(&store).unwrap();
+        let ctx = egui::Context::default();
+        let board = TestBoard::default();
+        let mut window = MacWindow::new(&ctx, Some(store), over(&board, Duration::from_secs(60)), touch);
+        let busy = |w: &MacWindow| matches!(&w.screen, MacScreen::SignIn(form) if form.busy);
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| window.draw(ui));
+        assert!(busy(&window), "opening did not ask");
+        window.hear(WorkerTold::TouchEnded(TouchEnd::Cancelled));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| window.draw(ui));
+        assert!(!busy(&window), "a finger not given must leave the password to type");
+        window.hear(WorkerTold::TouchEnded(TouchEnd::Failed));
+        assert!(matches!(&window.screen, MacScreen::SignIn(form) if form.trouble.is_some()));
     }
 }

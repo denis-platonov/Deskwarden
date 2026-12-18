@@ -3484,7 +3484,10 @@ mod tests {
             // `deskwarden-ui`, pinned above, joined it; before that (1678, 0x5445_c113_924c_c9d7).
             // `NSWorkspace` and `NSURL`, features of the two crates already named, to
             // open a website from the details screen; before that (1713, 0xf2ae_bfc2_57c9_cedc).
-            (1737, 0x833f_3a0f_a10b_d8b6_u64),
+            // The example that tries the Secure Enclave, and a note on the Swift that
+            // `scripts/mac/touch-id.sh` builds. No new crate; before that
+            // (1737, 0x833f_3a0f_a10b_d8b6).
+            (1924, 0xcd8f_ed51_eade_bebe_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

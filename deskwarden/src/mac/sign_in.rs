@@ -1,6 +1,7 @@
 //! Which server to sign in to, and what is remembered between launches: the
-//! server's address, the email and this copy's device id. No password, no
-//! token and no key is ever written.
+//! server's address, the email, this copy's device id and whether Touch ID opens
+//! the account. No password, no token and no key is written here; what Touch ID
+//! opens is in [`crate::touch`]'s own sealed file.
 
 use std::path::Path;
 
@@ -20,12 +21,15 @@ pub struct Remembered {
     /// new value, and may email about each one.
     #[serde(default)]
     pub device: String,
+    /// Touch ID was set up for exactly this server and email.
+    #[serde(default)]
+    pub touch: bool,
 }
 
 impl Remembered {
     /// Nothing typed yet, and a new device id.
     pub fn fresh() -> Self {
-        Self { server: String::new(), email: String::new(), device: new_device_id() }
+        Self { server: String::new(), email: String::new(), device: new_device_id(), touch: false }
     }
 
     /// What `path` holds, or a fresh start if it holds nothing readable.
@@ -38,6 +42,14 @@ impl Remembered {
             Some(kept) => Self { device: new_device_id(), ..kept },
             None => Self::fresh(),
         }
+    }
+
+    /// Remembers who is signing in. What Touch ID opens is the account it was
+    /// set up for, so for any other it is off until it is set up again.
+    pub fn signing_in(&mut self, server: &str, email: &str) {
+        self.touch &= self.server == server && self.email == email;
+        self.server = server.to_string();
+        self.email = email.to_string();
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -166,6 +178,22 @@ mod tests {
         }
         // Not Bitwarden's, only named like it.
         assert!(server_address("vault.bitwarden.community").is_ok());
+    }
+
+    #[test]
+    fn touch_id_stays_only_with_the_account_it_was_set_up_for() {
+        for (server, email, stays) in
+            [("https://a", "a@b.c", true), ("https://b", "a@b.c", false), ("https://a", "x@b.c", false)]
+        {
+            let mut r = Remembered {
+                server: "https://a".into(),
+                email: "a@b.c".into(),
+                touch: true,
+                ..Remembered::fresh()
+            };
+            r.signing_in(server, email);
+            assert_eq!((r.touch, r.server.as_str(), r.email.as_str()), (stays, server, email));
+        }
     }
 
     #[test]

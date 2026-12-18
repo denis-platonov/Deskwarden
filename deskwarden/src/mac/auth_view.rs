@@ -40,6 +40,25 @@ enum ServerPick {
 
 const PICKS: [ServerPick; 3] = [ServerPick::Us, ServerPick::Eu, ServerPick::Own];
 
+/// What the form can say about Touch ID.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TouchOffer {
+    /// No finger can be asked for on this Mac now.
+    No,
+    SetUp,
+    Unlock,
+}
+
+/// What the form asks of the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SignInAsk {
+    Submit,
+    /// Submit, and leave a login for Touch ID.
+    SubmitAndSetUpTouch,
+    Touch,
+    TouchOff,
+}
+
 pub struct SignInForm {
     pub server: String,
     pub email: String,
@@ -50,6 +69,7 @@ pub struct SignInForm {
     pub locked: bool,
     /// Why it is locked, when there is something to say.
     pub why: Option<String>,
+    pub touch: TouchOffer,
     pick: ServerPick,
     reveal: bool,
     focused: bool,
@@ -63,7 +83,7 @@ impl Drop for SignInForm {
 
 impl SignInForm {
     /// The lock screen for a known account, the whole form otherwise.
-    pub fn starting_with(remembered: &Remembered, why: Option<String>) -> Self {
+    pub fn starting_with(remembered: &Remembered, touch: TouchOffer, why: Option<String>) -> Self {
         Self {
             server: remembered.server.clone(),
             email: remembered.email.clone(),
@@ -72,6 +92,7 @@ impl SignInForm {
             trouble: None,
             locked: !remembered.server.is_empty() && !remembered.email.is_empty(),
             why,
+            touch,
             pick: ServerPick::Own,
             reveal: false,
             focused: false,
@@ -93,24 +114,29 @@ impl SignInForm {
         self.focused = false;
     }
 
+    /// Ready to be typed in again, with nothing to say.
+    pub fn rest(&mut self) {
+        (self.busy, self.focused) = (false, false);
+    }
+
     fn trouble_at(&self, spot: Spot) -> Option<String> {
         self.trouble.as_ref().filter(|(at, _)| *at == spot).map(|(_, why)| why.clone())
     }
 }
 
-/// Draws the form or the lock screen. True when it was submitted.
-pub fn sign_in(ui: &mut Ui, form: &mut SignInForm) -> bool {
+/// Draws the form or the lock screen, and says what was asked.
+pub fn sign_in(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     let full = ui.max_rect();
     look::title_bar(ui, full);
-    let mut go = false;
+    let mut go = None;
     auth::split_plain(ui, full, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         go = if form.locked { lock_stage(ui, form) } else { whole_form(ui, form) };
     });
-    go && !form.busy
+    go.filter(|_| !form.busy)
 }
 
-fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> bool {
+fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     let width = ui.available_width();
     auth::title(ui, t("login.sign_in_title"));
     ui.add_space(6.0);
@@ -156,7 +182,13 @@ fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> bool {
     under(ui, wrong);
     ui.add_space(FORM_GAP);
 
-    let pressed = submit(ui, form, t("login.log_in"));
+    let mut ask = submit(ui, form, t("login.log_in")).then_some(SignInAsk::Submit);
+    if form.touch != TouchOffer::No {
+        ui.add_space(FORM_GAP);
+        if touch_button(ui, form, "Log in and set up Touch ID") {
+            ask = Some(SignInAsk::SubmitAndSetUpTouch);
+        }
+    }
     if !form.focused && !form.busy {
         let first = if form.email.is_empty() {
             email_id
@@ -168,7 +200,16 @@ fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> bool {
         ui.memory_mut(|m| m.request_focus(first));
         form.focused = true;
     }
-    pressed
+    ask
+}
+
+/// The outlined button with the fingerprint, as Windows Hello's is drawn.
+fn touch_button(ui: &mut Ui, form: &SignInForm, label: &str) -> bool {
+    let width = ui.available_width();
+    let button = ui.add_enabled_ui(!form.busy, |ui| {
+        auth::wide_button(ui, controls::ButtonKind::Outline, 52.0, 14, 16.0, label, Some(glyph::FINGERPRINT), width)
+    });
+    button.inner.clicked()
 }
 
 /// `https://` in grey in front of the rest of the address, as on Windows. A
@@ -230,7 +271,7 @@ fn under(ui: &mut Ui, wrong: Option<String>) {
     }
 }
 
-fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> bool {
+fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     let host = parts(&form.server).1.to_string();
     let chip = AccountChip {
         initials: &theme::initials(&form.email),
@@ -251,21 +292,39 @@ fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> bool {
     // A saved address that stopped being one has no field of its own here.
     under(ui, form.trouble_at(Spot::Server));
     ui.add_space(STAGE_GAP);
-    let pressed = submit(ui, form, t("login.unlock"));
+    let mut ask = submit(ui, form, t("login.unlock")).then_some(SignInAsk::Submit);
+    let (label, asks) = match form.touch {
+        TouchOffer::Unlock => ("Unlock with Touch ID", SignInAsk::Touch),
+        _ => ("Unlock and set up Touch ID", SignInAsk::SubmitAndSetUpTouch),
+    };
+    if form.touch != TouchOffer::No {
+        ui.add_space(STAGE_GAP);
+        if touch_button(ui, form, label) {
+            ask = Some(asks);
+        }
+    }
     ui.add_space(STAGE_GAP);
-    if !form.busy && auth::link_big(ui, t("auth.not_you")).clicked() {
+    let mut links = vec![t("auth.not_you")];
+    if form.touch == TouchOffer::Unlock {
+        links.push("Stop using Touch ID");
+    }
+    let link = auth::link_row(ui, &links).filter(|_| !form.busy);
+    if link == Some(1) {
+        return Some(SignInAsk::TouchOff);
+    }
+    if link == Some(0) {
         form.locked = false;
         form.email.clear();
         form.password.zeroize();
         form.trouble = None;
         form.focused = false;
-        return false;
+        return None;
     }
     if !form.focused && !form.busy {
         ui.memory_mut(|m| m.request_focus(password_id()));
         form.focused = true;
     }
-    pressed
+    ask
 }
 
 pub struct CodeForm {

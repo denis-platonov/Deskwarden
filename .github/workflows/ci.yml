@@ -318,6 +318,11 @@ jobs:
         with:
           workspaces: deskwarden
 
+      - name: Build its Swift part
+        run: |
+          flags=$(bash scripts/mac/touch-id.sh deskwarden/target/touch-id)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+
       - name: Run its tests
         working-directory: deskwarden
         run: cargo test -p deskwarden-mac
@@ -329,6 +334,12 @@ jobs:
       - name: Photograph it
         working-directory: deskwarden
         run: cargo run -p deskwarden-mac --example mac_demo -- target/mac-pictures
+
+      # The Secure Enclave without an Apple developer account, as far as a
+      # machine with nobody's finger on it can show.
+      - name: Try the Secure Enclave
+        working-directory: deskwarden
+        run: cargo run -p deskwarden-mac --example touch_probe
 
       - name: Build the app
         run: bash scripts/mac/bundle.sh

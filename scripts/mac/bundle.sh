@@ -20,6 +20,8 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/deskwarden/Cargo.toml" | he
 numbers=${version%%-*}
 
 export MACOSX_DEPLOYMENT_TARGET=13.0
+[ -n "${RUSTFLAGS:-}" ] || RUSTFLAGS=$("$root/scripts/mac/touch-id.sh" "$out/touch-id")
+export RUSTFLAGS
 cd "$root/deskwarden"
 cargo build --release --locked -p deskwarden-mac
 target=${CARGO_TARGET_DIR:-$root/deskwarden/target}

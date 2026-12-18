@@ -1,8 +1,11 @@
 //! The macOS app's entry point.
 
+use deskwarden_mac::touch::TouchId;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let store = deskwarden_core::app_profile::app_dirs()
-        .map(|dirs| dirs.config_dir.join(deskwarden_mac::sign_in::FILE_NAME));
+    let folder = deskwarden_core::app_profile::app_dirs().map(|dirs| dirs.config_dir);
+    let store = folder.as_ref().map(|dir| dir.join(deskwarden_mac::sign_in::FILE_NAME));
+    let touch = TouchId::system(folder.map(|dir| dir.join(deskwarden_mac::touch::FILE_NAME)));
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Deskwarden")
@@ -26,6 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &cc.egui_ctx,
                 store,
                 deskwarden_mac::clip::Clip::system(),
+                touch,
             )))
         }),
     )?;

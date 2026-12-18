@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
 use deskwarden_core::test_http::MockServer;
-use deskwarden_mac::{clip::Clip, window::MacWindow};
+use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
 use eframe::egui;
 use serde_json::json;
 
@@ -94,7 +94,7 @@ impl Demo {
             }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
-            Some((_, None)) => self.window.sign_in(&self.server.url(), fixtures::EMAIL, "master"),
+            Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }
     }
 }
@@ -149,7 +149,11 @@ fn main() -> eframe::Result {
         "Deskwarden demo",
         options,
         Box::new(move |cc| {
-            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system());
+            // Not this Mac's Touch ID: nobody is there to give a finger.
+            let kept = into.join("made-up-login.bin");
+            let _ = std::fs::remove_file(&kept);
+            let touch = TouchId::pretend(deskwarden_core::at_rest::TEST_AT_REST, kept);
+            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch);
             Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now() }))
         }),
     )

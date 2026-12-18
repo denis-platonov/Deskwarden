@@ -99,6 +99,10 @@ Each is one Windows module today; each gets a macOS twin.
   - What they asked of Windows is handed in once at start: copying a secret (`copy`), the time zone (`local_time::install_zone`), the regional date format (`i18n::install_day_time`), the open windows (`detail_edit::install_running_apps`) and app names and icons (the `Probing` a cache is made with). `vault_window::install_windows_seams` installs Windows'.
   - The tests that need the Windows app live in `vault_window/screen_app_tests`. No test was lost: 2,930 in the app and 1,631 in the look.
 - **M2b, done 2026-12-17: editing on the Mac.** The Mac's pane is the shared details screen, and Edit opens the shared edit form; Save writes through the built-in client and reads the vault back. A protected item shows neither screen until the master password is confirmed. Website pictures, card networks, copying, moving to a folder, favourites and opening a website work; Fill, Send, Share, sign-in steps, adding a code and delete say they are not on the Mac yet.
+- **M4a, 2026-12-18: Touch ID unlocks the Mac app.** Set up with the password from the lock or sign-in screen, as Windows Hello is. What is kept is the Windows app's own record (the master key and the session's refresh token, `core::user_key_store`), sealed to a key in the Secure Enclave that needs a fingerprint enrolled now.
+  - **A file, not the Keychain.** A Keychain item guarded by a fingerprint needs an entitlement only a paid developer account can sign for. CryptoKit's Secure Enclave keys do not, but are Swift only, so `scripts/mac/touch_id.swift` is linked in. The Keychain can be looked at again with M7's signing.
+  - Sealing asks for no finger, so the record is renewed after every read, when the server may have handed out a new refresh token. It is deleted when Touch ID is turned off, another account signs in, or the server ends the session.
+  - **Only the owner's Mac can prove the finger itself.** CI links it, and `touch_probe` tries what it can without one.
 
 ## What will differ on macOS
 

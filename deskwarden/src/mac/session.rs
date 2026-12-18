@@ -19,11 +19,19 @@ use deskwarden_core::vault_bridge::{VaultError, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use zeroize::Zeroizing;
 
+use crate::touch::{TouchEnd, TouchId};
+
 /// What the user's device list calls this app, as on Windows.
 const DEVICE_NAME: &str = "Deskwarden";
 
 pub enum WorkerAsk {
-    SignIn { server: String, email: String, device: String, password: Zeroizing<String> },
+    /// `keep` leaves a login behind for Touch ID; without it, one left there
+    /// before is deleted once this sign-in succeeds.
+    SignIn { server: String, email: String, device: String, password: Zeroizing<String>, keep: bool },
+    /// Ask for a finger and open the login it guards.
+    Touch { server: String, email: String, device: String },
+    /// Delete the login Touch ID opens.
+    TouchOff,
     Code { factor: SecondFactor, code: Zeroizing<String> },
     EmailCode,
     Refresh,
@@ -41,6 +49,10 @@ pub enum WorkerTold {
     /// The server took the password; the vault is being read.
     Opening,
     Unlocked(VaultSnapshot),
+    /// Whether Touch ID opens this account from now on.
+    TouchKept(bool),
+    /// No finger was given, or it opened nothing.
+    TouchEnded(TouchEnd),
     /// The email or the password, the server does not say which.
     WrongPassword,
     SignInFailed(String),
@@ -68,12 +80,12 @@ pub struct Worker {
 
 impl Worker {
     /// `wake` is called after every answer, so the window looks for it.
-    pub fn start(wake: impl Fn() + Send + 'static) -> Self {
+    pub fn start(touch: TouchId, wake: impl Fn() + Send + 'static) -> Self {
         let (asks, todo) = channel();
         let (tell, told) = channel();
         let era = Arc::new(AtomicU64::new(0));
         let current = Arc::clone(&era);
-        std::thread::spawn(move || serve(&todo, &tell, &current, &wake));
+        std::thread::spawn(move || serve(touch, &todo, &tell, &current, &wake));
         Self { asks, told, era }
     }
 
@@ -108,21 +120,29 @@ struct SignedInAs {
     server: String,
     email: String,
     device: Device,
+    /// Their login is kept for Touch ID.
+    keep: bool,
 }
 
-#[derive(Default)]
 struct WorkerState {
+    touch: TouchId,
     who: Option<SignedInAs>,
     challenge: Option<Challenge>,
     backend: Option<RestBackend>,
 }
 
-fn serve(asks: &Receiver<(u64, WorkerAsk)>, tell: &Sender<(u64, WorkerTold)>, current: &AtomicU64, wake: &dyn Fn()) {
-    let mut held = WorkerState::default();
+fn serve(
+    touch: TouchId,
+    asks: &Receiver<(u64, WorkerAsk)>,
+    tell: &Sender<(u64, WorkerTold)>,
+    current: &AtomicU64,
+    wake: &dyn Fn(),
+) {
+    let mut held = WorkerState { touch, who: None, challenge: None, backend: None };
     let mut held_era = 0;
     while let Ok((era, ask)) = asks.recv() {
         if era != held_era {
-            held = WorkerState::default();
+            held.drop_all();
             held_era = era;
         }
         if era != current.load(Ordering::SeqCst) {
@@ -136,7 +156,7 @@ fn serve(asks: &Receiver<(u64, WorkerAsk)>, tell: &Sender<(u64, WorkerTold)>, cu
         let answer = held.answer(ask, &now);
         if era != current.load(Ordering::SeqCst) {
             // Locked while this was being answered.
-            held = WorkerState::default();
+            held.drop_all();
             continue;
         }
         let Some(answer) = answer else { continue };
@@ -148,20 +168,25 @@ fn serve(asks: &Receiver<(u64, WorkerAsk)>, tell: &Sender<(u64, WorkerTold)>, cu
 }
 
 impl WorkerState {
+    /// Forgets who is signed in, and everything that came with it.
+    fn drop_all(&mut self) {
+        (self.who, self.challenge, self.backend) = (None, None, None);
+    }
+
     /// `now` says something before the answer is ready.
     fn answer(&mut self, ask: WorkerAsk, now: &dyn Fn(WorkerTold)) -> Option<WorkerTold> {
         Some(match ask {
             WorkerAsk::Forget => return None,
-            WorkerAsk::SignIn { server, email, device, password } => {
-                *self = Self::default();
+            WorkerAsk::SignIn { server, email, device, password, keep } => {
+                self.drop_all();
                 let device = Device::mac_desktop(device, DEVICE_NAME);
                 let outcome = RestClient::new(&server).authenticate(&email, password.as_bytes(), &device);
                 drop(password);
-                self.who = Some(SignedInAs { server, email, device });
+                self.who = Some(SignedInAs { server, email, device, keep });
                 match outcome {
                     Ok(LoginOutcome::Done(authenticated)) => {
                         now(WorkerTold::Opening);
-                        self.open(authenticated)
+                        self.open(authenticated, now).unwrap_or_else(|e| WorkerTold::SignInFailed(vault_message(&e)))
                     }
                     Ok(LoginOutcome::NeedsSecondFactor(challenge)) => {
                         let factors = challenge.providers().to_vec();
@@ -172,6 +197,31 @@ impl WorkerState {
                     Err(e) => WorkerTold::SignInFailed(rest_message(&e)),
                 }
             }
+            WorkerAsk::Touch { server, email, device } => {
+                self.drop_all();
+                let Some(authenticated) = self.touch.store().and_then(|store| store.load()) else {
+                    return Some(WorkerTold::TouchEnded(TouchId::ended()));
+                };
+                let device = Device::mac_desktop(device, DEVICE_NAME);
+                self.who = Some(SignedInAs { server, email, device, keep: true });
+                now(WorkerTold::Opening);
+                match self.open(authenticated, now) {
+                    Ok(told) => told,
+                    Err(VaultError::Unauthorized) => {
+                        self.drop_all();
+                        self.touch_off();
+                        now(WorkerTold::TouchKept(false));
+                        WorkerTold::SignInFailed(
+                            "The server ended this session. Use your vault password, and set up Touch ID again.".into(),
+                        )
+                    }
+                    Err(e) => WorkerTold::SignInFailed(vault_message(&e)),
+                }
+            }
+            WorkerAsk::TouchOff => {
+                self.touch_off();
+                WorkerTold::TouchKept(false)
+            }
             WorkerAsk::Code { factor, code } => {
                 let challenge = self.challenge.as_ref()?;
                 let answer = SecondFactorAnswer::new(factor, &code);
@@ -179,7 +229,7 @@ impl WorkerState {
                     Ok(authenticated) => {
                         self.challenge = None;
                         now(WorkerTold::Opening);
-                        self.open(authenticated)
+                        self.open(authenticated, now).unwrap_or_else(|e| WorkerTold::SignInFailed(vault_message(&e)))
                     }
                     // A server may answer a wrong code by asking again.
                     Err(
@@ -207,9 +257,12 @@ impl WorkerState {
                 self.written(backend.move_item_to_folder(&item, folder.as_deref()).map(drop))
             }
             WorkerAsk::Refresh => match self.backend.as_ref()?.list_vault() {
-                Ok(vault) => WorkerTold::Refreshed(vault),
+                Ok(vault) => {
+                    self.keep_login();
+                    WorkerTold::Refreshed(vault)
+                }
                 Err(VaultError::Unauthorized) => {
-                    *self = Self::default();
+                    self.drop_all();
                     WorkerTold::SignedOut
                 }
                 Err(e) => WorkerTold::RefreshFailed(vault_message(&e)),
@@ -232,9 +285,12 @@ impl WorkerState {
     fn written(&mut self, wrote: Result<(), VaultError>) -> WorkerTold {
         let read = wrote.and_then(|()| self.backend.as_ref().map_or(Err(VaultError::Unauthorized), |b| b.list_vault()));
         match read {
-            Ok(vault) => WorkerTold::Saved(vault),
+            Ok(vault) => {
+                self.keep_login();
+                WorkerTold::Saved(vault)
+            }
             Err(VaultError::Unauthorized) => {
-                *self = Self::default();
+                self.drop_all();
                 WorkerTold::SignedOut
             }
             Err(e) => WorkerTold::SaveFailed(save_message(&e)),
@@ -242,15 +298,36 @@ impl WorkerState {
     }
 
     /// A sign-in is only a success once the vault could be read with it.
-    fn open(&mut self, authenticated: Authenticated) -> WorkerTold {
-        let Some(who) = &self.who else { return WorkerTold::SignedOut };
+    fn open(&mut self, authenticated: Authenticated, now: &dyn Fn(WorkerTold)) -> Result<WorkerTold, VaultError> {
+        let who = self.who.as_ref().ok_or(VaultError::Unauthorized)?;
         let backend = RestBackend::new(RestClient::new(&who.server), authenticated);
-        match backend.list_vault() {
-            Ok(vault) => {
-                self.backend = Some(backend);
-                WorkerTold::Unlocked(vault)
-            }
-            Err(e) => WorkerTold::SignInFailed(vault_message(&e)),
+        let vault = backend.list_vault()?;
+        self.backend = Some(backend);
+        now(WorkerTold::TouchKept(self.keep_login()));
+        Ok(WorkerTold::Unlocked(vault))
+    }
+
+    /// Leaves the login as it is now for Touch ID, or nothing if this user
+    /// does not want that. The server may have renewed the session during any
+    /// request, so this runs after each read. Asks for no finger.
+    fn keep_login(&self) -> bool {
+        let (Some(who), Some(backend), Some(store)) = (&self.who, &self.backend, self.touch.store()) else {
+            return false;
+        };
+        let kept = who.keep
+            && backend.store_login(&store).unwrap_or_else(|e| {
+                log::warn!("the login could not be kept for Touch ID: {e}");
+                false
+            });
+        if !kept {
+            self.touch_off();
+        }
+        kept
+    }
+
+    fn touch_off(&self) {
+        if let Some(Err(e)) = self.touch.store().map(|store| store.clear()) {
+            log::warn!("the login kept for Touch ID could not be deleted: {e}");
         }
     }
 }
@@ -298,8 +375,11 @@ fn vault_message(error: &VaultError) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use deskwarden_core::at_rest::TEST_AT_REST;
     use deskwarden_core::rest::backend::fixtures;
     use deskwarden_core::test_http::{server, MockServer};
+    use deskwarden_core::test_scratch::ScratchDir;
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     pub(crate) const PASSWORD: &str = "master";
@@ -316,12 +396,29 @@ pub(crate) mod tests {
         }
     }
 
+    /// The vault, after the word on Touch ID that comes before it.
+    fn unlocked(session: &Worker) -> VaultSnapshot {
+        assert!(matches!(wait(session), WorkerTold::TouchKept(_)));
+        let WorkerTold::Unlocked(vault) = wait(session) else { panic!("not unlocked") };
+        vault
+    }
+
+    fn sign_in_keeping(server: &str) -> WorkerAsk {
+        let WorkerAsk::SignIn { server, email, device, password, .. } = sign_in(server) else { unreachable!() };
+        WorkerAsk::SignIn { server, email, device, password, keep: true }
+    }
+
+    fn touch(server: &str) -> WorkerAsk {
+        WorkerAsk::Touch { server: server.to_string(), email: fixtures::EMAIL.into(), device: DEVICE.into() }
+    }
+
     fn sign_in(server: &str) -> WorkerAsk {
         WorkerAsk::SignIn {
             server: server.to_string(),
             email: fixtures::EMAIL.into(),
             device: DEVICE.into(),
             password: Zeroizing::new(PASSWORD.into()),
+            keep: false,
         }
     }
 
@@ -341,10 +438,10 @@ pub(crate) mod tests {
     #[test]
     fn signing_in_opens_the_vault_without_what_is_trashed_or_archived() {
         let server = vault_server(&[]);
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
-        let WorkerTold::Unlocked(vault) = wait(&session) else { panic!("not unlocked") };
+        let vault = unlocked(&session);
         let names: Vec<_> = vault.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["A live item"]);
         session.ask(WorkerAsk::Refresh);
@@ -354,7 +451,7 @@ pub(crate) mod tests {
     #[test]
     fn after_forgetting_nothing_can_be_read_and_late_answers_are_dropped() {
         let server = vault_server(&[]);
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         session.forget();
         // Answered by a worker that still held the backend.
@@ -379,7 +476,7 @@ pub(crate) mod tests {
             .with_status(400)
             .with_body(r#"{"error":"invalid_grant","error_description":"invalid_username_or_password"}"#)
             .create();
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::WrongPassword));
     }
@@ -397,7 +494,7 @@ pub(crate) mod tests {
             )
             .expect_at_least(0)
             .create();
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         let WorkerTold::NeedsCode(factors) = wait(&session) else { panic!("no second factor") };
         assert_eq!(factors, [SecondFactor::Authenticator]);
@@ -424,10 +521,10 @@ pub(crate) mod tests {
             .match_body(deskwarden_core::test_http::Matcher::PartialJson(serde_json::json!({ "id": "live-1" })))
             .with_body(fixtures::fixture_cipher_for("/api/ciphers/live-1"))
             .create();
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
-        let WorkerTold::Unlocked(vault) = wait(&session) else { panic!("not unlocked") };
+        let vault = unlocked(&session);
         let mut item = vault.items[0].clone();
         item.name = "Renamed".into();
         session.ask(WorkerAsk::Save(item));
@@ -438,10 +535,10 @@ pub(crate) mod tests {
     #[test]
     fn the_master_password_is_checked_by_the_server() {
         let mut server = vault_server(&[]);
-        let session = Worker::start(|| {});
+        let session = Worker::start(TouchId::system(None), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
-        assert!(matches!(wait(&session), WorkerTold::Unlocked(_)));
+        unlocked(&session);
         let check =
             |password: &str| WorkerAsk::Check { item: "x".into(), password: Zeroizing::new(password.into()) };
         session.ask(check(PASSWORD));
@@ -453,5 +550,94 @@ pub(crate) mod tests {
             .create();
         session.ask(check("wrong"));
         assert!(matches!(wait(&session), WorkerTold::Checked { right: false, .. }));
+    }
+
+    /// A scratch folder, and Touch ID over a file in it.
+    fn finger() -> (ScratchDir, PathBuf, TouchId) {
+        let dir = ScratchDir::new("mac-touch-session");
+        let file = dir.path().join(crate::touch::FILE_NAME);
+        let touch = TouchId::pretend(TEST_AT_REST, file.clone());
+        (dir, file, touch)
+    }
+
+    #[test]
+    fn a_kept_login_opens_the_vault_again_without_the_password() {
+        let mut server = vault_server(&[]);
+        let (_dir, file, touch_id) = finger();
+        let session = Worker::start(touch_id.clone(), || {});
+        session.ask(sign_in_keeping(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        assert!(matches!(wait(&session), WorkerTold::TouchKept(true)));
+        assert!(matches!(wait(&session), WorkerTold::Unlocked(_)));
+
+        // From here on the only way in is the kept right to renew a session.
+        let renewed = server
+            .mock("POST", "/identity/connect/token")
+            .match_request(|request| request.utf8_lossy_body().contains("grant_type=refresh_token"))
+            .with_body(r#"{"access_token":"again","expires_in":3600,"refresh_token":"the-next-one"}"#)
+            .expect_at_least(1)
+            .create();
+        let before = std::fs::read(&file).unwrap();
+        let session = Worker::start(touch_id, || {});
+        session.ask(touch(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        assert_eq!(unlocked(&session).items.len(), 1);
+        renewed.assert();
+        assert_ne!(std::fs::read(&file).unwrap(), before, "the renewed session was not kept");
+    }
+
+    #[test]
+    fn nothing_is_kept_unless_asked_and_a_plain_sign_in_deletes_what_was() {
+        let server = vault_server(&[]);
+        let (_dir, file, touch_id) = finger();
+        std::fs::write(&file, b"somebody else's").unwrap();
+        let session = Worker::start(touch_id, || {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        assert!(!file.exists());
+        session.ask(sign_in_keeping(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        assert!(file.exists(), "control: asked to, it is kept");
+        session.ask(WorkerAsk::TouchOff);
+        assert!(matches!(wait(&session), WorkerTold::TouchKept(false)));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_session_the_server_ended_is_deleted_and_the_password_asked_for() {
+        let mut server = server();
+        server
+            .mock("POST", "/identity/connect/token")
+            .with_status(400)
+            .with_body(r#"{"error":"invalid_grant"}"#)
+            .expect_at_least(0)
+            .create();
+        server.mock("GET", "/api/sync?excludeDomains=true").with_status(401).expect_at_least(0).create();
+        let (_dir, file, touch_id) = finger();
+        assert!(touch_id.store().unwrap().store_a_fixture_key().unwrap());
+        let session = Worker::start(touch_id, || {});
+        session.ask(touch(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        assert!(matches!(wait(&session), WorkerTold::TouchKept(false)));
+        assert!(matches!(wait(&session), WorkerTold::SignInFailed(_)));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn no_answer_from_the_server_or_the_finger_keeps_the_login_for_next_time() {
+        let (_dir, file, touch_id) = finger();
+        assert!(touch_id.store().unwrap().store_a_fixture_key().unwrap());
+        let session = Worker::start(touch_id, || {});
+        session.ask(touch("http://127.0.0.1:1"));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        assert!(matches!(wait(&session), WorkerTold::SignInFailed(_)));
+        assert!(file.exists());
+
+        let session = Worker::start(crate::touch::tests::refused(file.clone()), || {});
+        session.ask(touch("http://127.0.0.1:1"));
+        assert!(matches!(wait(&session), WorkerTold::TouchEnded(TouchEnd::Cancelled)));
+        assert!(file.exists());
     }
 }
