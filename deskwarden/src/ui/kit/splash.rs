@@ -69,6 +69,16 @@ fn is_dark(p: &tokens::Palette) -> bool {
     u16::from(g.r()) + u16::from(g.g()) + u16::from(g.b()) < 3 * 128
 }
 
+/// Set by an app whose system draws the window's buttons itself; see
+/// [`system_draws_caption`].
+static SYSTEM_CAPTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here on the splash leaves the caption glyphs to the system: the Mac's
+/// three buttons sit where the design draws Windows' three.
+pub fn system_draws_caption() {
+    SYSTEM_CAPTION.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn layer() -> LayerId {
     LayerId::new(Order::Middle, egui::Id::new("vault-splash"))
 }
@@ -90,23 +100,26 @@ pub fn paint_line(ctx: &egui::Context, rect: Rect, line: &str, fade: f32) {
 
     // The design's caption glyphs, light blue on navy (the window's own
     // buttons sit underneath and still take the clicks).
-    let ink = look.caption.gamma_multiply(shown);
-    let cell = |i: f32| Rect::from_min_size(pos2(rect.right() - 46.0 * (3.0 - i), rect.top()), vec2(46.0, 34.0));
-    let stroke = Stroke::new(1.0, ink);
-    let c = cell(0.0).center();
-    painter.line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 5.0, c.y)], stroke);
-    painter.rect_stroke(
-        Rect::from_center_size(cell(1.0).center(), egui::Vec2::splat(10.0)),
-        CornerRadius::ZERO,
-        Stroke::new(1.0, ink.gamma_multiply(0.4)),
-        egui::StrokeKind::Inside,
-    );
-    let c = cell(2.0).center();
-    painter.line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], stroke);
-    painter.line_segment([c + vec2(5.0, -5.0), c + vec2(-5.0, 5.0)], stroke);
+    if !SYSTEM_CAPTION.load(std::sync::atomic::Ordering::Relaxed) {
+        let ink = look.caption.gamma_multiply(shown);
+        let cell = |i: f32| Rect::from_min_size(pos2(rect.right() - 46.0 * (3.0 - i), rect.top()), vec2(46.0, 34.0));
+        let stroke = Stroke::new(1.0, ink);
+        let c = cell(0.0).center();
+        painter.line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 5.0, c.y)], stroke);
+        painter.rect_stroke(
+            Rect::from_center_size(cell(1.0).center(), egui::Vec2::splat(10.0)),
+            CornerRadius::ZERO,
+            Stroke::new(1.0, ink.gamma_multiply(0.4)),
+            egui::StrokeKind::Inside,
+        );
+        let c = cell(2.0).center();
+        painter.line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], stroke);
+        painter.line_segment([c + vec2(5.0, -5.0), c + vec2(-5.0, 5.0)], stroke);
 
-    // The column: shield, then 28 below it the line and, 18 under that, the
-    // track -- centred as a block.
+        // The column: shield, then 28 below it the line and, 18 under that, the
+        // track -- centred as a block.
+    }
+
     let role = Role { size: 24.0, face: theme::EXTRABOLD, tracking_em: -0.01 };
     let white = look.text.gamma_multiply(shown);
     let line = ctx.fonts_mut(|f| f.layout_job(tokens::job(role, line, white)));

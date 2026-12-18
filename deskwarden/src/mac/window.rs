@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use deskwarden_ui::kit::{select, toast};
+use deskwarden_ui::kit::{select, splash, toast};
 use eframe::egui::{self, Ui};
 use zeroize::Zeroizing;
 
@@ -35,6 +35,8 @@ pub struct MacWindow {
     store: Option<PathBuf>,
     screen: MacScreen,
     last_active: SystemTime,
+    /// The password was taken and the vault is being read: the splash is up.
+    opening: bool,
 }
 
 enum MacScreen {
@@ -58,6 +60,7 @@ impl MacWindow {
             remembered,
             store,
             last_active: SystemTime::now(),
+            opening: false,
         }
     }
 
@@ -86,6 +89,7 @@ impl MacWindow {
     pub fn lock(&mut self, why: Option<&str>) {
         self.worker.forget();
         self.icons.forget();
+        self.opening = false;
         self.screen = MacScreen::SignIn(SignInForm::starting_with(&self.remembered, why.map(str::to_string)));
     }
 
@@ -118,7 +122,9 @@ impl MacWindow {
 
     fn hear(&mut self, told: WorkerTold) {
         match (told, &mut self.screen) {
+            (WorkerTold::Opening, _) => self.opening = true,
             (WorkerTold::Unlocked(vault), _) => {
+                self.opening = false;
                 self.last_active = SystemTime::now();
                 self.screen = MacScreen::Vault(Box::new(VaultScreen::new(vault)));
             }
@@ -126,10 +132,14 @@ impl MacWindow {
                 let key = if form.locked { "login.err_bad_master_password" } else { "login.err_bad_credentials" };
                 form.fail(Spot::Password, deskwarden_core::i18n::t(key));
             }
-            (WorkerTold::SignInFailed(why), MacScreen::SignIn(form)) => form.fail(Spot::Anywhere, why),
+            (WorkerTold::SignInFailed(why), MacScreen::SignIn(form)) => {
+                self.opening = false;
+                form.fail(Spot::Anywhere, why);
+            }
             // After the code was right: the challenge is spent, so start over.
             (WorkerTold::SignInFailed(why), MacScreen::Code(_)) => {
                 self.lock(None);
+                self.opening = false;
                 if let MacScreen::SignIn(form) = &mut self.screen {
                     form.fail(Spot::Anywhere, why);
                 }
@@ -204,6 +214,7 @@ impl MacWindow {
 
     pub fn draw(&mut self, ui: &mut Ui) {
         look::follow_system(ui.ctx());
+        let full = ui.max_rect();
         select::protect_copies(ui.ctx(), clip::copy_selected);
         match &mut self.screen {
             MacScreen::SignIn(form) => {
@@ -244,6 +255,8 @@ impl MacWindow {
                 }
             }
         }
+        // Over whatever is drawn: shown while the vault opens, then faded.
+        splash::host(ui.ctx(), full, self.opening, false);
     }
 }
 
@@ -270,6 +283,7 @@ mod tests {
     use deskwarden_core::rest::api::SecondFactor;
     use deskwarden_core::rest::backend::fixtures;
     use deskwarden_core::test_http::MockServer;
+    use deskwarden_core::vault_cache::VaultSnapshot;
     use egui::{Modifiers, Pos2, Rect, Shape};
     use std::time::Instant;
 
@@ -511,6 +525,22 @@ mod tests {
         run.window.sign_in("vault.example.com", "a@b.c", "pw");
         let MacScreen::SignIn(form) = &run.window.screen else { panic!("not the sign-in screen") };
         assert!(!form.busy, "nothing may be sent to a cloud address");
+    }
+
+    #[test]
+    fn the_splash_covers_the_wait_and_fades_into_the_vault() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.window.lock(None);
+        run.settle();
+        let opening = deskwarden_ui::kit::splash::opening();
+        assert!(!run.sees(opening), "control: no splash on the lock screen");
+        run.tell(WorkerTold::Opening);
+        assert!(run.sees(opening));
+        let vault = VaultSnapshot { items: vec![], folders: vec![] };
+        run.window.hear(WorkerTold::Unlocked(vault));
+        assert!(run.sees(opening), "it fades rather than vanishing");
+        run.settle();
+        assert!(!run.sees(opening) && run.sees(t("sidebar.lock")));
     }
 
     #[test]

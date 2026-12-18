@@ -25,6 +25,7 @@ pub mod pills;
 pub mod motion;
 pub mod rows;
 pub mod select;
+pub mod splash;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod tips;

@@ -34,6 +34,8 @@ pub enum WorkerAsk {
 }
 
 pub enum WorkerTold {
+    /// The server took the password; the vault is being read.
+    Opening,
     Unlocked(VaultSnapshot),
     /// The email or the password, the server does not say which.
     WrongPassword,
@@ -119,7 +121,12 @@ fn serve(asks: &Receiver<(u64, WorkerAsk)>, tell: &Sender<(u64, WorkerTold)>, cu
         if era != current.load(Ordering::SeqCst) {
             continue;
         }
-        let answer = held.answer(ask);
+        let now = |told: WorkerTold| {
+            if era == current.load(Ordering::SeqCst) && tell.send((era, told)).is_ok() {
+                wake();
+            }
+        };
+        let answer = held.answer(ask, &now);
         if era != current.load(Ordering::SeqCst) {
             // Locked while this was being answered.
             held = WorkerState::default();
@@ -134,7 +141,8 @@ fn serve(asks: &Receiver<(u64, WorkerAsk)>, tell: &Sender<(u64, WorkerTold)>, cu
 }
 
 impl WorkerState {
-    fn answer(&mut self, ask: WorkerAsk) -> Option<WorkerTold> {
+    /// `now` says something before the answer is ready.
+    fn answer(&mut self, ask: WorkerAsk, now: &dyn Fn(WorkerTold)) -> Option<WorkerTold> {
         Some(match ask {
             WorkerAsk::Forget => return None,
             WorkerAsk::SignIn { server, email, device, password } => {
@@ -144,7 +152,10 @@ impl WorkerState {
                 drop(password);
                 self.who = Some(SignedInAs { server, email, device });
                 match outcome {
-                    Ok(LoginOutcome::Done(authenticated)) => self.open(authenticated),
+                    Ok(LoginOutcome::Done(authenticated)) => {
+                        now(WorkerTold::Opening);
+                        self.open(authenticated)
+                    }
                     Ok(LoginOutcome::NeedsSecondFactor(challenge)) => {
                         let factors = challenge.providers().to_vec();
                         self.challenge = Some(challenge);
@@ -160,6 +171,7 @@ impl WorkerState {
                 match RestClient::new(challenge.server_url()).finish_second_factor(challenge, &answer) {
                     Ok(authenticated) => {
                         self.challenge = None;
+                        now(WorkerTold::Opening);
                         self.open(authenticated)
                     }
                     // A server may answer a wrong code by asking again.
@@ -295,6 +307,7 @@ pub(crate) mod tests {
         let server = vault_server(&[]);
         let session = Worker::start(|| {});
         session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
         let WorkerTold::Unlocked(vault) = wait(&session) else { panic!("not unlocked") };
         let names: Vec<_> = vault.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["A live item"]);
@@ -366,6 +379,7 @@ pub(crate) mod tests {
         let mut server = vault_server(&[]);
         let session = Worker::start(|| {});
         session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
         assert!(matches!(wait(&session), WorkerTold::Unlocked(_)));
         let check =
             |password: &str| WorkerAsk::Check { item: "x".into(), password: Zeroizing::new(password.into()) };

@@ -28,7 +28,7 @@ pub mod sequence_builder;
 pub mod sign_in_steps;
 pub mod trash_modal;
 pub mod sidebar;
-pub mod splash;
+pub use crate::kit::splash;
 pub mod totp_add;
 pub mod top_bar;
 

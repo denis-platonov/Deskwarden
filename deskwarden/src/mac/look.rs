@@ -19,6 +19,7 @@ pub const TITLE_BAR: f32 = 30.0;
 pub fn apply(ctx: &egui::Context) {
     theme::apply(ctx);
     tips::use_command_key();
+    deskwarden_ui::kit::splash::system_draws_caption();
     if let Ok(bytes) = std::fs::read(FALLBACK) {
         let mut fonts = theme::font_definitions_for(&[]);
         fonts.font_data.insert("fallback".into(), Arc::new(FontData::from_owned(bytes)));
