@@ -45,7 +45,7 @@ pub mod below_cut;
 /// is refused, and how one is normalised. It draws nothing -- [`card_mark`]
 /// does that, and falls back to the wordmark whenever this module has no
 /// answer for a brand.
-pub mod brand_mark;
+pub use deskwarden_ui::brand_mark;
 /// The antialiased 18 px silhouette, hairline and soft shadow of every bare-Win32
 /// fill-time card: a click-through layered window slaved to the card, painted
 /// once per size. **It does create a window**, and says so; see its docs and
@@ -71,7 +71,7 @@ pub mod bw_serve;
 pub use deskwarden_core::card_brand;
 pub use deskwarden_core::chord;
 pub use deskwarden_core::fill_shortcut;
-pub mod card_mark;
+pub use deskwarden_ui::card_mark;
 /// What changed in the vault the daemon holds, as a sequence-numbered feed a
 /// client long-polls. No transport, no window: `vault_api` serves it.
 pub use deskwarden_core::change_feed;

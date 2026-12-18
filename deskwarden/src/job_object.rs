@@ -3461,7 +3461,9 @@ mod tests {
         assert!(!ui_manifest.contains("build ="), "the look has no build script");
         assert_eq!(
             (ui_manifest.len(), fnv1a64(&ui_manifest)),
-            (1140, 0x306f_3c82_0784_504d_u64),
+            // `image`, spelled as the app spells it, for the card and bank marks that
+            // moved here; before that (1140, 0x306f_3c82_0784_504d), which this reproduced.
+            (1279, 0xb83c_4227_5ab1_7f69_u64),
             "`src/ui/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

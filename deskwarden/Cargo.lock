@@ -853,6 +853,7 @@ version = "0.0.0"
 dependencies = [
  "deskwarden-core",
  "eframe",
+ "image",
  "log",
  "png 0.17.16",
  "serde",

@@ -40,6 +40,9 @@ pub mod i18n;
 pub mod invite_link;
 pub mod item_facts;
 pub mod key_sequence;
+/// A key sequence planned into steps: what it types, at what rate, and what it
+/// refuses. Typing it is the platform's.
+pub mod key_plan;
 /// Civil dates. The machine's own time zone is the app's `SystemZone`.
 pub mod local_time;
 pub mod lock_reason;

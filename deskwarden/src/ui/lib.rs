@@ -5,15 +5,22 @@
 //! The app re-exports [`kit`] and [`theme`] under their old paths.
 
 pub use deskwarden_core::{
-    app_match, card_brand, favicon, generator_mode, i18n, local_time, look, password_strength, record, vault_bridge,
+    app_match, app_profile, card_brand, settings, favicon, generator_mode, i18n, local_time, look, password_strength, record, vault_bridge,
 };
 
+pub mod app_names;
+pub mod brand_mark;
+pub mod card_mark;
 pub mod chrome;
+pub mod copy;
 pub mod item_icon;
 pub mod item_look;
 pub mod kit;
 pub mod theme;
 pub mod theme_watch;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use deskwarden_core::test_scratch;
 
 #[cfg(test)]
 mod tests {

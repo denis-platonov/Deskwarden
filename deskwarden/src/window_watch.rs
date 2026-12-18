@@ -99,53 +99,13 @@ pub fn process_image_path_for_pid(pid: u32) -> Option<String> {
     }
 }
 
-/// Executables that own top-level windows on behalf of *other* applications,
-/// so that "the process that owns this window" is not the application the
-/// user is looking at.
-///
-/// **One entry, and it is the one with evidence.** Microsoft Store / UWP apps
-/// do not own their own top-level window: `ApplicationFrameHost.exe` creates
-/// the frame for every one of them. The user's report is exactly this --
-/// `ApplicationFrameHost.exe` (pid 12472) owned the window titled "Speedtest"
-/// while `Speedtest.exe` (pid 45996) had `MainWindowHandle: 0` -- and a match
-/// recorded against the host name therefore matched *every* Store app they
-/// focused. Other candidates get named in folklore (`WWAHost.exe`,
-/// `RuntimeBroker.exe`, ...); none of them was observed here, and a host list
-/// is not free: every name on it costs a real application the ability to be
-/// matched at all (see [`attribute_window`]'s `UnresolvedHost` arm). So this
-/// list grows only on evidence, never on a hunch.
-///
-/// **A web browser does NOT belong here, and the temptation to put one here is
-/// the reason this paragraph exists.** A browser has the same *symptom* as the
-/// host -- one process standing in for many things the user thinks of
-/// separately -- and [`crate::match_engine::MatchEngine::rebuild`] now refuses
-/// both. But being on this list does not mean "refused"; it means
-/// **"identified by its window title instead"**, because that is what this
-/// list routes a window to (see [`crate::match_engine::MatchEngine::lookup`]).
-/// For a suspended Store app the title is a real identity the system itself
-/// wrote. For a browser it is a string **the page chose**, and handing it the
-/// job of selecting a credential is precisely the attack `lookup`'s doc refuses
-/// at length. Adding a browser here would look like tightening a rule and would
-/// in fact hand every web page a way to claim a saved match, so the browser
-/// rule lives in `match_engine` -- where it can refuse both tables -- and the
-/// names live in [`crate::app::BROWSER_IMAGE_NAMES`], which is their single
-/// source.
-const HOST_PROCESSES: [&str; 1] = ["ApplicationFrameHost.exe"];
+pub use deskwarden_core::app_match::is_host_process;
 
 /// The window class of the hosted application's own window inside a host
 /// frame. That child window belongs to the *real* process, which is what
 /// makes the hosted app recoverable at all.
 pub const HOSTED_APP_WINDOW_CLASS: &str = "Windows.UI.Core.CoreWindow";
 
-/// True when `exe_name` is a window host (see [`HOST_PROCESSES`]) rather than
-/// an application in its own right.
-///
-/// Case-insensitive, because every other exe-name comparison in this crate is
-/// (`MatchEngine::lookup`, `MatchEngine::rebuild`) and Windows paths
-/// are.
-pub fn is_host_process(exe_name: &str) -> bool {
-    HOST_PROCESSES.iter().any(|host| host.eq_ignore_ascii_case(exe_name))
-}
 
 /// One child window of a top-level window, as observed by
 /// [`child_windows_of`] -- everything [`attribute_window`] is allowed to know
