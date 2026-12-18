@@ -4323,7 +4323,7 @@ pub fn build_frame_with_search(
                     // the pane back into Read for it.
                     item_list::RowCommand::Edit => {
                         if matches!(mode, DetailMode::Read) {
-                            mode = DetailMode::Edit(EditDraft::from_item(&item));
+                            mode = DetailMode::Edit(EditDraft::from_item(&item).unfiling(may_unfile));
                         }
                     }
                     // Through `VaultCache`, never the bridge: the cache's
@@ -5407,7 +5407,7 @@ pub fn build_frame_with_search(
                             // hand the value back through its return type.
                             let login = item.login.as_ref();
                             match action {
-                                DetailAction::Edit => mode = DetailMode::Edit(EditDraft::from_item(item)),
+                                DetailAction::Edit => mode = DetailMode::Edit(EditDraft::from_item(item).unfiling(may_unfile)),
                                 // Spec decision 3: Fill answers with where to
                                 // click -- the filling itself is the hotkey's.
                                 DetailAction::Fill => {
@@ -5824,7 +5824,8 @@ pub fn build_frame_with_search(
                                 // with no way back.
                                 DetailAction::Clone => {
                                     if matches!(mode, DetailMode::Read) {
-                                        let mut draft = EditDraft::from_item(item);
+                                        // A new item may start in no folder on either backend.
+                                        let mut draft = EditDraft::from_item(item).unfiling(true);
                                         draft.name = clone_name(&draft.name);
                                         mode = DetailMode::Create(draft);
                                     }
@@ -6976,7 +6977,7 @@ pub fn build_frame_with_search(
                     if let Some(item) = items.iter().find(|i| i.id == item_id).filter(|item| {
                         crate::vault_bridge::may_edit(item) && !crate::vault_bridge::reprompt_protected(item)
                     }) {
-                        mode = DetailMode::Edit(EditDraft::from_item(item));
+                        mode = DetailMode::Edit(EditDraft::from_item(item).unfiling(may_unfile));
                     }
                 }
             }

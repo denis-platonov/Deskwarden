@@ -713,9 +713,8 @@ fn enabled_command(label: &str, command: RowCommand) -> MenuEntry {
 /// honest answer while one backend existed; it is the wrong answer now, and
 /// offering it to everyone would put back the silent lie the capture found.
 ///
-/// A `false` here also keeps `EditDraft::may_unfile`'s reasoning intact: that
-/// form still withholds the option on its own rule, so the two surfaces agree
-/// on `bw serve` and the form is simply the stricter of the two on REST.
+/// The edit form is told the same answer (`EditDraft::unfiling`), so the two
+/// surfaces agree on both backends.
 pub fn move_menu(item: &VaultItem, folders: &[Folder], may_unfile: bool) -> MoveMenu {
     let assignable = assignable_folders(folders);
     if assignable.is_empty() && !may_unfile {

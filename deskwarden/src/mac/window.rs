@@ -93,7 +93,7 @@ impl MacWindow {
         if let MacScreen::Vault(v) = &mut self.screen {
             if let Some(open) = v.open.as_mut().filter(|o| !o.guarded) {
                 if let Some(item) = v.vault.items.iter().find(|i| i.id == open.id) {
-                    let draft = deskwarden_ui::vault_window::detail_edit::EditDraft::from_item(item);
+                    let draft = crate::pane::edit_draft(item);
                     open.mode = crate::pane::PaneMode::Edit(Box::new(draft));
                 }
             }

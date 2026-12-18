@@ -1730,6 +1730,10 @@ pub struct EditDraft {
     /// "No folder" is offered only when it is achievable -- see
     /// [`Self::may_unfile`].
     original_folder_id: Option<String>,
+    /// Whether the backend can take an item out of its folder, as
+    /// `VaultBackend::can_unfile_items` says. `false` until [`Self::unfiling`]
+    /// is told otherwise, so a form that forgot to ask withholds the option.
+    can_unfile: bool,
     pub username: String,
     pub password: String,
     /// Persistent toggle state for the password field's "Show"/"Hide"
@@ -2335,6 +2339,7 @@ impl Default for EditDraft {
             name: String::new(),
             folder_id: None,
             original_folder_id: None,
+            can_unfile: false,
             username: String::new(),
             password: String::new(),
             reveal_password: false,
@@ -2463,6 +2468,7 @@ impl EditDraft {
             name: item.name.clone(),
             folder_id: item.folder_id.clone(),
             original_folder_id: item.folder_id.clone(),
+            can_unfile: false,
             username: drafted(login.and_then(|l| l.username.as_deref())),
             password: drafted(login.and_then(|l| l.password.as_deref()).map(|p| p.as_str())),
             reveal_password: false,
@@ -2973,6 +2979,7 @@ impl EditDraft {
             // Not editable: what the folder WAS when the form opened. It
             // moves only when `folder_id` does, and that is already counted.
             original_folder_id: _,
+            can_unfile: _,
             username,
             password,
             // View state, not content -- see this function's doc.
@@ -3275,28 +3282,27 @@ impl EditDraft {
         }
     }
 
-    /// Whether the form may offer "No folder".
+    /// Tells the form whether "No folder" is a write this backend keeps.
+    pub fn unfiling(mut self, can_unfile: bool) -> Self {
+        self.can_unfile = can_unfile;
+        self
+    }
+
+    /// Whether the form may offer "No folder": the item is in no folder
+    /// already, or the backend can take it out of the one it is in.
     ///
-    /// **Only when the item is already unfiled**, in which case the option is
-    /// a no-op and is honest. An item that *has* a folder cannot be un-filed
-    /// through this backend at all: `.superpowers/sdd/put-semantics-capture.md`
+    /// **`bw serve` cannot.** `.superpowers/sdd/put-semantics-capture.md`
     /// records a controlled experiment against the user's own `bw serve` (CLI
     /// 2026.7.0) in which omitting `folderId`, sending `null`, sending `""`
     /// and sending a fully round-tripped object all left the folder unchanged,
-    /// while a name change in the very same PUT applied. The write succeeds
-    /// and does nothing.
+    /// while a name change in the very same PUT applied. Offering the option
+    /// there showed the item unfiled until the next sync put it back, so it is
+    /// withheld and the form says why. The direct connection replaces the
+    /// whole item, so there it is an ordinary edit.
     ///
-    /// Offering the option anyway is what this form did before: the pane
-    /// showed the item unfiled, the server ignored it, and the next sync
-    /// reverted it -- a silent lie. Withholding it makes the limitation
-    /// visible instead. This is not a fix for the backend limitation; nothing
-    /// in this crate can fix it. Re-test after a CLI upgrade: Bitwarden's
-    /// current `main` clears the folder on an explicit null.
-    ///
-    /// Moving *between* folders, and *into* one from unfiled, both work and
-    /// are unaffected.
+    /// Moving *between* folders, and *into* one from unfiled, work on both.
     pub fn may_unfile(&self) -> bool {
-        self.original_folder_id.is_none()
+        self.can_unfile || self.original_folder_id.is_none()
     }
 
     /// Whether this draft has anything in `slot`.
@@ -3525,7 +3531,7 @@ impl EditDraft {
         // ignore would leave the pane disagreeing with the vault until the
         // next sync. Every other transition is the draft's to make.
         updated.folder_id = match (&self.folder_id, &self.original_folder_id) {
-            (None, Some(original)) => Some(original.clone()),
+            (None, Some(original)) if !self.can_unfile => Some(original.clone()),
             (chosen, _) => chosen.clone(),
         };
         // **The notes, on every kind, and this used to be a secure note's
@@ -15874,6 +15880,17 @@ mod tests {
         // and honest, and it is what the create form needs.
         assert!(EditDraft::from_item(&parse(NOTE_WITH_EXTRAS)).may_unfile());
         assert!(EditDraft::empty().may_unfile());
+    }
+
+    #[test]
+    fn a_backend_that_can_unfile_is_offered_no_folder_and_the_save_carries_it() {
+        let item = parse(CARD_WITH_EXTRAS);
+        let mut draft = EditDraft::from_item(&item).unfiling(true);
+        assert!(draft.may_unfile());
+        assert!(!draft.is_dirty(), "being told what the backend can do is not an edit");
+        draft.folder_id = None;
+        assert!(draft.is_dirty());
+        assert_eq!(draft.apply_to(&item).folder_id, None);
     }
 
     #[test]

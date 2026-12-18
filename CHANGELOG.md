@@ -15,6 +15,12 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Fixed
+
+- The edit form can take an item out of its folder on accounts that connect to
+  the server directly. It used to say this was impossible, which is only true
+  through the Bitwarden CLI.
+
 ## 1.1.4 - 2026-12-16
 
 > A window you can drag from anywhere along the top, a scroll bar you can see,

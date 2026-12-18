@@ -42,6 +42,12 @@ pub enum PaneAsk {
     Note(String),
 }
 
+/// The edit form for `item`. The Mac always talks to the server directly, so
+/// taking an item out of its folder works.
+pub fn edit_draft(item: &VaultItem) -> EditDraft {
+    EditDraft::from_item(item).unfiling(true)
+}
+
 /// What the Mac cannot do yet, said the same way for each of them.
 fn not_yet() -> PaneAsk {
     PaneAsk::Note("That isn't on Mac yet.".into())
@@ -174,7 +180,7 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
     match action {
         DetailAction::None => None,
         DetailAction::Edit => {
-            *mode = PaneMode::Edit(Box::new(EditDraft::from_item(item)));
+            *mode = PaneMode::Edit(Box::new(edit_draft(item)));
             None
         }
         DetailAction::ClosePane => Some(PaneAsk::Close),
