@@ -13,123 +13,15 @@
 //! nothing reads as a broken feature. The three pages that would be empty
 //! without them carry one marked-disabled row instead.
 
-use eframe::egui::{self, CornerRadius, Margin, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
+use eframe::egui::Ui;
 
 use super as prefs;
-use super::PrefsState;
+use super::{button_row, card, group, segment_row, switch_row, value_row, PrefsState};
 use crate::generator_mode::GeneratorMode;
 use crate::kit::card as kit_card;
-use crate::kit::controls::{self, ButtonKind};
-use crate::kit::icon;
-use crate::kit::tokens::{self, palette, Role};
-use crate::theme;
-
-/// The nav's heading.
-pub fn nav_heading() -> &'static str {
-    crate::i18n::t("settings.nav_heading")
-}
-/// The Back affordance at the top of the nav.
-pub fn back_label() -> &'static str {
-    crate::i18n::t("settings.back_label")
-}
-
-pub const NAV_WIDTH: f32 = 232.0;
-const COLUMN_MAX: f32 = 760.0;
-const PAGE_GAP: f32 = 18.0;
-const GROUP_GAP: f32 = 10.0;
-
-const HEADING: Role = Role { size: 26.0, face: theme::EXTRABOLD, tracking_em: -0.02 };
-const PAGE_TITLE: Role = Role { size: 30.0, face: theme::EXTRABOLD, tracking_em: -0.03 };
-
-/// The twelve pages, in nav order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Page {
-    #[default]
-    General,
-    Autofill,
-    Apps,
-    Security,
-    Vault,
-    Generator,
-    Notifications,
-    ImportExport,
-    Devices,
-    Shortcuts,
-    Account,
-    About,
-}
-
-impl Page {
-    pub const ALL: [Page; 12] = [
-        Page::General,
-        Page::Autofill,
-        Page::Apps,
-        Page::Security,
-        Page::Vault,
-        Page::Generator,
-        Page::Notifications,
-        Page::ImportExport,
-        Page::Devices,
-        Page::Shortcuts,
-        Page::Account,
-        Page::About,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Page::General => crate::i18n::t("settings.page_general"),
-            Page::Autofill => crate::i18n::t("settings.page_autofill"),
-            Page::Apps => crate::i18n::t("settings.page_apps"),
-            Page::Security => crate::i18n::t("settings.page_security"),
-            Page::Vault => crate::i18n::t("settings.page_vault"),
-            Page::Generator => crate::i18n::t("settings.page_generator"),
-            Page::Notifications => crate::i18n::t("settings.page_notifications"),
-            Page::ImportExport => crate::i18n::t("settings.page_import_export"),
-            Page::Devices => crate::i18n::t("settings.page_devices"),
-            Page::Shortcuts => crate::i18n::t("settings.page_shortcuts"),
-            Page::Account => crate::i18n::t("settings.page_account"),
-            Page::About => crate::i18n::t("settings.page_about"),
-        }
-    }
-
-    /// The spec's subtitle, for the pages that have one.
-    pub fn subtitle(self) -> Option<String> {
-        Some(match self {
-            Page::General => crate::i18n::t("settings.subtitle_general").into(),
-            Page::Autofill => crate::i18n::t("settings.subtitle_autofill").into(),
-            Page::Apps => crate::i18n::t("settings.subtitle_apps").into(),
-            Page::Security => crate::i18n::t("settings.subtitle_security").into(),
-            Page::Vault => crate::i18n::t("settings.subtitle_vault").into(),
-            Page::Generator => crate::i18n::t("settings.subtitle_generator").into(),
-            Page::Notifications => crate::i18n::t("settings.subtitle_notifications").into(),
-            Page::ImportExport => crate::i18n::t("settings.subtitle_import_export").into(),
-            Page::Devices => crate::i18n::t("settings.subtitle_devices").into(),
-            Page::Shortcuts => return None,
-            Page::Account => return None,
-            // The version is the first tile on the page; saying it here too
-            // was the same line twice.
-            Page::About => return None,
-        })
-    }
-
-    /// The spec's nav icon (24x24 viewBox, stroke 2).
-    fn icon(self) -> &'static str {
-        match self {
-            Page::General => icon::glyph::SETTINGS,
-            Page::Autofill => "M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5",
-            Page::Apps => icon::glyph::APPS,
-            Page::Security => "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
-            Page::Vault => icon::glyph::ARCHIVE,
-            Page::Generator => icon::glyph::GEN,
-            Page::Notifications => "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
-            Page::ImportExport => "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
-            Page::Devices => "M4 5h16v11H4zM2 20h20",
-            Page::Shortcuts => "M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10",
-            Page::Account => icon::glyph::PERSON,
-            Page::About => "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01",
-        }
-    }
-}
+use deskwarden_ui::settings_screen::{self, NavAnswer};
+/// The frame and the rows are the shared look's; what is on the pages is here.
+pub use deskwarden_ui::settings_screen::{back_label, nav_heading, Page, NAV_WIDTH};
 
 /// What the screen asks of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,100 +33,20 @@ pub enum ScreenAction {
 
 /// Draws the whole screen into `ui`'s rect: the nav, then the page.
 pub fn draw(ui: &mut Ui, state: &mut PrefsState, page: &mut Page) -> ScreenAction {
-    let full = ui.max_rect();
-    // The screen's own ground, from the palette, so the theme reaches it.
-    ui.painter().rect_filled(full, CornerRadius::ZERO, palette(ui.ctx()).window_bg);
-    let nav = Rect::from_min_max(full.min, Pos2::new(full.min.x + NAV_WIDTH, full.max.y));
-    let content = Rect::from_min_max(Pos2::new(nav.max.x, full.min.y), full.max);
-    let back = draw_nav(ui, nav, state, page);
-    ui.scope_builder(UiBuilder::new().max_rect(content), |ui| draw_page(ui, state, page));
-    if back {
-        // Leaving the screen ends a recording: nothing may keep listening.
-        state.capturing = None;
-        ScreenAction::Back
-    } else {
-        ScreenAction::None
-    }
-}
-
-fn draw_nav(ui: &mut Ui, nav: Rect, state: &mut PrefsState, page: &mut Page) -> bool {
-    let p = palette(ui.ctx());
-    ui.painter().rect_filled(nav, CornerRadius::ZERO, p.list_bg);
-    ui.painter().rect_filled(
-        Rect::from_min_max(Pos2::new(nav.max.x - 1.0, nav.min.y), nav.max),
-        CornerRadius::ZERO,
-        p.hairline,
-    );
-    let inner = Rect::from_min_max(Pos2::new(nav.min.x + 12.0, nav.min.y + 20.0), Pos2::new(nav.max.x - 12.0, nav.max.y));
-    let mut back = false;
-    ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
-        back = nav_row(ui, icon::glyph::BACK, back_label(), false, 36.0);
-        ui.add_space(8.0);
-        egui::Frame::new().inner_margin(Margin { left: 12, right: 12, top: 0, bottom: 14 }).show(ui, |ui| {
-            ui.label(tokens::job(HEADING, nav_heading(), p.ink));
-        });
-        egui::ScrollArea::vertical().id_salt("settings-nav").auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
-            for each in Page::ALL {
-                if nav_row(ui, each.icon(), each.label(), *page == each, 42.0) && *page != each {
-                    // Spec: a click on a nav row ends any recording.
-                    state.capturing = None;
-                    *page = each;
-                }
-            }
-        });
-    });
-    back
-}
-
-/// One nav row: an 18 px stroke icon and a 15 px label; the selected row is
-/// washed blue.
-fn nav_row(ui: &mut Ui, glyph: &str, label: &str, selected: bool, height: f32) -> bool {
-    let p = palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
-    if selected {
-        ui.painter().rect_filled(rect, CornerRadius::same(tokens::R_NAV), p.blue_wash);
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(tokens::R_NAV), p.hover);
-    }
-    let ink = if selected { p.blue_deep } else { p.text_nav };
-    let glyph_rect = Rect::from_center_size(Pos2::new(rect.min.x + 12.0 + 9.0, rect.center().y), Vec2::splat(18.0));
-    icon::stroke(ui.painter(), glyph_rect, glyph, 2.0, ink);
-    let galley = ui.fonts_mut(|f| f.layout_job(tokens::job(tokens::NAV, label, ink)));
-    ui.painter().galley(Pos2::new(rect.min.x + 12.0 + 18.0 + 12.0, rect.center().y - galley.size().y / 2.0), galley, ink);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-fn draw_page(ui: &mut Ui, state: &mut PrefsState, page: &mut Page) {
-    let p = palette(ui.ctx());
-    let mut scroll = egui::ScrollArea::vertical().id_salt(("settings-page", *page as u8)).auto_shrink([false, false]);
-    if let Some(y) = state.scroll_y {
-        scroll = scroll.vertical_scroll_offset(y);
-    }
-    scroll.show(ui, |ui| {
-            let available = ui.available_width();
-            let column = (available - 80.0).clamp(320.0, COLUMN_MAX);
-            let side = ((available - column) / 2.0).max(24.0);
-            ui.add_space(32.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_space(side);
-                ui.vertical(|ui| {
-                    ui.set_width(column);
-                    ui.spacing_mut().item_spacing.y = PAGE_GAP;
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.label(tokens::job(PAGE_TITLE, page.label(), p.ink));
-                        if let Some(sub) = page.subtitle() {
-                            ui.label(tokens::job(tokens::Role { size: 16.0, face: theme::REGULAR, tracking_em: 0.0 }, &sub, p.text_faint));
-                        }
-                    });
-                    body(ui, state, page);
-                    ui.add_space(48.0);
-                });
-            });
-        });
+    let mut action = ScreenAction::None;
+    let scroll_y = state.scroll_y;
+    let answered = |state: &mut PrefsState, answer| {
+        // Leaving the page or the screen ends a recording: nothing may keep
+        // listening.
+        if answer != NavAnswer::Nothing {
+            state.capturing = None;
+        }
+        if answer == NavAnswer::Back {
+            action = ScreenAction::Back;
+        }
+    };
+    settings_screen::draw(ui, state, &Page::ALL, page, scroll_y, answered, body);
+    action
 }
 
 fn body(ui: &mut Ui, state: &mut PrefsState, page: &mut Page) {
@@ -447,7 +259,7 @@ fn security(ui: &mut Ui, state: &mut PrefsState) {
             kit_card::row_rule(ui);
             let enabled = state.settings.auto_lock_enabled;
             let stepper_w = prefs::STEPPER_STEP_WIDTH * 2.0 + prefs::STEPPER_VALUE_WIDTH;
-            row(ui, prefs::auto_lock_label(), idle_minutes_sub(), idle_minutes_tip(), !enabled, stepper_w, |ui| {
+            prefs::control_row_tip(ui, prefs::auto_lock_label(), idle_minutes_sub(), idle_minutes_tip(), !enabled, stepper_w, |ui| {
                 state.settings.auto_lock_minutes =
                     prefs::minutes_stepper(ui, state.settings.auto_lock_minutes, &mut state.auto_lock_text, enabled);
             });
@@ -618,79 +430,14 @@ fn import_export(ui: &mut Ui) {
 
 fn not_yet(ui: &mut Ui, title: &str, sub: &str) {
     group(ui, None, |ui| {
-        card(ui, |ui| row(ui, title, sub, "", true, 0.0, |_| {}));
+        card(ui, |ui| prefs::control_row_tip(ui, title, sub, "", true, 0.0, |_| {}));
     });
-}
-
-// ---------------------------------------------------------------------------
-// Groups, cards and the four row kinds
-// ---------------------------------------------------------------------------
-
-/// A group: an optional tracked-capitals title over a card, 10 apart.
-fn group(ui: &mut Ui, title: Option<&str>, add: impl FnOnce(&mut Ui)) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = GROUP_GAP;
-        if let Some(title) = title {
-            prefs::group_title(ui, title);
-        }
-        add(ui);
-    });
-}
-
-/// The v2 card the rows live in: rows carry their own padding.
-fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    prefs::card(ui, add);
-}
-
-/// The row frame: title, an optional `?` tip dot and an optional sub on the
-/// left (the design's rule: a few words of sub at most, the explanation in the
-/// tip), and a control `control_w` wide on the right. One implementation, shared with the panes in the parent
-/// module, so every row on every page is the same row.
-fn row(ui: &mut Ui, title: &str, sub: &str, tip: &str, ghost: bool, control_w: f32, control: impl FnOnce(&mut Ui)) {
-    prefs::control_row_tip(ui, title, sub, tip, ghost, control_w, control);
-}
-
-/// `sw`: a switch bound to a setting. With `enabled` false it is painted
-/// inert and `value` is left alone.
-fn switch_row(ui: &mut Ui, title: &str, sub: &str, tip: &str, value: &mut bool, enabled: bool) {
-    row(ui, title, sub, tip, !enabled, 50.0, |ui| {
-        if enabled {
-            controls::switch(ui, value);
-        } else {
-            ui.add_enabled_ui(false, |ui| {
-                let mut copy = *value;
-                controls::switch(ui, &mut copy);
-            });
-        }
-    });
-}
-
-/// `sg`: a segmented control; the index the user picked this frame.
-fn segment_row(ui: &mut Ui, title: &str, sub: &str, tip: &str, options: &[&str], selected: usize) -> Option<usize> {
-    let width = controls::segmented_width(ui.ctx(), options, controls::SEG_SETTINGS);
-    let mut picked = None;
-    row(ui, title, sub, tip, false, width, |ui| picked = controls::segmented(ui, options, selected, controls::SEG_SETTINGS));
-    picked
-}
-
-/// `bt`: an outline button; whether it was clicked.
-fn button_row(ui: &mut Ui, title: &str, sub: &str, tip: &str, label: &str, _danger: bool) -> bool {
-    let width = controls::button_width(ui.ctx(), ButtonKind::Outline, controls::ROW, label, false);
-    let mut clicked = false;
-    row(ui, title, sub, tip, false, width, |ui| {
-        clicked = controls::button(ui, ButtonKind::Outline, controls::ROW, label, None).clicked();
-    });
-    clicked
-}
-
-/// `va`: a read-only value.
-fn value_row(ui: &mut Ui, title: &str, sub: &str, tip: &str, value: &str) {
-    prefs::value_row(ui, title, sub, tip, value);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{self, Pos2, Vec2};
     use crate::kit::testing::{self, click_at, hover_at};
     use crate::settings::Settings;
 

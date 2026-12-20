@@ -3,6 +3,7 @@
 
 
 use deskwarden_core::i18n::{t, tf};
+use deskwarden_core::settings::Settings;
 use deskwarden_core::vault_bridge::{reprompt_protected, ItemKind, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_ui::app_names::AppIdentityCache;
@@ -10,7 +11,7 @@ use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::vault_window::detail::RevealState;
 use deskwarden_ui::kit::icon::{self, glyph};
-use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette, SidebarStyle};
+use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
 use deskwarden_ui::kit::{auth, avatar, card, controls, item_row, motion, nav, select, tips, toast};
 use deskwarden_ui::theme;
 use eframe::egui::{
@@ -23,6 +24,7 @@ use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
+use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
 
 const RAIL_WIDTH: f32 = 252.0;
 const TOP_BAR: f32 = 72.0;
@@ -49,6 +51,8 @@ pub struct VaultScreen {
     filter: ListFilter,
     query: String,
     pub open: Option<OpenItem>,
+    /// Settings, in the list's and the open item's place.
+    pub settings: Option<SettingsScreen>,
     pub sync: Sync,
     /// What went wrong with the last sync, over the list.
     pub trouble: Option<String>,
@@ -93,6 +97,8 @@ pub enum VaultAsk {
     Save(VaultItem),
     /// File an item in this folder, or in none.
     Move(VaultItem, Option<String>),
+    /// Delete the login Touch ID opens.
+    TouchOff,
     /// Open a web address in the browser.
     Open(String),
     /// Say this, briefly.
@@ -123,6 +129,7 @@ impl VaultScreen {
             filter: ListFilter::All,
             query: String::new(),
             open: None,
+            settings: None,
             sync: Sync::Done,
             trouble: None,
             apps: AppIdentityCache::default(),
@@ -189,8 +196,16 @@ fn search_id() -> Id {
     Id::new("mac-search")
 }
 
-/// Draws the vault. `email` and `server` are whose it is.
-pub fn draw(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, email: &str, server: &str) -> Option<VaultAsk> {
+/// Draws the vault, which is `who`'s. The Settings screen writes into
+/// `settings`; everything else only reads it.
+pub fn draw(
+    ui: &mut Ui,
+    v: &mut VaultScreen,
+    icons: &mut SiteIcons,
+    settings: &mut Settings,
+    who: &Who<'_>,
+) -> Option<VaultAsk> {
+    let Who { email, server, .. } = *who;
     let full = ui.max_rect();
     let p = palette(ui.ctx());
     let mut ask = None;
@@ -204,7 +219,11 @@ pub fn draw(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, email: &str
     if command(ui, Key::K) || command(ui, Key::F) {
         ui.memory_mut(|m| m.request_focus(search_id()));
     }
-    if ui.input(|i| i.key_pressed(Key::Escape)) {
+    if command(ui, Key::Comma) && v.settings.is_none() {
+        v.query.clear();
+        v.settings = Some(SettingsScreen::over(settings));
+    }
+    if ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -216,12 +235,14 @@ pub fn draw(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, email: &str
     let bar = Rect::from_min_size(right.min, vec2(right.width(), TOP_BAR));
     let list = Rect::from_min_max(pos2(right.left(), bar.bottom()), pos2(right.left() + LIST_WIDTH, full.bottom()));
     let pane = Rect::from_min_max(list.right_top(), full.max);
-    ui.painter().rect_filled(rail, CornerRadius::ZERO, SidebarPalette::of(SidebarStyle::Navy).bg);
+    ui.painter().rect_filled(rail, CornerRadius::ZERO, SidebarPalette::of(tokens::sidebar_style(ui.ctx())).bg);
     ui.painter().rect_filled(bar, CornerRadius::ZERO, p.card);
     ui.painter().rect_filled(list, CornerRadius::ZERO, p.list_bg);
     ui.painter().rect_filled(pane, CornerRadius::ZERO, p.window_bg);
     ui.painter().hline(right.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.hairline));
-    ui.painter().vline(list.right() - 0.5, list.y_range(), Stroke::new(1.0, p.hairline));
+    if v.settings.is_none() {
+        ui.painter().vline(list.right() - 0.5, list.y_range(), Stroke::new(1.0, p.hairline));
+    }
     look::title_bar(ui, full);
 
     let mut part = |rect: Rect, add: &mut dyn FnMut(&mut Ui)| {
@@ -230,7 +251,7 @@ pub fn draw(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, email: &str
         add(&mut child);
     };
     part(rail, &mut |ui| {
-        if draw_rail(ui, v) {
+        if draw_rail(ui, v, settings) {
             ask = Some(VaultAsk::Lock);
         }
     });
@@ -239,33 +260,49 @@ pub fn draw(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, email: &str
             ask = Some(VaultAsk::Refresh);
         }
     });
-    part(list, &mut |ui| draw_list(ui, v, icons, server));
-    part(pane, &mut |ui| {
-        if let Some(asked) = draw_pane(ui, v, icons, server) {
-            ask = Some(asked);
+    // Looking for something leaves Settings for what was found.
+    if !v.query.is_empty() {
+        v.settings = None;
+    }
+    if let Some(screen) = &mut v.settings {
+        let mut asked = None;
+        part(list.union(pane), &mut |ui| asked = settings_view::draw(ui, screen, settings, who));
+        match asked {
+            Some(SettingsAsk::Back) => v.settings = None,
+            Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
+            Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url.to_string())),
+            None => {}
         }
-    });
+    } else {
+        part(list, &mut |ui| draw_list(ui, v, icons, server));
+        part(pane, &mut |ui| {
+            if let Some(asked) = draw_pane(ui, v, icons, settings, server) {
+                ask = Some(asked);
+            }
+        });
+    }
     toast::paint(ui.ctx());
     ask
 }
 
 /// The rail. True when Lock was pressed.
-fn draw_rail(ui: &mut Ui, v: &mut VaultScreen) -> bool {
+fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> bool {
     let mut lock = false;
-    nav::panel_frame(SidebarStyle::Navy).show(ui, |ui| {
+    nav::panel_frame(tokens::sidebar_style(ui.ctx())).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = nav::ROW_GAP;
         let width = (ui.available_width() - f32::from(nav::PANEL_PAD_X)).max(0.0);
         let colours = nav::palette(ui);
         ui.add_space(ABOVE_WORDMARK);
         nav::logo(ui, &colours, width);
-        let room = (ui.available_height() - nav::ROW_HEIGHT - 8.0).max(0.0);
+        let room = (ui.available_height() - 2.0 * (nav::ROW_HEIGHT + nav::ROW_GAP) - 8.0).max(0.0);
         ScrollArea::vertical().auto_shrink(false).max_height(room).show(ui, |ui| {
             nav::section_label(ui, &t("sidebar.section_vault").to_uppercase(), true);
             for (key, mark, filter) in &RAIL {
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
-                let on = v.filter == *filter;
+                let on = v.settings.is_none() && v.filter == *filter;
                 if nav::row(ui, mark, t(key), Some(&count), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                     v.filter = filter.clone();
+                    v.settings = None;
                 }
             }
             let mut folders: Vec<_> = v.vault.folders.iter().filter(|f| !f.id.is_empty()).collect();
@@ -277,13 +314,21 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen) -> bool {
             for folder in folders {
                 let filter = ListFilter::Folder(folder.id.clone());
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
-                let on = v.filter == filter;
+                let on = v.settings.is_none() && v.filter == filter;
                 let row = nav::row(ui, glyph::FOLDER, &folder.name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
                 if row.clicked() {
                     v.filter = filter;
+                    v.settings = None;
                 }
             }
         });
+        let on = v.settings.is_some();
+        let row = nav::row(ui, glyph::SETTINGS, t("sidebar.settings"), None, on, width, 0.0, nav::ROW_HEIGHT);
+        tips::hint(ui, &row, t("sidebar.settings"), &["Mod", ","]);
+        if row.clicked() && !on {
+            v.query.clear();
+            v.settings = Some(SettingsScreen::over(settings));
+        }
         let row = nav::row(ui, glyph::LOCK, t("sidebar.lock"), None, false, width, 0.0, nav::ROW_HEIGHT);
         tips::hint(ui, &row, t("sidebar.lock"), &["Mod", "L"]);
         lock = row.clicked();
@@ -428,7 +473,13 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
     }
 }
 
-fn draw_pane(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &str) -> Option<VaultAsk> {
+fn draw_pane(
+    ui: &mut Ui,
+    v: &mut VaultScreen,
+    icons: &mut SiteIcons,
+    settings: &Settings,
+    server: &str,
+) -> Option<VaultAsk> {
     let p = palette(ui.ctx());
     let Some(open) = v.open.as_mut() else {
         ui.centered_and_justified(|ui| ui.label(theme::regular("Pick an item to see it", 15.0).color(p.text_label)));
@@ -461,6 +512,7 @@ fn draw_pane(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         apps: &mut v.apps,
         breaches: &mut v.breaches,
         icon: picture.as_ref(),
+        settings,
     };
     let asked = ui.push_id(pane::id_for(item), |ui| pane::draw(ui, item, &mut open.mode, &mut open.shown, parts)).inner;
     match asked? {

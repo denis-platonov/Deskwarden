@@ -25,6 +25,7 @@ pub mod item_icon;
 pub mod item_look;
 pub mod kind_mark;
 pub mod kit;
+pub mod settings_screen;
 pub mod theme;
 pub mod theme_watch;
 pub mod vault_window;

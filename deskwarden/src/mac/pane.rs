@@ -11,6 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use deskwarden_core::password_gen;
 use deskwarden_core::rest::organizations::Audience;
+use deskwarden_core::settings::Settings;
 use deskwarden_core::totp;
 use deskwarden_core::vault_bridge::{password_history, with_favorite, Folder, VaultItem};
 use deskwarden_ui::app_names::AppNames;
@@ -94,6 +95,7 @@ pub struct PaneParts<'a> {
     pub apps: &'a mut dyn AppNames,
     pub breaches: &'a mut BreachCache,
     pub icon: Option<&'a TextureHandle>,
+    pub settings: &'a Settings,
 }
 
 /// Draws `item` read or edited, and says what was asked.
@@ -117,8 +119,8 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
                 parts.icon,
                 parts.apps,
                 None,
-                false,
-                false,
+                parts.settings.check_breaches,
+                parts.settings.reveal_totp_seed,
                 parts.breaches,
                 nobody(),
                 parts.vault,

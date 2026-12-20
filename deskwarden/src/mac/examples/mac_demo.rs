@@ -10,8 +10,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
+use deskwarden_core::look::{SidebarStyle, ThemeChoice};
 use deskwarden_core::test_http::MockServer;
 use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
+use deskwarden_ui::settings_screen::Page;
 use eframe::egui;
 use serde_json::json;
 
@@ -27,6 +29,9 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("4-protected", Some("Bank")),
     ("5-card", Some("Everyday Visa")),
     ("5b-edit", Some("GitHub")),
+    ("5c-settings", None),
+    ("5d-security", None),
+    ("5e-dark-vault", None),
     ("6-locked", None),
 ];
 
@@ -93,6 +98,12 @@ impl Demo {
                 self.window.edit_open_item();
             }
             Some((_, Some(item))) => self.window.open_item(item),
+            Some(("5c-settings", _)) => self.window.open_settings(Page::General),
+            Some(("5d-security", _)) => self.window.open_settings(Page::Security),
+            Some(("5e-dark-vault", _)) => {
+                self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Dark, SidebarStyle::Light));
+                self.window.open_settings(Page::Vault);
+            }
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }
@@ -107,7 +118,7 @@ impl eframe::App for Demo {
         self.window.draw(ui);
         ctx.request_repaint();
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
-        if (1..6).contains(&self.shot) && !self.window.is_unlocked() {
+        if (1..SHOTS.len() - 1).contains(&self.shot) && !self.window.is_unlocked() {
             self.since = Instant::now();
             return;
         }

@@ -103,6 +103,9 @@ Each is one Windows module today; each gets a macOS twin.
   - **A file, not the Keychain.** A Keychain item guarded by a fingerprint needs an entitlement only a paid developer account can sign for. CryptoKit's Secure Enclave keys do not, but are Swift only, so `scripts/mac/touch_id.swift` is linked in. The Keychain can be looked at again with M7's signing.
   - Sealing asks for no finger, so the record is renewed after every read, when the server may have handed out a new refresh token. It is deleted when Touch ID is turned off, another account signs in, or the server ends the session.
   - **Only the owner's Mac can prove the finger itself.** CI links it, and `touch_probe` tries what it can without one.
+- **M2c, 2026-12-20: Settings on the Mac.** The screen's frame and every row kind are in `deskwarden-ui/settings_screen`; Windows' pages draw with them unchanged. The Mac shows five pages, each with only what works there: the theme, sidebar and text size; the idle lock and its minutes, turning Touch ID off, clipboard clearing (timer, on lock, on quit) and the breach check; site icons, card logos and TOTP secrets; the account, and polling on an interval and on coming back to the window; the version and support links. Saved in the same `settings.json` as on Windows, beside the sign-in file; with no file yet the theme follows macOS. Opened from the rail or with Cmd+comma.
+  - **Left out until they work:** languages, lock on sleep and screen lock, hiding from screen sharing, live updates, shortcuts, autofill, import and export, updates.
+  - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 
 ## What will differ on macOS
 

@@ -15,6 +15,11 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Changed
+
+- Settings' rows and frame are shared with the Mac app. Nothing on the
+  Windows pages changes.
+
 ### Fixed
 
 - The edit form can take an item out of its folder on accounts that connect to

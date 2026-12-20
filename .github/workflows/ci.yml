@@ -355,11 +355,19 @@ jobs:
           path: deskwarden/target/mac-pictures
           retention-days: 14
 
+      # Kept as the .dmg itself, not zipped: with `archive: false` the
+      # artifact is the one file and takes its name, so each Mac's copy is
+      # named after the version and the Mac first.
+      - name: Name the app after its version and this Mac
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' deskwarden/Cargo.toml | head -1)
+          cp deskwarden/target/mac/Deskwarden.dmg "deskwarden/target/mac/Deskwarden-$version-${{ matrix.os }}.dmg"
+
       - name: Keep the app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: Deskwarden-mac-${{ matrix.os }}
-          path: deskwarden/target/mac/Deskwarden.dmg
+          path: deskwarden/target/mac/Deskwarden-*-${{ matrix.os }}.dmg
+          archive: false
           if-no-files-found: error
           retention-days: 14
 

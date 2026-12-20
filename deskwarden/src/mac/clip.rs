@@ -1,16 +1,15 @@
 //! Copying a value, and taking it back off the clipboard afterwards.
 //!
 //! One worker owns the clipboard for the life of the app. It clears what it
-//! put there after [`KEEP_FOR`], and on quitting, but only while the
-//! clipboard still holds it: something copied since is the user's.
+//! put there after a while, when the vault locks and on quitting, as Settings
+//! says, but only while the clipboard still holds it: something copied since is
+//! the user's.
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use deskwarden_core::settings::{ClearInterval, Settings};
 use zeroize::Zeroizing;
-
-/// How long a copied value stays on the clipboard, as on Windows.
-pub const KEEP_FOR: Duration = Duration::from_secs(45);
 
 /// A system clipboard, as far as this module needs one.
 pub trait Board {
@@ -24,8 +23,10 @@ pub trait Board {
 
 enum ClipJob {
     Copy(Zeroizing<String>),
+    /// How long what is copied from now on stays; `None` leaves it there.
+    KeepFor(Option<Duration>),
     /// Clear what is still ours, then say so.
-    Quit(Sender<()>),
+    TakeBack(Sender<()>),
 }
 
 /// Where [`copy_selected`] sends: the window's own clipboard worker.
@@ -47,13 +48,13 @@ pub struct Clip {
 
 impl Clip {
     pub fn system() -> Self {
-        let clip = Self::over(system_board, KEEP_FOR);
+        let clip = Self::over(system_board, Settings::default().clipboard_clearing().timer.map(ClearInterval::duration));
         *SELECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clip.jobs.clone());
         clip
     }
 
     /// `make` runs on the worker, so the board never crosses a thread.
-    pub fn over<B: Board>(make: impl FnOnce() -> B + Send + 'static, keep_for: Duration) -> Self {
+    pub fn over<B: Board>(make: impl FnOnce() -> B + Send + 'static, keep_for: Option<Duration>) -> Self {
         let (jobs, todo) = channel();
         std::thread::spawn(move || serve(&mut make(), &todo, keep_for));
         Self { jobs }
@@ -65,33 +66,39 @@ impl Clip {
         }
     }
 
+    /// How long what is copied from now on stays; `None` leaves it there.
+    pub fn keep_for(&self, time: Option<Duration>) {
+        let _ = self.jobs.send(ClipJob::KeepFor(time));
+    }
+
     /// Clears what is still ours, and waits for it, briefly.
-    pub fn quit(&self) {
+    pub fn take_back(&self) {
         let (done, wait) = channel();
-        if self.jobs.send(ClipJob::Quit(done)).is_ok() {
+        if self.jobs.send(ClipJob::TakeBack(done)).is_ok() {
             let _ = wait.recv_timeout(Duration::from_secs(2));
         }
     }
 }
 
-fn serve(board: &mut impl Board, jobs: &Receiver<ClipJob>, keep_for: Duration) {
-    // The stamp our value went up under, and when to take it down.
-    let mut ours: Option<(i64, Instant)> = None;
+fn serve(board: &mut impl Board, jobs: &Receiver<ClipJob>, mut keep_for: Option<Duration>) {
+    // The stamp our value went up under, and when to take it down, if ever.
+    let mut ours: Option<(i64, Option<Instant>)> = None;
     loop {
         let job = match ours {
-            None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some((_, until)) => jobs.recv_timeout(until.saturating_duration_since(Instant::now())),
+            None | Some((_, None)) => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some((_, Some(until))) => jobs.recv_timeout(until.saturating_duration_since(Instant::now())),
         };
         match job {
             Ok(ClipJob::Copy(text)) => {
                 ours = if board.put(&text) {
-                    Some((board.stamp(), Instant::now() + keep_for))
+                    Some((board.stamp(), keep_for.map(|time| Instant::now() + time)))
                 } else {
                     log::warn!("the clipboard did not take the copied value");
                     None
                 };
             }
-            Ok(ClipJob::Quit(done)) => {
+            Ok(ClipJob::KeepFor(time)) => keep_for = time,
+            Ok(ClipJob::TakeBack(done)) => {
                 take_down(board, ours.take());
                 let _ = done.send(());
             }
@@ -104,7 +111,7 @@ fn serve(board: &mut impl Board, jobs: &Receiver<ClipJob>, keep_for: Duration) {
     }
 }
 
-fn take_down(board: &mut impl Board, ours: Option<(i64, Instant)>) {
+fn take_down(board: &mut impl Board, ours: Option<(i64, Option<Instant>)>) {
     if ours.is_some_and(|(stamp, _)| board.stamp() == stamp) {
         board.clear();
     }
@@ -200,7 +207,7 @@ pub(crate) mod tests {
 
     pub(crate) fn over(board: &TestBoard, keep_for: Duration) -> Clip {
         let board = board.clone();
-        Clip::over(move || board, keep_for)
+        Clip::over(move || board, Some(keep_for))
     }
 
     #[test]
@@ -221,7 +228,7 @@ pub(crate) mod tests {
         // Let the worker finish reading the stamp its own copy made.
         std::thread::sleep(Duration::from_millis(100));
         board.set("the user's own");
-        clip.quit();
+        clip.take_back();
         assert_eq!(board.text(), "the user's own");
     }
 
@@ -230,7 +237,20 @@ pub(crate) mod tests {
         let board = TestBoard::default();
         let clip = over(&board, Duration::from_secs(60));
         clip.copy(Zeroizing::new("s3cret".into()));
-        clip.quit();
+        clip.take_back();
+        assert_eq!(board.text(), "");
+    }
+
+    #[test]
+    fn with_no_time_set_a_copy_stays_until_it_is_taken_back() {
+        let board = TestBoard::default();
+        let clip = over(&board, Duration::from_millis(50));
+        clip.keep_for(None);
+        clip.copy(Zeroizing::new("s3cret".into()));
+        board.wait_for("s3cret");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(board.text(), "s3cret");
+        clip.take_back();
         assert_eq!(board.text(), "");
     }
 

@@ -1,9 +1,9 @@
 //! What this window adds to the shared look: a font for scripts the design's
-//! own lack, macOS's light or dark, and the strip its title bar leaves.
+//! own lack, the theme and text size from Settings, and the strip its title bar leaves.
 
 use std::sync::Arc;
 
-use deskwarden_core::look::ThemeChoice;
+use deskwarden_core::look::{TextSize, ThemeChoice};
 use deskwarden_ui::kit::{tips, tokens};
 use deskwarden_ui::theme;
 use eframe::egui::{self, FontData, Rect, Sense, Ui, ViewportCommand};
@@ -30,10 +30,29 @@ pub fn apply(ctx: &egui::Context) {
     }
 }
 
-/// Follows macOS's light or dark appearance. Once a frame.
-pub fn follow_system(ctx: &egui::Context) {
+/// The theme Settings asks for; "System" is macOS's light or dark appearance.
+/// Once a frame.
+pub fn follow_theme(ctx: &egui::Context, choice: ThemeChoice) {
     let dark = ctx.input(|i| i.raw.system_theme) == Some(egui::Theme::Dark);
-    tokens::set_palette(ctx, tokens::Palette::of(ThemeChoice::System, dark));
+    tokens::set_palette(ctx, tokens::Palette::of(choice, dark));
+}
+
+/// The smallest the window may be, in points at the text size in force.
+pub const SMALLEST: egui::Vec2 = egui::vec2(960.0, 620.0);
+
+/// Draws everything at `size` from the next frame on, and makes room for it in
+/// a window that is now too small.
+pub fn set_text_size(ctx: &egui::Context, size: TextSize) {
+    let zoom = size.zoom_factor();
+    if (ctx.zoom_factor() - zoom).abs() <= f32::EPSILON {
+        return;
+    }
+    let now = ctx.content_rect().size() * (ctx.zoom_factor() / zoom);
+    ctx.set_zoom_factor(zoom);
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+    if now.x < SMALLEST.x || now.y < SMALLEST.y {
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(now.max(SMALLEST)));
+    }
 }
 
 /// The strip along the top that moves the window, and zooms it on a double

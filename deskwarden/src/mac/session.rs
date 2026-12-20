@@ -219,6 +219,10 @@ impl WorkerState {
                 }
             }
             WorkerAsk::TouchOff => {
+                // Asked while signed in, the next read must not keep it again.
+                if let Some(who) = &mut self.who {
+                    who.keep = false;
+                }
                 self.touch_off();
                 WorkerTold::TouchKept(false)
             }

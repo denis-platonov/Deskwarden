@@ -4,10 +4,16 @@
 //! Locking drops everything: the items, the keys and the session. Unlocking is
 //! signing in again, or Touch ID where the user has set it up.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use deskwarden_ui::kit::{select, splash, toast};
+use deskwarden_core::favicon;
+use deskwarden_core::look::ThemeChoice;
+use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
+use deskwarden_ui::brand_mark;
+use deskwarden_ui::card_mark::{install_logo_policy, LogoPolicy};
+use deskwarden_ui::kit::{select, splash, toast, tokens};
+use deskwarden_ui::settings_screen::Page;
 use eframe::egui::{self, Ui};
 use zeroize::Zeroizing;
 
@@ -15,18 +21,20 @@ use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, Tou
 use crate::clip::{self, Clip};
 use crate::icons::SiteIcons;
 use crate::look;
+use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{Worker, WorkerAsk, WorkerTold};
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, OpenItem, Sync, VaultAsk, VaultScreen};
 
-/// The vault locks itself after this long without a key or the pointer.
-pub const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
-
 /// How often an unlocked window looks at the time, at the least. The Mac's
 /// sleep does not count towards egui's own timers, so this bounds how long a
 /// vault stays on screen after waking.
 const LOOK_EVERY: Duration = Duration::from_secs(15);
+
+/// Coming back to the window reads the vault again, but not more often than
+/// this: switching between two windows is not a reason to ask each time.
+const SYNC_GAP: Duration = Duration::from_secs(30);
 
 pub struct MacWindow {
     worker: Worker,
@@ -39,8 +47,14 @@ pub struct MacWindow {
     ask_for_finger: bool,
     remembered: Remembered,
     store: Option<PathBuf>,
+    /// As Settings shows them, and as `settings_file` holds them.
+    settings: Settings,
+    settings_file: Option<PathBuf>,
     screen: MacScreen,
     last_active: SystemTime,
+    /// When the vault was last read, or asked for.
+    last_sync: SystemTime,
+    had_focus: bool,
     /// The password was taken and the vault is being read: the splash is up.
     opening: bool,
     /// A sentence for the next frame's toast.
@@ -54,14 +68,16 @@ enum MacScreen {
 }
 
 impl MacWindow {
-    /// `store` is the file the server and email are remembered in; `None`
-    /// remembers nothing.
+    /// `store` is the file the server and email are remembered in, with the
+    /// settings in a file beside it; `None` remembers nothing.
     pub fn new(ctx: &egui::Context, store: Option<PathBuf>, clip: Clip, touch: TouchId) -> Self {
         look::apply(ctx);
+        let settings_file = store.as_ref().map(|path| path.with_file_name(SETTINGS_FILE_NAME));
+        let settings = load_settings(settings_file.as_deref());
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
         let offer = offer(&touch, &remembered);
         let (waker, icon_waker) = (ctx.clone(), ctx.clone());
-        Self {
+        let mut window = Self {
             worker: Worker::start(touch.clone(), move || waker.request_repaint()),
             icons: SiteIcons::start(move || icon_waker.request_repaint()),
             clip,
@@ -71,9 +87,48 @@ impl MacWindow {
             ask_for_finger: offer == TouchOffer::Unlock,
             remembered,
             store,
+            settings,
+            settings_file,
             last_active: SystemTime::now(),
+            last_sync: SystemTime::now(),
+            had_focus: true,
             opening: false,
             say: None,
+        };
+        window.obey_settings(ctx);
+        window
+    }
+
+    /// Puts the settings into effect, for what does not read them as it runs.
+    fn obey_settings(&mut self, ctx: &egui::Context) {
+        let s = &self.settings;
+        look::set_text_size(ctx, s.text_size);
+        tokens::set_sidebar_style(ctx, s.sidebar_style);
+        let logos = if s.use_brand_logos {
+            LogoPolicy { enabled: true, dirs: std::sync::Arc::new(brand_mark::search_dirs()) }
+        } else {
+            LogoPolicy::off()
+        };
+        install_logo_policy(ctx, logos);
+        favicon::set_tls_leniency_for_private_hosts(s.icons_ignore_tls_on_private_hosts);
+        self.icons.set(s.fetch_icons, s.fetch_icons_direct);
+        self.clip.keep_for(s.clipboard_clearing().timer.map(ClearInterval::duration));
+    }
+
+    /// Changes the settings as the Settings screen does.
+    pub fn change_settings(&mut self, ctx: &egui::Context, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        self.settings_changed(ctx);
+    }
+
+    /// Settings was used: obey it, and write it down.
+    fn settings_changed(&mut self, ctx: &egui::Context) {
+        self.obey_settings(ctx);
+        let Some(path) = &self.settings_file else { return };
+        let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+        if let Err(e) = folder.and_then(|()| self.settings.persist_preferences(path)) {
+            log::warn!("the settings could not be saved: {e}");
+            self.say = Some("Your settings couldn't be saved, so they last until you quit.".into());
         }
     }
 
@@ -119,8 +174,20 @@ impl MacWindow {
         }
     }
 
+    /// Opens Settings on `page`.
+    pub fn open_settings(&mut self, page: Page) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            let mut screen = SettingsScreen::over(&self.settings);
+            screen.page = page;
+            v.settings = Some(screen);
+        }
+    }
+
     /// Back to the lock screen, with nothing left to read.
     pub fn lock(&mut self, why: Option<&str>) {
+        if self.settings.clipboard_clearing().on_lock {
+            self.clip.take_back();
+        }
         self.worker.forget();
         self.icons.forget();
         self.opening = false;
@@ -140,7 +207,9 @@ impl MacWindow {
         // alone for an hour must find the vault locked.
         if self.is_unlocked() {
             match now.duration_since(self.last_active) {
-                Ok(idle) if idle >= LOCK_AFTER => self.lock(Some("Locked after 15 minutes of no activity")),
+                Ok(idle) if self.settings.auto_lock() != AutoLock::Never && idle >= self.lock_after() => {
+                    self.lock(Some(&locked_after(self.lock_after())));
+                }
                 Ok(_) => {}
                 // The clock was set back; start counting from here.
                 Err(_) => self.last_active = now,
@@ -154,6 +223,34 @@ impl MacWindow {
             self.hear(told);
         }
         self.icons.collect(ctx);
+        self.sync_if_due(ctx.input(|i| i.focused), now);
+    }
+
+    /// How long the vault stays open unused, while it locks itself at all.
+    fn lock_after(&self) -> Duration {
+        match self.settings.auto_lock() {
+            AutoLock::After(time) => time,
+            AutoLock::Never => Duration::MAX,
+        }
+    }
+
+    /// Reads the vault again on Settings' interval, and on coming back to the
+    /// window. None of it counts as using the vault.
+    fn sync_if_due(&mut self, focused: bool, now: SystemTime) {
+        let had_focus = std::mem::replace(&mut self.had_focus, focused);
+        let came_back = focused && !had_focus;
+        let Some(every) = self.settings.sync_poll_interval() else { return };
+        let MacScreen::Vault(v) = &mut self.screen else { return };
+        // A clock set back starts the wait over.
+        let Ok(waited) = now.duration_since(self.last_sync) else {
+            self.last_sync = now;
+            return;
+        };
+        if v.sync != Sync::Busy && (waited >= every || (came_back && waited >= SYNC_GAP)) {
+            self.last_sync = now;
+            v.sync = Sync::Busy;
+            self.worker.ask(WorkerAsk::Refresh);
+        }
     }
 
     fn hear(&mut self, told: WorkerTold) {
@@ -175,7 +272,7 @@ impl MacWindow {
             }
             (WorkerTold::Unlocked(vault), _) => {
                 self.opening = false;
-                self.last_active = SystemTime::now();
+                (self.last_active, self.last_sync) = (SystemTime::now(), SystemTime::now());
                 self.screen = MacScreen::Vault(Box::new(VaultScreen::new(vault)));
             }
             (WorkerTold::WrongPassword, MacScreen::SignIn(form)) => {
@@ -297,7 +394,7 @@ impl MacWindow {
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
-        look::follow_system(ui.ctx());
+        look::follow_theme(ui.ctx(), self.settings.theme);
         let full = ui.max_rect();
         if let Some(words) = self.say.take() {
             toast::show(ui.ctx(), words);
@@ -333,10 +430,19 @@ impl MacWindow {
             }
             MacScreen::Vault(v) => {
                 let Remembered { email, server, .. } = &self.remembered;
-                match vault_view::draw(ui, v, &mut self.icons, email, server) {
+                let touch = match (self.touch.ready(), self.remembered.touch) {
+                    (_, true) => TouchNow::On,
+                    (true, false) => TouchNow::Off,
+                    (false, false) => TouchNow::Missing,
+                };
+                let before = self.settings.clone();
+                let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &Who { email, server, touch });
+                match asked {
                     Some(VaultAsk::Lock) => self.lock(None),
+                    Some(VaultAsk::TouchOff) => self.worker.ask(WorkerAsk::TouchOff),
                     Some(VaultAsk::Refresh) => {
                         v.sync = Sync::Busy;
+                        self.last_sync = SystemTime::now();
                         self.worker.ask(WorkerAsk::Refresh);
                     }
                     Some(VaultAsk::Copy(label, value)) => {
@@ -350,10 +456,29 @@ impl MacWindow {
                     Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
                     None => {}
                 }
+                if self.settings != before {
+                    self.settings_changed(ui.ctx());
+                }
             }
         }
         // Over whatever is drawn: shown while the vault opens, then faded.
         splash::host(ui.ctx(), full, self.opening, false);
+    }
+}
+
+/// What `file` holds. Where nothing has been chosen yet, the theme is macOS's
+/// own.
+fn load_settings(file: Option<&Path>) -> Settings {
+    match file.filter(|path| path.exists()) {
+        Some(path) => Settings::load(path),
+        None => Settings { theme: ThemeChoice::System, ..Settings::default() },
+    }
+}
+
+fn locked_after(time: Duration) -> String {
+    match time.as_secs() / 60 {
+        1 => "Locked after a minute of no activity".into(),
+        minutes => format!("Locked after {minutes} minutes of no activity"),
     }
 }
 
@@ -377,7 +502,9 @@ impl eframe::App for MacWindow {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.clip.quit();
+        if self.settings.clipboard_clearing().on_quit {
+            self.clip.take_back();
+        }
     }
 }
 
@@ -576,11 +703,13 @@ mod tests {
         let mut run = TestWindow::unlocked(&[]);
         let start = run.window.last_active;
         let ctx = run.ctx.clone();
-        run.window.keep_house_at(&ctx, start + LOCK_AFTER - Duration::from_secs(1));
+        let after = run.window.lock_after();
+        assert_eq!(after, Duration::from_secs(15 * 60));
+        run.window.keep_house_at(&ctx, start + after - Duration::from_secs(1));
         assert!(run.window.is_unlocked(), "control: too early to lock");
         let window = &mut run.window;
         let key = egui::RawInput { events: vec![egui::Event::Text("a".into())], ..Default::default() };
-        let _ = ctx.run_ui(key, |ui| window.keep_house_at(ui.ctx(), start + LOCK_AFTER));
+        let _ = ctx.run_ui(key, |ui| window.keep_house_at(ui.ctx(), start + after));
         assert!(!run.window.is_unlocked());
     }
 
@@ -744,5 +873,149 @@ mod tests {
         assert!(!busy(&window), "a finger not given must leave the password to type");
         window.hear(WorkerTold::TouchEnded(TouchEnd::Failed));
         assert!(matches!(&window.screen, MacScreen::SignIn(form) if form.trouble.is_some()));
+    }
+    /// The switch or button on the row titled `title`: its right end.
+    fn control_of(run: &mut TestWindow, title: &str) -> Pos2 {
+        let row = run.place(title);
+        let nav = deskwarden_ui::settings_screen::NAV_WIDTH;
+        let page = SIZE.x - 252.0 - nav;
+        let column = (page - 80.0).min(760.0);
+        egui::pos2(SIZE.x - (page - column) / 2.0 - 24.0 - 25.0, row.center().y)
+    }
+
+    #[test]
+    fn settings_open_in_the_vaults_place_and_close_on_back_a_filter_or_a_search() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        assert!(run.sees("Ordinary"));
+        run.click(t("sidebar.settings"));
+        assert!(run.sees(t("settings.theme_label")) && !run.sees("Ordinary"));
+        for page in crate::settings_view::PAGES {
+            run.window.open_settings(page);
+            run.settle();
+            let titles = run.frame(vec![]).iter().filter(|(text, _)| text == page.label()).count();
+            assert!(titles >= 2, "{page:?} is not both in the list and over the page");
+        }
+        run.click(t("settings.back_label"));
+        assert!(run.sees("Ordinary"));
+        run.window.open_settings(Page::General);
+        run.click(t("sidebar.favorites"));
+        assert!(!run.sees(t("settings.theme_label")));
+        run.window.open_settings(Page::General);
+        run.settle();
+        run.click(t("topbar.search_placeholder"));
+        run.frame(vec![egui::Event::Text("ord".into())]);
+        run.settle();
+        assert!(!run.sees(t("settings.theme_label")));
+    }
+
+    #[test]
+    fn a_changed_setting_takes_effect_and_is_there_next_time() {
+        let dir = ScratchDir::new("mac-settings");
+        let store = dir.path().join("new-folder").join("remembered.json");
+        let mut run = TestWindow::locked_with(&[], TouchId::system(None), Some(store.clone()));
+        assert_eq!(run.window.settings.theme, ThemeChoice::System, "macOS's own until one is chosen");
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+
+        run.window.open_settings(Page::General);
+        run.settle();
+        run.click(t("settings.theme_dark"));
+        run.settle();
+        assert_eq!(tokens::palette(&run.ctx).card, tokens::Palette::DARK.card);
+        // The sidebar's "Light" is the first of the two on the page.
+        let first = run.frame(vec![]).into_iter().find(|(text, _)| text == t("settings.sidebar_light")).unwrap().1;
+        run.click_at(first.center());
+        run.settle();
+        assert_eq!(tokens::sidebar_style(&run.ctx), deskwarden_core::look::SidebarStyle::Light);
+
+        run.window.open_settings(Page::Security);
+        run.settle();
+        let switch = control_of(&mut run, t("prefs.auto_lock_enabled_label"));
+        run.click_at(switch);
+        assert!(!run.window.settings.auto_lock_enabled);
+        let ctx = run.ctx.clone();
+        let year = Duration::from_secs(365 * 24 * 3600);
+        run.window.keep_house_at(&ctx, run.window.last_active + year);
+        assert!(run.window.is_unlocked(), "told not to lock itself, it did");
+
+        let again = load_settings(Some(&store.with_file_name(SETTINGS_FILE_NAME)));
+        assert_eq!(again, run.window.settings);
+        assert!(again.theme == ThemeChoice::Dark && !again.auto_lock_enabled);
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_not_written_over() {
+        let dir = ScratchDir::new("mac-settings");
+        let file = dir.path().join(SETTINGS_FILE_NAME);
+        std::fs::write(&file, "{ not settings").unwrap();
+        let store = dir.path().join("remembered.json");
+        let mut run = TestWindow::locked_with(&[], TouchId::system(None), Some(store));
+        run.window.settings.auto_lock_minutes = 3;
+        let ctx = run.ctx.clone();
+        run.window.settings_changed(&ctx);
+        assert!(run.window.say.is_some(), "nothing said it was not saved");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not settings");
+    }
+
+    #[test]
+    fn locking_takes_a_copied_secret_back_unless_settings_says_not_to() {
+        for clear in [true, false] {
+            let mut run = TestWindow::unlocked(&[open_one()]);
+            run.window.settings.clear_clipboard_on_lock = clear;
+            run.window.clip.copy(Zeroizing::new("s3cret".into()));
+            run.board.wait_for("s3cret");
+            run.window.lock(None);
+            assert_eq!(run.board.text().is_empty(), clear);
+        }
+    }
+
+    #[test]
+    fn the_vault_is_read_again_on_the_interval_and_on_coming_back_but_not_when_off() {
+        let mut run = TestWindow::unlocked(&[]);
+        let start = run.window.last_sync;
+        let busy = |run: &TestWindow| matches!(&run.window.screen, MacScreen::Vault(v) if v.sync == Sync::Busy);
+        let every = run.window.settings.sync_poll_interval().expect("polling is on by default");
+
+        run.window.settings.sync_polling = false;
+        run.window.sync_if_due(true, start + every);
+        assert!(!busy(&run), "it was asked with polling off");
+        run.window.settings.sync_polling = true;
+        run.window.sync_if_due(true, start + every - Duration::from_secs(1));
+        assert!(!busy(&run), "too early");
+        run.window.sync_if_due(true, start + every);
+        assert!(busy(&run));
+
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sync == Sync::Done));
+        let start = run.window.last_sync;
+        run.window.sync_if_due(false, start);
+        run.window.sync_if_due(true, start + Duration::from_secs(5));
+        assert!(!busy(&run), "gone for a moment only");
+        run.window.sync_if_due(false, start);
+        run.window.sync_if_due(true, start + SYNC_GAP);
+        assert!(busy(&run));
+    }
+
+    #[test]
+    fn touch_id_is_turned_off_in_settings_for_good() {
+        let dir = ScratchDir::new("mac-touch-settings");
+        let touch = TouchId::pretend(TEST_AT_REST, dir.path().join(crate::touch::FILE_NAME));
+        let mut run = TestWindow::locked_with(&[], touch.clone(), None);
+        let url = run._server.url();
+        run.window.sign_in_setting_up_touch(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        run.window.open_settings(Page::Security);
+        run.settle();
+        run.click("Turn off");
+        run.until(|w| !w.remembered.touch);
+        // Reading the vault again keeps the login for those who want it kept.
+        run.window.worker.ask(WorkerAsk::Refresh);
+        if let MacScreen::Vault(v) = &mut run.window.screen {
+            v.sync = Sync::Busy;
+        }
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sync == Sync::Done));
+        assert!(!touch.holds_a_login());
+        run.settle();
+        assert!(run.sees("Set up from the lock screen"));
     }
 }

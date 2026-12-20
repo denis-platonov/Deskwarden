@@ -8,7 +8,7 @@
 //! * [`pane`]: the open item, in the shared details and edit screens.
 //! * [`items`]: what an item looks like in the list and in the pane.
 //! * [`look`]: what this window adds to `deskwarden-ui`'s look.
-//! * [`auth_view`] and [`vault_view`]: the screens.
+//! * [`auth_view`], [`vault_view`] and [`settings_view`]: the screens.
 //! * [`window`]: the egui window over all of them.
 
 pub mod auth_view;
@@ -18,6 +18,7 @@ pub mod items;
 pub mod look;
 pub mod pane;
 pub mod session;
+pub mod settings_view;
 pub mod sign_in;
 pub mod touch;
 pub mod vault_view;
