@@ -25,12 +25,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Deskwarden",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(deskwarden_mac::window::MacWindow::new(
-                &cc.egui_ctx,
-                store,
-                deskwarden_mac::clip::Clip::system(),
-                touch,
-            )))
+            let clip = deskwarden_mac::clip::Clip::system();
+            let window = deskwarden_mac::window::MacWindow::new(&cc.egui_ctx, store, clip, touch);
+            // The real lookup, named here and nowhere else in this app.
+            Ok(Box::new(window.scan_with(deskwarden_ui::breach_scan::live_check())))
         }),
     )?;
     Ok(())

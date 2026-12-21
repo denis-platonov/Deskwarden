@@ -9,8 +9,11 @@ use std::time::{Duration, SystemTime};
 
 use deskwarden_core::favicon;
 use deskwarden_core::look::ThemeChoice;
+use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
 use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
 use deskwarden_ui::brand_mark;
+use deskwarden_ui::breach::BreachCheck;
+use deskwarden_ui::breach_scan::{self, ScanWith};
 use deskwarden_ui::card_mark::{install_logo_policy, LogoPolicy};
 use deskwarden_ui::kit::{select, splash, toast, tokens};
 use deskwarden_ui::settings_screen::Page;
@@ -19,6 +22,7 @@ use zeroize::Zeroizing;
 
 use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
+use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
@@ -60,6 +64,8 @@ pub struct MacWindow {
     opening: bool,
     /// A sentence for the next frame's toast.
     say: Option<String>,
+    /// See [`Self::scan_with`].
+    breach_check: Option<BreachCheck>,
 }
 
 enum MacScreen {
@@ -97,9 +103,17 @@ impl MacWindow {
             had_focus: true,
             opening: false,
             say: None,
+            breach_check: None,
         };
         window.obey_settings(ctx);
         window
+    }
+
+    /// What a breach scan asks. **Only `main` says**: a window without it has
+    /// a scan button that starts nothing, so no test and no demo asks anyone.
+    pub fn scan_with(mut self, check: BreachCheck) -> Self {
+        self.breach_check = Some(check);
+        self
     }
 
     /// Puts the settings into effect, for what does not read them as it runs.
@@ -218,6 +232,13 @@ impl MacWindow {
         }
     }
 
+    /// Shows Password health, as the rail's row does.
+    pub fn show_health(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.show_health();
+        }
+    }
+
     /// Opens the composer on the open item, as its Share does.
     pub fn share_open_item(&mut self) {
         if let MacScreen::Vault(v) = &mut self.screen {
@@ -243,6 +264,9 @@ impl MacWindow {
         }
         self.worker.forget();
         self.icons.forget();
+        // The process's own copy of what a scan found; this vault's goes with
+        // its screen.
+        breach_scan::clear();
         self.opening = false;
         self.setting_up_touch = false;
         let offer = offer(&self.touch, &self.remembered);
@@ -329,6 +353,9 @@ impl MacWindow {
                 let mut screen = VaultScreen::new(vault);
                 let history = self.store.as_ref().map(|p| p.with_file_name(deskwarden_core::sent_history::SENT_HISTORY_FILE_NAME));
                 screen.sends = SharedSends::with_history(history.as_deref());
+                let file = self.store.as_ref().map(|p| p.with_file_name(SCAN_HISTORY_FILE_NAME));
+                let with = self.breach_check.clone().map(|check| ScanWith { check, history_path: file });
+                screen.health = Health::over(with);
                 self.screen = MacScreen::Vault(Box::new(screen));
             }
             (WorkerTold::WrongPassword, MacScreen::SignIn(form)) => {
@@ -374,6 +401,11 @@ impl MacWindow {
                     open.guarded = !right;
                     open.trouble =
                         (!right).then(|| deskwarden_core::i18n::t("login.err_bad_master_password").to_string());
+                    if right && open.then_edit {
+                        if let Some(item) = v.vault.items.iter().find(|i| i.id == open.id) {
+                            open.edit(item);
+                        }
+                    }
                 }
             }
             (WorkerTold::Saved(vault), MacScreen::Vault(v)) => {
@@ -1338,6 +1370,75 @@ mod tests {
         run.until(|_| true);
         let link = run.board.text();
         assert!(link.contains("acc-s2") && link.contains('#'), "the link was not copied with its key: {link:?}");
+    }
+
+    #[test]
+    fn password_health_finds_what_is_weak_or_reused_and_opens_it() {
+        let mut run = TestWindow::unlocked(&[open_one(), protected()]);
+        run.click(t("health.row_label"));
+        run.settle();
+        assert!(run.sees(t("health.reused_heading")) || run.sees(t("health.filter_reused")));
+        assert_eq!(dividers(&mut run), 0, "the list's edge runs through the page");
+        run.click("Ordinary");
+        run.settle();
+        assert_eq!(run.window.screen_open(), Some("o"));
+        assert!(run.sees(t("detail.edit")), "a finding did not open its item");
+
+        // Change password goes on to the edit form; an item that asks for the
+        // master password again asks first.
+        let change = |run: &mut TestWindow, id: &str| {
+            let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+            v.show_health();
+            v.open_from_page(id, true);
+            run.settle();
+        };
+        change(&mut run, "o");
+        assert!(matches!(run.open_of().mode, crate::pane::PaneMode::Edit(_)));
+        change(&mut run, "p");
+        assert!(run.open_of().guarded && matches!(run.open_of().mode, crate::pane::PaneMode::Read));
+        run.tell(WorkerTold::Checked { item: "p".into(), right: true });
+        assert!(matches!(run.open_of().mode, crate::pane::PaneMode::Edit(_)), "the password was given and nothing opened");
+    }
+
+    #[test]
+    fn a_scan_runs_only_on_its_button_once_a_password_and_a_lock_forgets_it() {
+        use deskwarden_ui::breach::BreachStatus;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = deskwarden_core::test_scratch::ScratchDir::new("mac-breach-scan");
+        let asked = std::sync::Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let store = dir.path().join(crate::sign_in::FILE_NAME);
+        let mut run = TestWindow::locked_with(&[open_one(), protected()], TouchId::system(None), Some(store));
+        run.window.breach_check = Some(std::sync::Arc::new(move |_, _| {
+            count.fetch_add(1, Ordering::SeqCst);
+            BreachStatus::Breached(7)
+        }));
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        run.window.show_health();
+        run.window.open_settings(Page::Security);
+        run.settle();
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "looking at the pages asked about a password");
+
+        run.scroll_down(egui::pos2(900.0, 500.0));
+        run.click(t("prefs.scan_button"));
+        let done = |w: &MacWindow| matches!(&w.screen, MacScreen::Vault(v) if !v.health.history.entries.is_empty());
+        run.until(done);
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "two items share one password");
+        let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
+        assert_eq!(v.health.history.latest().map(|r| (r.found, r.items_covered)), Some((1, 2)));
+        assert!(dir.path().join(SCAN_HISTORY_FILE_NAME).exists());
+        run.window.show_health();
+        run.settle();
+        assert!(run.sees(&deskwarden_ui::breach::breach_phrase(7)) || run.frame(vec![]).iter().any(|(t, _)| t.contains("7 times")));
+
+        run.window.lock(None);
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
+        assert!(v.health.scan.found().is_empty(), "what the scan found outlived the lock");
+        assert!(done(&run.window), "the counts of earlier scans are kept");
     }
 
     fn trashed() -> serde_json::Value {

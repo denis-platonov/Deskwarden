@@ -22,6 +22,8 @@ Builds from this section report their version with a `-dev` suffix -- see
 - The Add 2FA code form's key field, live code and answers are shared with
   the Mac app. The screen scan, the image file and the webcam stay Windows'
   own, and nothing about them changes.
+- The breach scan's card and its history in Settings are shared with the Mac
+  app. Nothing on the Windows page changes.
 
 ### Fixed
 

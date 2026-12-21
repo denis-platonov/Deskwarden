@@ -37,6 +37,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5h-trash", None),
     ("5i-share", Some("GitHub")),
     ("5j-shared", None),
+    ("5k-health", None),
     ("6-locked", None),
 ];
 
@@ -130,6 +131,7 @@ impl Demo {
             }
             Some(("5h-trash", _)) => self.window.show_trash(),
             Some(("5j-shared", _)) => self.window.show_shared(),
+            Some(("5k-health", _)) => self.window.show_health(),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }

@@ -914,3 +914,25 @@ pub fn button_row(ui: &mut Ui, title: &str, sub: &str, tip: &str, label: &str, _
     });
     clicked
 }
+
+/// The bar itself, without a caption.
+///
+/// Split out of [`progress_bar`] because the scan needs the same bar and a
+/// different sentence: `download_label` measures BYTES, and a scan measures
+/// passwords. Drawing the update card's caption under a scan's bar would have
+/// put "61 B of 128 B" under a whole-vault check -- a number that is true of
+/// nothing.
+pub fn progress_track(ui: &mut Ui, fraction: f32) {
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 8.0),
+        Sense::hover(),
+    );
+    ui.painter().rect_filled(rect, CornerRadius::same(4), palette(ui.ctx()).meter_track);
+    let filled =
+        Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
+    ui.painter().rect_filled(
+        filled,
+        CornerRadius::same(4),
+        palette(ui.ctx()).blue,
+    );
+}

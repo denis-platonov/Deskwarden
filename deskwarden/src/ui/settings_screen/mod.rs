@@ -10,6 +10,7 @@ use crate::kit::tokens::{self, palette, Role};
 use crate::theme;
 
 pub mod rows;
+pub mod scan;
 
 /// What was clicked in the list of pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

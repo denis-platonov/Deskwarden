@@ -417,6 +417,16 @@ pub struct ScanEnv {
     pub history_path: Option<PathBuf>,
 }
 
+/// What a scan needs from an app that hands it over with the click, instead
+/// of installing a [`ScanEnv`]: the vault is an argument of its own.
+#[derive(Clone)]
+pub struct ScanWith {
+    /// [`ScanEnv::check`].
+    pub check: BreachCheck,
+    /// [`ScanEnv::history_path`].
+    pub history_path: Option<PathBuf>,
+}
+
 static ENV: OnceLock<ScanEnv> = OnceLock::new();
 
 /// Installs the process-wide [`ScanEnv`]. `false` if one was already
@@ -515,6 +525,12 @@ pub struct ScanPanel {
     /// finishes, so the health pane never shows a half-scanned vault as
     /// though it were a scanned one.
     pending_results: ScanResults,
+    /// What this panel's own last finished run found. The same answers
+    /// [`results`] holds for the process, for an app whose panel is the only
+    /// one: they go when it is dropped.
+    found: ScanResults,
+    /// Where the run's record is written.
+    history_path: Option<PathBuf>,
     /// The plan's second number, kept for the record written at the end.
     items_covered: usize,
     /// When the run started, UTC. Not read from the clock at the end alone,
@@ -530,6 +546,8 @@ impl Default for ScanPanel {
             stage: ScanStage::Idle,
             rx: None,
             pending_results: ScanResults::default(),
+            found: ScanResults::default(),
+            history_path: None,
             items_covered: 0,
             finished_at: 0,
         }
@@ -549,6 +567,11 @@ impl ScanPanel {
 
     pub fn stage(&self) -> &ScanStage {
         &self.stage
+    }
+
+    /// What this panel's last finished run found.
+    pub fn found(&self) -> &ScanResults {
+        &self.found
     }
 
     /// True while a worker may still report. The page uses it to keep asking
@@ -618,8 +641,9 @@ impl ScanPanel {
                 };
                 // **Published in one go**, so the health pane never shows a
                 // half-scanned vault as though the scan had covered it.
-                publish(std::mem::take(&mut self.pending_results));
-                if let Some(path) = env().and_then(|e| e.history_path.as_deref()) {
+                self.found = std::mem::take(&mut self.pending_results);
+                publish(self.found.clone());
+                if let Some(path) = self.history_path.as_deref() {
                     // A history that could not be written is not a scan that
                     // did not happen. The findings are already published; the
                     // record is the durable half and its loss costs five
@@ -648,8 +672,18 @@ impl ScanPanel {
             self.stage = ScanStage::Unavailable;
             return;
         };
-        let items = (env.items)();
-        let plan = plan_for(&items);
+        let with = ScanWith { check: Arc::clone(&env.check), history_path: env.history_path.clone() };
+        self.begin_scan_of(&(env.items)(), &with, now_unix_millis);
+    }
+
+    /// [`Self::begin_scan`] over `items`, for an app that has its vault at
+    /// hand where the button is. The same rule: behind a click, and nothing
+    /// else.
+    pub fn begin_scan_of(&mut self, items: &[VaultItem], with: &ScanWith, now_unix_millis: i64) {
+        if self.is_busy() {
+            return;
+        }
+        let plan = plan_for(items);
         if plan.is_empty() {
             self.stage = ScanStage::NothingToScan;
             return;
@@ -657,6 +691,7 @@ impl ScanPanel {
         let total = plan.distinct_passwords();
         self.items_covered = plan.items_covered();
         self.pending_results = ScanResults::default();
+        self.history_path = with.history_path.clone();
         self.finished_at = now_unix_millis;
 
         let (tx, rx) = mpsc::channel();
@@ -667,7 +702,7 @@ impl ScanPanel {
         for _ in 0..MAX_IN_FLIGHT.min(total) {
             let queue = Arc::clone(&queue);
             let tx = tx.clone();
-            let check = Arc::clone(&env.check);
+            let check = Arc::clone(&with.check);
             std::thread::spawn(move || loop {
                 // The lock is held only across the pop. A worker that held it
                 // across its request would make `MAX_IN_FLIGHT` mean one.
@@ -1167,15 +1202,18 @@ mod tests {
                 Some(cut) => &text[..cut],
                 None => &text[..],
             };
-            let n = production.matches(concat!(".begin_", "scan(")).count();
+            let n = production.matches(concat!(".begin_", "scan(")).count()
+                + production.matches(concat!(".begin_", "scan_of(")).count();
             if n > 0 {
                 sites.push((path.file_name().unwrap().to_string_lossy().to_string(), n));
             }
         }
+        sites.sort();
+        // Each app's one button, and the first door handing over to the second.
         assert_eq!(
             sites,
-            vec![("prefs_ui.rs".to_string(), 1)],
-            "a scan is started from somewhere other than the one button on the Preferences \
+            [("breach_scan.rs", 1), ("prefs_ui.rs", 1), ("settings_view.rs", 1)].map(|(f, n)| (f.to_string(), n)),
+            "a scan is started from somewhere other than the one button on each app's Settings \
              page. Opening a report is not consent to hundreds of outbound requests, and \
              neither is unlocking, nor a timer firing"
         );

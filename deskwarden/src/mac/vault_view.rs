@@ -11,6 +11,7 @@ use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::vault_window::delete_modal::{self, DeleteConfirmAction, DeleteConfirmState, DeleteKind};
 use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
+use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
 use deskwarden_ui::vault_window::sidebar::OutOfVault;
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
@@ -23,6 +24,7 @@ use eframe::egui::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
@@ -63,7 +65,7 @@ pub struct VaultScreen {
     pub trouble: Option<String>,
     /// The app names the shared screens show; this app reads none yet.
     apps: AppIdentityCache,
-    /// The breach check, which this app does not run.
+    /// The breach badge on an open item, when Settings asks for one.
     breaches: BreachCache,
     /// What is in the Trash, once it has been read.
     trash: Option<Vec<VaultItem>>,
@@ -74,6 +76,8 @@ pub struct VaultScreen {
     pub deleting: bool,
     /// The Sends: the Shared page and the composer.
     pub sends: SharedSends,
+    /// Password health, and the breach scan.
+    pub health: Health,
 }
 
 /// The item in the right-hand pane.
@@ -96,6 +100,9 @@ pub struct OpenItem {
     /// The save on its way is that form's: it writes the code and nothing
     /// else, and an edit form open underneath stays open.
     pub code_write: bool,
+    /// Its edit form is what was asked for, and opens once the master
+    /// password has been given.
+    pub then_edit: bool,
 }
 
 impl Drop for OpenItem {
@@ -144,6 +151,15 @@ impl OpenItem {
             trouble: None,
             totp: None,
             code_write: false,
+            then_edit: false,
+        }
+    }
+
+    /// Opens the edit form, or leaves word to once the item may be shown.
+    pub fn edit(&mut self, item: &VaultItem) {
+        self.then_edit = self.guarded;
+        if !self.guarded {
+            self.mode = PaneMode::Edit(Box::new(pane::edit_draft(item)));
         }
     }
 }
@@ -166,13 +182,51 @@ impl VaultScreen {
             delete: None,
             deleting: false,
             sends: SharedSends::default(),
+            health: Health::default(),
         }
+    }
+
+    /// Something is in the list's and the open item's place: Settings, the
+    /// Shared page or Password health.
+    fn on_page(&self) -> bool {
+        self.settings.is_some() || self.sends.screen.is_some() || self.health.shown
+    }
+
+    /// Back to the vault from whichever page is open. True if one was.
+    pub fn leave_page(&mut self) -> bool {
+        let on = self.on_page();
+        self.settings = None;
+        self.sends.screen = None;
+        self.health.shown = false;
+        on
+    }
+
+    /// Shows Password health, as the rail's row does.
+    pub fn show_health(&mut self) {
+        self.leave_page();
+        self.query.clear();
+        self.health.shown = true;
+    }
+
+    /// Leaves the page for the item with `id`, and for its edit form if
+    /// `edit`.
+    pub fn open_from_page(&mut self, id: &str, edit: bool) {
+        self.leave_page();
+        leave_trash(self);
+        self.filter = ListFilter::All;
+        self.open = find(&self.vault, id).map(|item| {
+            let mut open = OpenItem::new(item);
+            if edit && may_edit(item) {
+                open.edit(item);
+            }
+            open
+        });
     }
 
     /// Shows the Shared page, as the rail's row does. The window reads the
     /// Sends from the server.
     pub fn show_shared(&mut self) {
-        self.settings = None;
+        self.leave_page();
         self.sends.composer = None;
         self.query.clear();
         self.sends.screen = Some(SharedScreen::default());
@@ -191,8 +245,7 @@ impl VaultScreen {
     /// Opens the item called `name` out of the whole vault, leaving any page
     /// over the list for it.
     pub fn open_named(&mut self, name: &str) {
-        self.settings = None;
-        self.sends.screen = None;
+        self.leave_page();
         self.filter = ListFilter::All;
         self.open = self.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
     }
@@ -200,9 +253,8 @@ impl VaultScreen {
     /// Shows the Trash in the list, as the rail's row does. The window reads
     /// it from the server.
     pub fn look_in_trash(&mut self) {
-        leave_trash(self);
         self.open = None;
-        self.settings = None;
+        self.leave_page();
         self.filter = ListFilter::Trash;
     }
 
@@ -325,13 +377,12 @@ pub fn draw(
     }
     if command(ui, Key::Comma) && v.settings.is_none() {
         v.query.clear();
-        v.sends.screen = None;
+        v.leave_page();
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
     let asking = v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
-    let page = |v: &mut VaultScreen| v.settings.take().is_some() || v.sends.screen.take().is_some();
-    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !page(v) {
+    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !v.leave_page() {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -345,12 +396,14 @@ pub fn draw(
     let pane = Rect::from_min_max(list.right_top(), full.max);
     ui.painter().rect_filled(rail, CornerRadius::ZERO, SidebarPalette::of(tokens::sidebar_style(ui.ctx())).bg);
     ui.painter().rect_filled(bar, CornerRadius::ZERO, p.card);
-    // The Shared page is one sheet across both columns: no list behind it.
-    let columns = v.sends.screen.is_none();
-    ui.painter().rect_filled(list, CornerRadius::ZERO, if columns { p.list_bg } else { p.window_bg });
+    v.health.keep_up(ui.ctx());
+    let health = v.health.report(&v.vault.items);
+    // A page is one sheet across both columns: no list behind it.
+    let columns = !v.on_page();
+    ui.painter().rect_filled(list, CornerRadius::ZERO, if columns || v.settings.is_some() { p.list_bg } else { p.window_bg });
     ui.painter().rect_filled(pane, CornerRadius::ZERO, p.window_bg);
     ui.painter().hline(right.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.hairline));
-    if v.settings.is_none() && columns {
+    if columns {
         ui.painter().vline(list.right() - 0.5, list.y_range(), Stroke::new(1.0, p.hairline));
     }
     look::title_bar(ui, full);
@@ -361,7 +414,7 @@ pub fn draw(
         add(&mut child);
     };
     part(rail, &mut |ui| {
-        if let Some(asked) = draw_rail(ui, v, settings) {
+        if let Some(asked) = draw_rail(ui, v, settings, health.flagged_items()) {
             ask = Some(asked);
         }
     });
@@ -370,14 +423,15 @@ pub fn draw(
             ask = Some(VaultAsk::Refresh);
         }
     });
-    // Looking for something leaves Settings and Shared for what was found.
+    // Looking for something leaves the page for what was found.
     if !v.query.is_empty() {
-        v.settings = None;
-        v.sends.screen = None;
+        v.leave_page();
     }
     if let Some(screen) = &mut v.settings {
         let mut asked = None;
-        part(list.union(pane), &mut |ui| asked = settings_view::draw(ui, screen, settings, who));
+        part(list.union(pane), &mut |ui| {
+            asked = settings_view::draw(ui, screen, settings, who, &mut v.health, &v.vault.items);
+        });
         match asked {
             Some(SettingsAsk::Back) => v.settings = None,
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
@@ -389,6 +443,14 @@ pub fn draw(
         part(list.union(pane), &mut |ui| asked = shared_view::draw_page(ui, &mut v.sends, &v.vault.items));
         if let Some(asked) = asked.and_then(|a| shared_ask(v, a)) {
             ask = Some(asked);
+        }
+    } else if v.health.shown {
+        let mut asked = HealthAction::None;
+        part(list.union(pane), &mut |ui| asked = draw_health(ui, &health, settings));
+        match asked {
+            HealthAction::None => {}
+            HealthAction::Open(id) => v.open_from_page(&id, false),
+            HealthAction::ChangePassword(id) => v.open_from_page(&id, true),
         }
     } else {
         part(list, &mut |ui| draw_list(ui, v, icons, server));
@@ -410,6 +472,12 @@ pub fn draw(
     }
     toast::paint(ui.ctx());
     ask
+}
+
+/// The shared page, which checks nothing itself: what it says about breaches
+/// is what the last scan found.
+fn draw_health(ui: &mut Ui, report: &HealthReport, settings: &Settings) -> HealthAction {
+    password_health::draw_password_health(ui, report, settings.check_breaches)
 }
 
 /// The question before a delete, while it is open. Its answer is sent once.
@@ -443,10 +511,7 @@ fn shared_ask(v: &mut VaultScreen, asked: SharedAsk) -> Option<VaultAsk> {
         SharedAsk::CopyLink(link) => VaultAsk::CopyLink(link),
         SharedAsk::Note(words) => VaultAsk::Note(words),
         SharedAsk::OpenRecord(id) => {
-            v.sends.screen = None;
-            leave_trash(v);
-            v.filter = ListFilter::All;
-            v.open = find(&v.vault, &id).map(OpenItem::new);
+            v.open_from_page(&id, false);
             return None;
         }
     })
@@ -486,7 +551,8 @@ fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
 }
 
 /// The rail: Lock, or a look in the Trash, when either was pressed.
-fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<VaultAsk> {
+/// `findings` is how many items Password health has something to say about.
+fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings, findings: usize) -> Option<VaultAsk> {
     let mut asked = None;
     nav::panel_frame(tokens::sidebar_style(ui.ctx())).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = nav::ROW_GAP;
@@ -499,7 +565,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
             nav::section_label(ui, &t("sidebar.section_vault").to_uppercase(), true);
             for (key, mark, filter) in &RAIL {
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count();
-                let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == *filter;
+                let on = !v.on_page() && v.filter == *filter;
                 // As on Windows: the kinds the design does not draw stay out
                 // of sight while they hold nothing, so the rail keeps its
                 // length and the folders stay in view.
@@ -510,20 +576,18 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
                 if nav::row(ui, mark, t(key), Some(&count), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                     leave_trash(v);
                     v.filter = filter.clone();
-                    v.settings = None;
-                    v.sends.screen = None;
+                    v.leave_page();
                 }
             }
             // Read again each time it is looked at: other clients delete too.
             let count = v.trash.as_ref().map(|t| t.len().to_string());
-            let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == ListFilter::Trash;
+            let on = !v.on_page() && v.filter == ListFilter::Trash;
             if nav::row(ui, glyph::TRASH, t("sidebar.trash"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                 if !on {
                     v.open = None;
                 }
                 v.filter = ListFilter::Trash;
-                v.settings = None;
-                v.sends.screen = None;
+                v.leave_page();
                 asked = Some(VaultAsk::Trash(TrashStep::Read));
             }
             // The links sent from this account, read again each time.
@@ -531,10 +595,14 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
                 Some(Ok(sends)) => Some(sends.len().to_string()),
                 _ => None,
             };
-            let on = v.settings.is_none() && v.sends.screen.is_some();
+            let on = v.sends.screen.is_some();
             if nav::row(ui, glyph::SHARED, t("sidebar.sends"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                 v.show_shared();
                 asked = Some(VaultAsk::Sends(SendStep::Read));
+            }
+            let (label, count, on) = (password_health::health_row_label(), findings.to_string(), v.health.shown);
+            if nav::row(ui, glyph::HEALTH, label, Some(&count), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
+                v.show_health();
             }
             let mut folders: Vec<_> = v.vault.folders.iter().filter(|f| !f.id.is_empty()).collect();
             if folders.is_empty() {
@@ -542,20 +610,20 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
             }
             folders.sort_by_cached_key(|f| f.name.to_lowercase());
             nav::section_label(ui, &t("sidebar.section_folders").to_uppercase(), false);
+            let mut picked = None;
             for folder in folders {
                 let filter = ListFilter::Folder(folder.id.clone());
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
-                let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == filter;
+                let on = !v.on_page() && v.filter == filter;
                 let row = nav::row(ui, glyph::FOLDER, &folder.name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
                 if row.clicked() {
-                    // `leave_trash`, spelled out: the folders borrow the vault.
-                    if v.filter == ListFilter::Trash {
-                        v.open = None;
-                    }
-                    v.filter = filter;
-                    v.settings = None;
-                    v.sends.screen = None;
+                    picked = Some(filter);
                 }
+            }
+            if let Some(filter) = picked {
+                leave_trash(v);
+                v.filter = filter;
+                v.leave_page();
             }
         });
         let on = v.settings.is_some();
@@ -563,7 +631,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
         tips::hint(ui, &row, t("sidebar.settings"), &["Mod", ","]);
         if row.clicked() && !on {
             v.query.clear();
-            v.sends.screen = None;
+            v.leave_page();
             v.settings = Some(SettingsScreen::over(settings));
         }
         let row = nav::row(ui, glyph::LOCK, t("sidebar.lock"), None, false, width, 0.0, nav::ROW_HEIGHT);

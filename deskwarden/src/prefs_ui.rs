@@ -41,6 +41,7 @@ use crate::settings::{
 };
 use crate::vault_bridge::ItemKind;
 use deskwarden_ui::settings_screen::rows::*;
+use deskwarden_ui::settings_screen::scan;
 /// For the screenshot job, which pins a row's tip open by its title.
 pub use deskwarden_ui::settings_screen::rows::pin_row_tip;
 use crate::kit::controls;
@@ -496,56 +497,6 @@ fn breach_sub() -> &'static str {
 /// The tip behind the row's `?` dot.
 fn breach_tip() -> &'static str {
     crate::i18n::t("prefs.breach_tip")
-}
-
-/// The scan card's own heading.
-///
-/// It keeps a title where the Updates flow card dropped one, and what
-/// separates them is not the number of headings on the page -- both pages put
-/// their name in the nav row and again over the content ([`Section::label`] is
-/// both). It is that this title says something neither of those two say. "New
-/// releases" was a third spelling of "Updates"; "Scan the whole vault" names
-/// an action the word "Breaches" does not contain, over a card whose sibling
-/// on the same page is the automatic-checking pill.
-///
-/// An imperative rather than a noun phrase because it stays true while a scan
-/// is running.
-fn scan_section_label() -> &'static str {
-    crate::i18n::t("prefs.scan_section_label")
-}
-fn scan_button_text() -> &'static str {
-    crate::i18n::t("prefs.scan_button")
-}
-fn scan_running_button() -> &'static str {
-    crate::i18n::t("prefs.scan_running_button")
-}
-/// **Says what a scan costs before it is started**, in requests and in what
-/// leaves the machine, because the button beside it is the one control in
-/// this app that makes hundreds of outbound calls from a single click.
-fn scan_idle_sub() -> &'static str {
-    crate::i18n::t("prefs.scan_idle_sub")
-}
-/// The tip behind the row's `?` dot.
-fn scan_idle_tip() -> &'static str {
-    crate::i18n::t("prefs.scan_idle_tip")
-}
-/// The empty state of the history list. A result, not a blank panel: see
-/// `password_health`'s summary for the same argument.
-fn scan_no_history() -> &'static str {
-    crate::i18n::t("prefs.scan_no_history")
-}
-fn scan_history_label() -> &'static str {
-    crate::i18n::t("prefs.scan_history_label")
-}
-/// What the page says when the vault has nothing to check. Its own wording,
-/// not "0 found": those are different results.
-fn scan_nothing_description() -> &'static str {
-    crate::i18n::t("prefs.scan_nothing_description")
-}
-/// The state no shipped build reaches -- rendered honestly rather than as a
-/// button that does nothing.
-fn scan_unavailable_description() -> &'static str {
-    crate::i18n::t("prefs.scan_unavailable_description")
 }
 
 fn fetch_icons_label() -> &'static str {
@@ -1222,12 +1173,6 @@ const UPDATE_NOTES_BULLET_COLUMN: f32 = 16.0;
 /// few points wider than the Version card directly above it.
 const UPDATE_NOTES_BAR_WIDTH: f32 = 4.0;
 const UPDATE_NOTES_BAR_MARGIN: f32 = 4.0;
-
-/// The progress bar's height and corner, matched to the stepper's radius so
-/// the page keeps one vocabulary of shapes.
-const UPDATE_BAR_HEIGHT: f32 = 8.0;
-const UPDATE_BAR_RADIUS: u8 = 4;
-
 
 // ---------------------------------------------------------------------------
 // Sections
@@ -2061,8 +2006,6 @@ fn version_line() -> String {
 /// check -- and the setting governs what this app does **on its own**, which
 /// is the per-item badge and nothing on this page.
 fn draw_breaches(ui: &mut Ui, state: &mut PrefsState) {
-    use crate::breach_scan::ScanStage;
-
     // `pump` is where the side effects are (the history write, the publish);
     // this is the only place it is called, once per frame, exactly as
     // `draw_update_card` calls its own.
@@ -2091,106 +2034,12 @@ fn draw_breaches(ui: &mut Ui, state: &mut PrefsState) {
         );
     });
 
-    card(ui, |ui| {
-        let stage = state.scan.stage().clone();
-        let (description, tip) = match &stage {
-            ScanStage::Idle => (scan_idle_sub().to_string(), scan_idle_tip()),
-            ScanStage::Running { done, total, found, failed } => {
-                (crate::breach_scan::progress_wording(*done, *total, *found, *failed), "")
-            }
-            // **The outcome, in `breach_scan`'s own words**, so the sentence
-            // on this page and the numbers in `scan_history.json` cannot
-            // disagree about what just happened -- and so the failure count
-            // is the last thing said, here as everywhere.
-            ScanStage::Finished(record) => (crate::breach_scan::outcome_wording(record), ""),
-            ScanStage::NothingToScan => (scan_nothing_description().to_string(), ""),
-            ScanStage::Unavailable => (scan_unavailable_description().to_string(), ""),
-        };
-        // A running scan still draws a button -- disabled, and labelled with
-        // what is happening -- rather than drawing nothing: a control that
-        // vanishes mid-action reflows the card under the cursor. Driven by the
-        // STAGE, not by `is_busy`: the screenshot example parks a panel in
-        // `Running` with no channel behind it.
-        let running = matches!(stage, ScanStage::Running { .. });
-        let label = if running { scan_running_button() } else { scan_button_text() };
-        let mut clicked = false;
-        let width = outline_button_width(ui, label);
-        control_row_tip(ui, scan_section_label(), &description, tip, false, width, |ui| {
-            clicked = scan_button(ui, label, !running);
-        });
-        if let ScanStage::Running { done, total, .. } = &stage {
-            row_separator(ui);
-            // The same bar the update card's download uses, so "something is
-            // in flight and this is how far it has got" looks the same in
-            // both places. The total is always known here -- it is the number
-            // of distinct passwords the plan counted before anything was
-            // spawned -- which is the honest half of `progress_bar`'s
-            // `Option`.
-            //
-            // The bar alone: the sentence above it already says "Checked 61
-            // of 128", in passwords, and `progress_bar`'s own caption counts
-            // BYTES.
-            let fraction = if *total == 0 { 0.0 } else { *done as f32 / *total as f32 };
-            card_row(ui, |ui| progress_track(ui, fraction.clamp(0.0, 1.0)));
-        }
-        if clicked {
-            // **The one call to `begin_scan` in this crate**, and it is
-            // behind a click. Nothing consults `check_breaches` here; see
-            // this function's doc and `SCAN_CONSENT_NOTE` below.
-            state.scan.begin_scan(now_unix_millis());
-        }
-
-        row_separator(ui);
-        card_row(ui, |ui| {
-            sub_note(ui, crate::breach_scan::scan_consent_note());
-        });
-    });
-
-    group_title(ui, scan_history_label());
-    card(ui, |ui| {
-        if state.scan_history.entries.is_empty() {
-            card_row(ui, |ui| {
-                sub_note(ui, scan_no_history());
-            });
-            return;
-        }
-        for (index, record) in state.scan_history.entries.iter().enumerate() {
-            if index > 0 {
-                row_separator(ui);
-            }
-            card_row(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = ROW_TEXT_GAP;
-                ui.label(tokens::job(ROW_TITLE, &scan_history_when(record), palette(ui.ctx()).ink));
-                // A run with a failure in it is not an ordinary result and is
-                // not painted like one: the error ink is what this app uses
-                // for "something is wrong"; a complete run is ordinary sub ink.
-                let outcome = crate::breach_scan::outcome_wording(record);
-                if record.is_complete() {
-                    sub_note(ui, &outcome);
-                } else {
-                    error_note(ui, &outcome);
-                }
-            });
-        }
-    });
-}
-
-/// When a recorded scan finished, in the user's **own** timezone.
-///
-/// The stored instant is UTC and the label never says so; see
-/// [`crate::local_time`]. The offset is resolved for that instant rather than
-/// once for the process, so an entry from the far side of a daylight-saving
-/// change still reads as the time the user's clock showed.
-fn scan_history_when(record: &crate::scan_history::ScanRecord) -> String {
-    crate::local_time::format_day_time(crate::local_time::local_parts(
-        record.finished_at_unix_millis,
-        &crate::local_time::SystemZone,
-    ))
-}
-
-/// The scan button: [`update_button`]'s box, wide enough for its own label.
-fn scan_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    outline_button(ui, label, enabled)
+    if scan::draw(ui, state.scan.stage(), &state.scan_history, scan::scan_idle_tip()) {
+        // **The one call to `begin_scan` in this crate**, and it is behind a
+        // click. Nothing consults `check_breaches` here; see this function's
+        // doc and `scan_consent_note` under the button.
+        state.scan.begin_scan(now_unix_millis());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4880,28 +4729,6 @@ fn progress_bar(ui: &mut Ui, done: u64, total: Option<u64>) {
     });
 }
 
-/// The bar itself, without a caption.
-///
-/// Split out of [`progress_bar`] because the scan needs the same bar and a
-/// different sentence: `download_label` measures BYTES, and a scan measures
-/// passwords. Drawing the update card's caption under a scan's bar would have
-/// put "61 B of 128 B" under a whole-vault check -- a number that is true of
-/// nothing.
-fn progress_track(ui: &mut Ui, fraction: f32) {
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), UPDATE_BAR_HEIGHT),
-        Sense::hover(),
-    );
-    ui.painter().rect_filled(rect, CornerRadius::same(UPDATE_BAR_RADIUS), palette(ui.ctx()).meter_track);
-    let filled =
-        Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
-    ui.painter().rect_filled(
-        filled,
-        CornerRadius::same(UPDATE_BAR_RADIUS),
-        palette(ui.ctx()).blue,
-    );
-}
-
 /// The update card's button: [`reset_button`]'s box at [`UPDATE_BUTTON_WIDTH`],
 /// with a disabled appearance for the stages where it names what is happening
 /// rather than offering an action.
@@ -5094,6 +4921,11 @@ mod tests {
     //! whether the result *looks* like 3e; those are checked by eye, and no
     //! test here pretends otherwise.
     use super::*;
+    use deskwarden_ui::settings_screen::scan::{
+        scan_button_text, scan_history_label, scan_history_when, scan_idle_sub, scan_idle_tip, scan_no_history,
+        scan_nothing_description,
+        scan_running_button, scan_section_label, scan_unavailable_description,
+    };
     use super::settings_v2::NAV_WIDTH;
 
     /// The auto-lock stepper's three helpers under the names these tests have
