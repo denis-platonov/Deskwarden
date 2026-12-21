@@ -56,7 +56,8 @@ for browser in Safari "Google Chrome"; do
     tail -3 "$work/asked"
     failed=1
   fi
-  osascript -e "tell application \"$browser\" to quit" || true
+  # Only on a build machine: elsewhere it may be somebody's own.
+  [ -z "${CI:-}" ] || pkill -x "$browser" || true
   sleep 2
 done
 exit "$failed"

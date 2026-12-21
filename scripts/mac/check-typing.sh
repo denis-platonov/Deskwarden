@@ -17,15 +17,14 @@ trap 'rm -rf "$work"' EXIT
 open -a TextEdit "$work/typed.txt"
 sleep 5
 code=0
-"$probe" "$user" "$password" || code=$?
+"$probe" --read "$user" "$password" > "$work/said" || code=$?
+cat "$work/said"
 if [ "$code" = 3 ]; then
   echo "::warning::macOS allows no typing on this machine, so Fill was not tried"
   exit 0
 fi
 [ "$code" = 0 ]
-sleep 1
-# Not left waiting for a permission nobody is there to give.
-got=$(perl -e 'alarm 30; exec @ARGV' osascript -e 'tell application "TextEdit" to get text of document 1')
+got=$(sed -n 's/^holds: //p' "$work/said")
 want="$user"$'\t'"$password"
 if [ "$got" != "$want" ]; then
   echo "typed: $want"
@@ -33,4 +32,5 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 echo "typed into TextEdit and read back"
-osascript -e 'tell application "TextEdit" to quit saving no' || true
+# Only on a build machine: elsewhere it may hold somebody's own documents.
+[ -z "${CI:-}" ] || pkill -x TextEdit || true
