@@ -29,7 +29,8 @@ Builds from this section report their version with a `-dev` suffix -- see
 - The Shortcuts page's keys and how they are chosen are shared with the Mac
   app. `settings.json` holds two more shortcuts, `open` and `lock`, which only
   the Mac app uses.
-- How a login is ranked for an app and planned for typing is shared with the Mac
+- How a login is ranked for an app, how a browser's address is checked against
+  its page, and how a login is planned for typing are shared with the Mac
   app. What Windows offers and types is unchanged.
 
 ### Fixed

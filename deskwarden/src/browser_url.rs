@@ -34,7 +34,9 @@
 //! **The address is never logged**, by this module or by its caller;
 //! `the_address_is_never_logged` holds this file to it.
 
-pub use deskwarden_core::page_address::{has_scheme, parse, PageAddress, MAX_ADDRESS_LEN};
+pub use deskwarden_core::page_address::{
+    document_verdict, has_scheme, parse, prefer_document, DocumentVerdict, PageAddress, MAX_ADDRESS_LEN,
+};
 
 /// Which browser's chrome a window is drawn by, told by its top-level window
 /// class rather than by its executable name.
@@ -265,132 +267,6 @@ pub fn read(hwnd: isize) -> Option<PageAddress> {
         .then(|| crate::injector::ui_automation::page_document_text(hwnd).ok().flatten())
         .flatten();
     prefer_document(omnibox, had_scheme, document.as_deref())
-}
-
-/// What the window's first `Document` says about an elided address field.
-/// See [`document_verdict`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DocumentVerdict {
-    /// The same page, spelled in full: this is the page's address.
-    Agrees(url::Url),
-    /// Nothing the address field can be checked against -- no `Document`, an
-    /// empty one, or one that is not a web page (`chrome://`, `devtools://`).
-    /// The field's text stands.
-    Unusable,
-    /// **A web page on another host, or on the field's host behind another
-    /// port.** The field is not showing the page: the user is typing another
-    /// address into it. Nothing is the page's address.
-    Disagrees,
-}
-
-/// **Whether the window's first `Document` confirms, cannot speak to, or
-/// contradicts the address field's elided text.**
-///
-/// `omnibox` is the address field's text after [`parse`]; `document_text` is
-/// the value of the window's first `Document`, when one was read (see [`read`]
-/// for why, and for the 2026-10-01 measurement this rests on). Only asked when
-/// the field's text had no scheme -- see [`prefer_document`].
-///
-/// * [`DocumentVerdict::Unusable`] when there is no document text, or it does
-///   not itself start with a scheme, or [`parse`] refuses it: `http` or
-///   `https` only (`chrome://`, `devtools://` and `about:` are not pages),
-///   within [`MAX_ADDRESS_LEN`], no whitespace. Such a `Document` says nothing
-///   about which web page is in front of the user, so it neither confirms nor
-///   contradicts the field.
-/// * [`DocumentVerdict::Agrees`] when its host, lowercased and without a
-///   trailing dot, **equals** the address field's, or equals `www.` followed
-///   by it -- the one prefix Chrome elides -- and its port is the field's.
-///   Equality, never "ends with" or "contains":
-///   `evil-mail.google.com.attacker.net` is not `mail.google.com`. Userinfo is
-///   dropped, as [`parse`] drops it.
-/// * [`DocumentVerdict::Disagrees`] when it is a web page on any other host,
-///   **or on the field's host behind another port**. Chrome shows a
-///   non-default port in the elided text, so a page on `localhost:3000` under
-///   a field reading `localhost:8080` is the user typing `localhost:8080` over
-///   it -- typed text, exactly as another host is. (This was `Unusable` at
-///   first, keeping the field's address on the strength of its host; but the
-///   field's port, and so the server, was then the typed one.)
-///
-/// # Why a disagreeing page withdraws the address instead of being ignored
-///
-/// The `Document` is the page the browser is showing; the address field is
-/// what it is showing ABOVE that page -- and while the user edits it, that is
-/// whatever they have typed so far. Typing `bank.com` over
-/// `https://news.example/` leaves an elided `bank.com` in the field and
-/// `https://news.example/` in the `Document`: reading the field then would
-/// rank the bank's login first on the news site. Ignoring the `Document` (the
-/// first version of this function) did exactly that.
-///
-/// **The field is still the authority for the host.** A disagreeing
-/// `Document` never supplies an address -- a page on another host could be a
-/// side panel, docked devtools showing a page, or a document left over from
-/// the previous page as easily as the real one -- it only takes the field's
-/// away. The cost of a false alarm (a side panel on another `https` host) is
-/// the picker ranking by the window title as it did before any address was
-/// read, which is the safe direction to fail in.
-pub fn document_verdict(omnibox: &url::Url, document_text: Option<&str>) -> DocumentVerdict {
-    let Some(text) = document_text.map(str::trim) else {
-        return DocumentVerdict::Unusable;
-    };
-    if !has_scheme(text) {
-        return DocumentVerdict::Unusable;
-    }
-    let Some(document) = parse(text) else {
-        return DocumentVerdict::Unusable;
-    };
-    let (Some(shown), Some(page)) = (comparable_host(omnibox), comparable_host(&document)) else {
-        return DocumentVerdict::Unusable;
-    };
-    let same_host = page == shown || page.strip_prefix("www.") == Some(shown.as_str());
-    if same_host && document.port() == omnibox.port() {
-        DocumentVerdict::Agrees(document)
-    } else {
-        DocumentVerdict::Disagrees
-    }
-}
-
-/// **The page's address: the address field's, the page `Document`'s when
-/// that is the same page spelled in full, or `None` when the `Document` shows
-/// the field is holding typed text.**
-///
-/// `omnibox` is the address field's text after [`parse`]; `omnibox_had_scheme`
-/// is whether that text started with a scheme; `document_text` is the value of
-/// the window's first `Document`, when one was read.
-///
-/// * The field's text had a scheme (Edge, or Chrome with "Always show full
-///   URLs"): it is already the full address, the `Document` is not consulted
-///   at all, and `omnibox` is the answer, `complete`.
-/// * Otherwise the [`document_verdict`] decides: `Agrees` gives the
-///   document's URL, `complete` -- restoring what the elision hid: the scheme
-///   (`http` for a plain-HTTP site the field showed bare), the `www.`, and the
-///   full path and query; `Unusable` keeps `omnibox`, NOT complete, because
-///   its scheme is [`parse`]'s guess; `Disagrees` is `None`, and the picker
-///   ranks by the title as it did before.
-///
-/// So the `Document` can restore what the field elided, or withdraw the
-/// field's address, and nothing else: it never names a host the field did not.
-/// The Firefox family reaches here with no document text, so its trimmed text
-/// is `Unusable`'s case: the field's host, not complete.
-pub fn prefer_document(
-    omnibox: url::Url,
-    omnibox_had_scheme: bool,
-    document_text: Option<&str>,
-) -> Option<PageAddress> {
-    if omnibox_had_scheme {
-        return Some(PageAddress { url: omnibox, complete: true });
-    }
-    match document_verdict(&omnibox, document_text) {
-        DocumentVerdict::Agrees(document) => Some(PageAddress { url: document, complete: true }),
-        DocumentVerdict::Unusable => Some(PageAddress { url: omnibox, complete: false }),
-        DocumentVerdict::Disagrees => None,
-    }
-}
-
-/// A URL's host as [`document_verdict`] compares it: lowercased, without a
-/// trailing dot.
-fn comparable_host(url: &url::Url) -> Option<String> {
-    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    (!host.is_empty()).then_some(host)
 }
 
 #[cfg(test)]

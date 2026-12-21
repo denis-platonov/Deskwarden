@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
 use deskwarden_core::key_plan::{run, Keyboard, Plan};
+use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
 use deskwarden_core::vault_bridge::VaultItem;
 
 /// How long the app has to come back to the front once this one is hidden.
@@ -33,8 +34,63 @@ pub struct Target {
     pub browser: bool,
     /// Its window's title, where macOS may be asked for it.
     pub title: String,
+    /// The website a browser is showing, where that could be told.
+    pub page: Option<PageAddress>,
     /// `None` when the app would not say which window it is.
     pub window: Option<Window>,
+}
+
+impl Target {
+    /// What the user would call the place: the website's name, or the app's.
+    pub fn place(&self) -> &str {
+        let host = self.page.as_ref().and_then(|page| page.url.host_str());
+        host.map_or(&self.app, |host| host.strip_prefix("www.").unwrap_or(host))
+    }
+}
+
+/// What a browser's window says about the page in it. Each is the browser's
+/// own word: a page's elements are never looked into, so none can pose as the
+/// address bar or as another page. **Never logged.**
+#[derive(Default)]
+struct Seen {
+    /// The address of the page the keyboard is in.
+    under_the_keyboard: Option<String>,
+    /// The address of every page in the window: the tab's, and an extension's
+    /// or a side panel's.
+    pages: Vec<String>,
+    /// What stands in the first field outside them that reads as an address.
+    /// It may be shortened, or half typed.
+    bar: Option<String>,
+}
+
+impl Seen {
+    /// The page the user is on, or `None` where these do not agree on one.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn page(&self) -> Option<PageAddress> {
+        let whole = |text: &String| {
+            let url = page_address::has_scheme(text.trim()).then(|| page_address::parse(text)).flatten()?;
+            Some(PageAddress { url, complete: true })
+        };
+        if let Some(page) = self.under_the_keyboard.as_ref().and_then(whole) {
+            return Some(page);
+        }
+        let pages: Vec<PageAddress> = self.pages.iter().filter_map(whole).collect();
+        let Some(bar) = &self.bar else {
+            let first = pages.first()?;
+            let one_site = pages.iter().all(|page| page.url.origin() == first.url.origin());
+            return one_site.then(|| first.clone());
+        };
+        let shown = page_address::parse(bar)?;
+        for page in &pages {
+            if let DocumentVerdict::Agrees(url) = page_address::document_verdict(&shown, Some(page.url.as_str())) {
+                return Some(PageAddress { url, complete: true });
+            }
+        }
+        // A page is there, and it is not the one in the bar: an address being
+        // typed.
+        let complete = page_address::has_scheme(bar.trim());
+        pages.is_empty().then_some(PageAddress { url: shown, complete })
+    }
 }
 
 /// macOS, or a test's stand-in.
@@ -215,7 +271,7 @@ mod mac {
     use deskwarden_core::key_plan::ModSet;
     use deskwarden_core::key_sequence::KeyDef;
     use objc2_app_kit::NSWorkspace;
-    use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
+    use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CFURL};
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID};
 
     use super::*;
@@ -260,6 +316,71 @@ mod mac {
         fn window(&self) -> Option<Window> {
             attribute(&self.0, "AXFocusedWindow").map(Window)
         }
+
+        /// Looks at `window`, a browser's, for the page in it.
+        fn seen(&self, window: &Window) -> Seen {
+            let until = Instant::now() + LOOKS_FOR;
+            let mut seen = Seen { under_the_keyboard: self.page_under_the_keyboard(until), ..Seen::default() };
+            if seen.under_the_keyboard.is_some() {
+                return seen;
+            }
+            // Level by level: the bar and the page are both near the top.
+            let mut next = std::collections::VecDeque::from([window.0.clone()]);
+            while let Some(element) = next.pop_front().filter(|_| Instant::now() < until) {
+                match text(&element, "AXRole").as_deref() {
+                    // Not looked into: what is inside is the page's to write.
+                    Some(WEB_AREA) => seen.pages.extend(address(&element)),
+                    Some("AXTextField") => {
+                        let words = text(&element, "AXValue").filter(|words| page_address::parse(words).is_some());
+                        seen.bar = seen.bar.or(words);
+                    }
+                    Some("AXButton" | "AXRadioButton" | "AXMenuButton" | "AXPopUpButton" | "AXStaticText" | "AXImage") => {}
+                    _ => next.extend(children(&element)),
+                }
+            }
+            seen
+        }
+
+        /// The outermost page around what has the keyboard: a sign-in form in
+        /// a frame belongs to the page that shows the frame.
+        fn page_under_the_keyboard(&self, until: Instant) -> Option<String> {
+            let mut at = attribute(&self.0, "AXFocusedUIElement");
+            let mut outermost = None;
+            while let Some(element) = at.take().filter(|_| Instant::now() < until) {
+                match text(&element, "AXRole").as_deref() {
+                    // The whole way up, or nothing: half of it could be a
+                    // frame's.
+                    Some("AXWindow") => return outermost,
+                    Some(WEB_AREA) => outermost = address(&element),
+                    _ => {}
+                }
+                at = attribute(&element, "AXParent");
+            }
+            None
+        }
+    }
+
+    /// How long a browser may be looked at. The window waits for it.
+    const LOOKS_FOR: Duration = Duration::from_millis(600);
+    /// What a page is to macOS.
+    const WEB_AREA: &str = "AXWebArea";
+
+    fn text(element: &CFType, name: &'static str) -> Option<String> {
+        attribute(element, name)?.downcast_ref::<CFString>().map(ToString::to_string)
+    }
+
+    fn address(page: &CFType) -> Option<String> {
+        let url = attribute(page, "AXURL")?;
+        url.downcast_ref::<CFURL>().map(|url| url.string().to_string())
+    }
+
+    fn children(element: &CFType) -> Vec<CFRetained<CFType>> {
+        let Some(all) = attribute(element, "AXChildren").and_then(|all| all.downcast::<CFArray>().ok()) else {
+            return Vec::new();
+        };
+        // SAFETY: macOS answers with an array of `AXUIElement`s.
+        let all: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(all) };
+        all.iter().collect()
     }
 
     fn attribute(element: &CFType, name: &'static str) -> Option<CFRetained<CFType>> {
@@ -281,17 +402,17 @@ mod mac {
             if pid == std::process::id() as i32 {
                 return None;
             }
-            let window = App::new(pid).and_then(|app| app.window());
-            let title = window
-                .as_ref()
-                .and_then(|window| attribute(&window.0, "AXTitle"))
-                .and_then(|title| title.downcast_ref::<CFString>().map(ToString::to_string))
-                .unwrap_or_default();
+            let app = App::new(pid);
+            let window = app.as_ref().and_then(App::window);
+            let title = window.as_ref().and_then(|window| text(&window.0, "AXTitle")).unwrap_or_default();
+            let browser = front.bundleIdentifier().is_some_and(|bundle| is_browser(&bundle.to_string()));
+            let page = app.zip(window.as_ref()).filter(|_| browser).and_then(|(app, window)| app.seen(window).page());
             Some(Target {
                 pid,
                 app: front.localizedName().map(|name| name.to_string()).unwrap_or_default(),
-                browser: front.bundleIdentifier().is_some_and(|bundle| is_browser(&bundle.to_string())),
+                browser,
                 title,
+                page,
                 window,
             })
         }
@@ -406,7 +527,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn slack() -> Target {
-        Target { pid: 7, app: "Slack".into(), browser: false, title: "Sign in".into(), window: None }
+        Target { pid: 7, app: "Slack".into(), browser: false, title: "Sign in".into(), page: None, window: None }
     }
 
     pub(crate) fn pretend() -> Arc<Pretend> {
@@ -502,6 +623,28 @@ pub(crate) mod tests {
         for key in KEYS {
             assert!(key_code(key.token).is_some(), "{} has no code", key.token);
         }
+    }
+
+    /// The page told from these, and `~` before one that is partly a guess.
+    fn page(keyboard: &str, pages: &[&str], bar: &str) -> String {
+        let some = |text: &str| (!text.is_empty()).then(|| text.to_string());
+        let pages = pages.iter().map(ToString::to_string).collect();
+        let seen = Seen { under_the_keyboard: some(keyboard), pages, bar: some(bar) };
+        seen.page().map_or("none".into(), |p| format!("{}{}", if p.complete { "" } else { "~" }, p.url))
+    }
+
+    #[test]
+    fn the_page_is_the_browsers_word_and_never_a_half_typed_address() {
+        let (mail, news) = ("https://www.mail.example/in?x=1", "https://news.example/");
+        assert_eq!(page(mail, &[news], "news.example"), mail, "the keyboard is in it");
+        // An extension's popup has the keyboard: the tab is still the page.
+        assert_eq!(page("chrome-extension://abc/popup.html", &[mail], "mail.example"), mail);
+        assert_eq!(page("", &[news, mail], "mail.example"), mail, "beside a side panel");
+        assert_eq!(page("", &[mail], "bank.example"), "none", "typed over the page");
+        assert_eq!(page("", &[], "bank.example"), "~https://bank.example/", "a browser that shows no pages");
+        assert_eq!(page("", &[mail], ""), mail);
+        assert_eq!(page("", &[mail, news], ""), "none");
+        assert_eq!(page("about:blank", &["file:///Users/ann/a.html"], ""), "none");
     }
 
     #[test]

@@ -340,6 +340,7 @@ jobs:
         run: |
           cargo build -p deskwarden-mac --example type_probe
           bash ../scripts/mac/check-typing.sh target/debug/examples/type_probe
+          bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe
 
       # The Secure Enclave without an Apple developer account, as far as a
       # machine with nobody's finger on it can show.

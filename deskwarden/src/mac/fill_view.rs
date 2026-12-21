@@ -67,7 +67,7 @@ impl FillScreen {
         let target = &self.target;
         let likely = self.likely.get_or_insert_with(|| {
             let facts: Vec<ItemFacts> = all.iter().map(|(_, item)| ItemFacts::of(item)).collect();
-            let found = app_candidates::candidates(&target.app, target.browser, &target.title, &facts, None);
+            let found = app_candidates::candidates(&target.app, target.browser, &target.title, &facts, target.page.as_ref());
             found.into_iter().map(|found| found.id).collect()
         });
         let found: Vec<_> = likely.iter().filter_map(|id| all.iter().find(|(entry, _)| entry.id == *id).copied()).collect();
@@ -107,7 +107,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
     let mut asked = None;
     ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let title = format!("Fill in {}", screen.target.app);
+        let title = format!("Fill in {}", screen.target.place());
         let mut job = tokens::job(Role { size: 24.0, face: theme::BOLD, tracking_em: 0.0 }, &title, p.ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         ui.label(job);
@@ -170,8 +170,8 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
     let (rows, likely) = screen.rows(v);
     let over = match (likely, screen.query.trim().is_empty(), rows.is_empty()) {
         (_, _, true) => t("list.nothing_matches").to_string(),
-        (true, ..) => format!("Looks like {}", screen.target.app),
-        (false, true, _) => format!("None looks like {}. All your logins:", screen.target.app),
+        (true, ..) => format!("Looks like {}", screen.target.place()),
+        (false, true, _) => format!("None looks like {}. All your logins:", screen.target.place()),
         (false, false, _) => t("list.results").to_string(),
     };
     ui.add_space(16.0);

@@ -308,7 +308,7 @@ impl MacWindow {
     /// Has a login chosen for `target`, after unlocking if need be.
     pub fn start_filling(&mut self, target: Target, allowed: bool) {
         if let MacScreen::SignIn(form) = &mut self.screen {
-            form.why = Some(format!("Unlock to fill in {}", target.app));
+            form.why = Some(format!("Unlock to fill in {}", target.place()));
         }
         self.fill = Some(FillScreen::over(target, allowed));
     }
@@ -1900,6 +1900,32 @@ mod tests {
         assert!(typed.len() == 1 && typed[0].starts_with("Slack: ") && typed[0].contains("<TAB>"), "{typed:?}");
         assert_eq!(asked.borrow().said.last().unwrap(), "hide");
         assert!(run.window.fill.is_none() && run.window.is_unlocked());
+    }
+
+    #[test]
+    fn in_a_browser_the_websites_login_is_the_one_offered() {
+        let at = |id: &str, name: &str, uri: &str| {
+            let uris = serde_json::json!([{ "uri": fixtures::enc(uri), "match": null }]);
+            let login = serde_json::json!({ "username": fixtures::enc("ann"), "password": fixtures::enc("pw"), "uris": uris });
+            fixtures::cipher(id, name, &serde_json::json!({ "reprompt": 0, "login": login }))
+        };
+        let vault = [at("b", "My bank", "https://bank.example"), at("n", "News of the bank", "https://news.example")];
+        let (mut run, hands, _) = filling(TestWindow::unlocked(&vault));
+        let url = deskwarden_core::page_address::parse("https://www.news.example/login").unwrap();
+        // The page wrote the title, and it says another's name.
+        *hands.front.lock().unwrap() = Some(Target {
+            app: "Safari".into(),
+            browser: true,
+            title: "My bank".into(),
+            page: Some(deskwarden_core::page_address::PageAddress { url, complete: true }),
+            ..fill::tests::slack()
+        });
+        let ctx = run.ctx.clone();
+        run.window.answer(&ctx, Call::Fill, SystemTime::now());
+        run.settle();
+        assert!(run.sees("Fill in news.example") && run.sees("Looks like news.example"));
+        let (news, bank) = (run.place("News of the bank"), run.frame(vec![]).into_iter().find(|(t, _)| t == "My bank"));
+        assert!(bank.is_none_or(|(_, bank)| news.top() < bank.top()), "the title came before the address");
     }
 
     #[test]

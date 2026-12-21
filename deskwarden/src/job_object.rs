@@ -3503,7 +3503,9 @@ mod tests {
             // and the example that tries it on CI. Both crates were already in `Cargo.lock`,
             // which gained four edges and no package; before that
             // (2416, 0xafd1_510a_608f_87df).
-            (2848, 0x71f2_ae64_f3d8_1b1c_u64),
+            // Two features of `objc2-core-foundation`, for the list of a window's parts and
+            // a page's address; before that (2848, 0x71f2_ae64_f3d8_1b1c).
+            (2868, 0xa6e2_5a09_1a68_c186_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

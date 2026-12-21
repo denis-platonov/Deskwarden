@@ -1,5 +1,6 @@
 //! Types a made-up login into whatever app is in front, as Fill does. CI runs
-//! it over TextEdit; see scripts/mac/check-typing.sh.
+//! it over TextEdit, Safari and Chrome, on a made-up page: see
+//! scripts/mac/check-typing.sh and check-browser.sh.
 //!
 //! Ends with 3 where macOS does not let this program type into others.
 
@@ -23,6 +24,9 @@ fn main() {
         target.browser,
         target.window.is_some()
     );
+    if let Some(page) = &target.page {
+        println!("page: {} (whole: {})", page.url, page.complete);
+    }
     let mut words = std::env::args().skip(1);
     let (user, password) = (words.next().expect("a username"), words.next().expect("a password"));
     let plan = default_plan(&user, &password).expect("a plan");

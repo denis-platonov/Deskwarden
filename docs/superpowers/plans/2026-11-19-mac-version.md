@@ -119,7 +119,10 @@ Each is one Windows module today; each gets a macOS twin.
   - The keys go to the app's own process (`CGEventPostToPid`), so they cannot land in another app; before each step the app must still be in front with the same focused window.
   - A login that asks for the master password again asks before it is typed. Until macOS allows Accessibility the screen says where to switch it on. **An unsigned build loses that permission with every new version**, until M7 signs it.
   - CI types a login into TextEdit on each Mac and reads it back, where the machine allows typing.
-  - **Next in M5:** the website a browser is showing, filling fields without typing, a small panel in place of the whole window, app matches saved on an item, and saying so when an app's secure input refuses the keys.
+- **M5b, 2026-12-21: the website in the browser decides which logins come first.** Fill reads the page's address and ranks by Bitwarden's own match rules, as on Windows.
+  - From the element with the keyboard it climbs to the outermost `AXWebArea` and takes its `AXURL`, which the browser sets. Failing that it looks through the window without entering any page, so nothing a page writes can pose as the address bar, and holds the bar's text to the pages found: `document_verdict`, now in the core. A half-typed address names no website.
+  - The address is never logged. CI signs in to a made-up page in real Safari and Chrome, whose title and fields claim to be another site.
+  - **Next in M5:** filling fields without typing, a small panel in place of the whole window, app matches saved on an item, and saying so when an app's secure input refuses the keys.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 
