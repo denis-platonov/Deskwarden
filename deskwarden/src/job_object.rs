@@ -7698,6 +7698,8 @@ mod tests {
         // The `cfg(test)` recorder the seam tests arm.
         "crate::job_object::spawn_probe::REFUSED",
         "crate::job_object::spawn_probe::SpawnProbe::arm",
+        // The `cfg(test)` fixture that records an empty file as the CLI.
+        "crate::bw_path::fixtures::record_a_present_bw_exe",
         // The verified `bw.exe`. `bw_command_in` is on the list because
         // `send.rs` asserts it refuses without a verified path -- and
         // it is harmless here, because what it hands back is a

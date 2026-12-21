@@ -347,14 +347,10 @@ mod tests {
         // leave a token without one untouched.
         const TOKEN: &str = "sync-test-session-token/9+x=";
 
-        // `bw_job_command` refuses without a verified CLI path. A path that
-        // does not exist and never will; nothing is executed, because the
-        // probe below refuses every spawn. `remember_verified_bw_exe` is
-        // first-wins, so whichever test in this binary gets there first wins
-        // and the value is irrelevant to all of them.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // `bw_job_command` refuses without a verified CLI path that is on
+        // disk. Nothing is executed, because the probe below refuses every
+        // spawn.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let expected_job = sync_job().map(|j| std::ptr::from_ref(j) as usize);
         assert!(

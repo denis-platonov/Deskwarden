@@ -1594,15 +1594,11 @@ mod runner_tests {
     /// answer at all, and hands back whichever path won the process-wide
     /// `OnceLock`.
     ///
-    /// **Records a path; it does not touch the filesystem and nothing is
-    /// spawned.** The path is deliberately the same invented one
-    /// `bw_path`'s own tests record, and the assertions below compare against
-    /// whatever `verified_bw_exe()` reports rather than against this literal,
-    /// so the first-wins lock makes them order-independent.
+    /// **Nothing is spawned.** The path is the empty file every test in this
+    /// crate records, and the assertions below compare against whatever
+    /// `verified_bw_exe()` reports rather than against a literal.
     fn verified_exe() -> &'static Path {
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         crate::bw_path::verified_bw_exe().expect("a verified path was just recorded")
     }
 
@@ -1827,12 +1823,9 @@ mod runner_tests {
         job: Option<&crate::job_object::KillOnCloseJob>,
     ) -> Vec<Option<usize>> {
         // `build_command` refuses outright unless startup recorded a
-        // signature-verified CLI. First-wins and idempotent, so this is safe
-        // however the test order falls out, and the path is a fiction that is
-        // never executed.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // signature-verified CLI that is still on disk. The file is empty and
+        // is never executed.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let runner = CliSendRunner::new(job, None);
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
@@ -1900,9 +1893,7 @@ mod runner_tests {
     fn the_one_spawn(
         op: impl FnOnce() -> Result<(), SendError>,
     ) -> (Vec<String>, Vec<(String, Option<String>)>) {
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let outcome = op();
         let attempts = probe.attempts();

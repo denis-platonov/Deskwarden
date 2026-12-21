@@ -2176,18 +2176,10 @@ mod source_pins {
         // all. Every test that installs one holds this lock and clears it.
         let _env = crate::backend_policy::fixtures::hold_the_env_lock();
 
-        // The verified CLI path `bw_job_command_in` refuses without. It has
-        // to be a file that EXISTS, because `bw_command_in` refuses one that
-        // is gone. The slot is process-wide and first-wins, so this is the
-        // same empty file `bw_path`'s tests plant (its `fixture_exe`), one of
-        // which asserts that this path is the one recorded. Nothing is
-        // executed: the probe below refuses every spawn before
+        // The verified CLI path `bw_job_command_in` refuses without. Nothing
+        // is executed: the probe below refuses every spawn before
         // `CreateProcess`.
-        let exe = std::env::temp_dir().join("deskwarden-test-first-bw.exe");
-        if !exe.exists() {
-            std::fs::write(&exe, b"").expect("a writable temp directory");
-        }
-        crate::bw_path::remember_verified_bw_exe(exe);
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let expected_job = crate::vault_window::send_fetch_thread::sends_job().map(|j| std::ptr::from_ref(j) as usize);
         assert!(
@@ -6591,12 +6583,10 @@ mod frame_promptness {
         // did not actually hand over.
         let arrived = outcome.send_list_sessions.into_iter().next().expect("counted above");
 
-        // The verified CLI path `bw_job_command_in` refuses without. A path
-        // that does not exist and never will: nothing is executed, because
-        // the probe below refuses every spawn before `CreateProcess`.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // The verified CLI path `bw_job_command_in` refuses without. Nothing
+        // is executed: the probe below refuses every spawn before
+        // `CreateProcess`.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let refused = crate::send::cli_send_list(None, None, &arrived);
         // Plain strings, deliberately: the recorded type belongs to
