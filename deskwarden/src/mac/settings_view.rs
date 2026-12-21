@@ -2,12 +2,14 @@
 //! on a Mac. What has no effect here yet is not shown, so that no switch is
 //! one that changes nothing.
 
+use deskwarden_core::chord::{Chord, Modifiers};
 use deskwarden_core::i18n::t;
 use deskwarden_core::look::{SidebarStyle, TextSize, ThemeChoice};
 use deskwarden_core::settings::{clamp_sync_poll_minutes, Settings};
 use deskwarden_core::vault_bridge::VaultItem;
 use deskwarden_ui::breach_scan::{ScanPanel, ScanStage};
 use deskwarden_ui::kit::card::row_rule;
+use deskwarden_ui::settings_screen::chords::{self, Press};
 use deskwarden_ui::settings_screen::rows::{
     self, button_row, card, control_row_tip, group, interval_row, segment_row, switch_row, value_row, IntervalEntry,
     STEPPER_STEP_WIDTH, STEPPER_VALUE_WIDTH,
@@ -15,12 +17,13 @@ use deskwarden_ui::settings_screen::rows::{
 use deskwarden_ui::settings_screen::{self, scan, NavAnswer, Page};
 use eframe::egui::Ui;
 
+use crate::desktop::{AnyApp, AtLogin};
 use crate::health_view::{now_unix_millis, Health};
 use crate::transfer::Transfer;
 
 /// The pages with something on them here.
-pub const PAGES: [Page; 6] =
-    [Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Account, Page::About];
+pub const PAGES: [Page; 7] =
+    [Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Shortcuts, Page::Account, Page::About];
 
 const HELP_URL: &str = "https://github.com/denis-platonov/deskwarden#readme";
 const FEEDBACK_URL: &str = "https://github.com/denis-platonov/deskwarden/issues/new";
@@ -47,12 +50,17 @@ pub struct Who<'a> {
     pub email: &'a str,
     pub server: &'a str,
     pub touch: TouchNow,
+    /// `None` leaves the row out: there is nothing here to ask.
+    pub at_login: Option<AtLogin>,
+    /// Which shortcuts macOS accepted, in [`AnyApp::ALL`]'s order.
+    pub works: [bool; 2],
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SettingsAsk {
     Back,
     TouchOff,
+    AtLogin(bool),
     Open(&'static str),
     Import,
     Export,
@@ -64,6 +72,9 @@ pub struct SettingsScreen {
     lock_minutes: String,
     sync_minutes: String,
     interval: IntervalEntry,
+    /// The shortcut whose row is waiting for keys, and why the last ones were
+    /// not taken.
+    choosing: Option<(AnyApp, Option<String>)>,
 }
 
 impl SettingsScreen {
@@ -73,7 +84,13 @@ impl SettingsScreen {
             lock_minutes: settings.auto_lock_minutes.to_string(),
             sync_minutes: settings.sync_poll_minutes.to_string(),
             interval: IntervalEntry::over(settings.clear_clipboard_seconds),
+            choosing: None,
         }
+    }
+
+    /// Whether the next key pressed is a shortcut being chosen.
+    pub fn is_choosing_keys(&self) -> bool {
+        self.choosing.is_some()
     }
 }
 
@@ -112,17 +129,21 @@ pub fn draw(
         None,
         |_, answer| back = answer == NavAnswer::Back,
         |ui, screen, page| match *page {
-            Page::General => general(ui, settings),
+            Page::General => asked = general(ui, settings, who.at_login),
             Page::Security => {
                 asked = security(ui, screen, settings, who.touch);
                 breaches(ui, settings, health, items);
             }
             Page::Vault => vault(ui, settings),
             Page::ImportExport => asked = import_export(ui, transfer),
+            Page::Shortcuts => shortcuts(ui, screen, settings, who.works),
             Page::Account => account(ui, screen, settings, who),
             _ => asked = about(ui),
         },
     );
+    if screen.page != page {
+        screen.choosing = None;
+    }
     screen.page = page;
     if back {
         return Some(SettingsAsk::Back);
@@ -130,7 +151,23 @@ pub fn draw(
     asked
 }
 
-fn general(ui: &mut Ui, s: &mut Settings) {
+fn general(ui: &mut Ui, s: &mut Settings, at_login: Option<AtLogin>) -> Option<SettingsAsk> {
+    let mut asked = None;
+    if let Some(now) = at_login {
+        group(ui, Some(t("settings.group_startup")), |ui| {
+            card(ui, |ui| {
+                let sub = match now {
+                    AtLogin::NotAllowed => "Turned off in System Settings > General > Login Items",
+                    AtLogin::Off | AtLogin::On => "Starts in the menu bar, with no window",
+                };
+                let mut on = now == AtLogin::On;
+                switch_row(ui, "Open when you log in", sub, "", &mut on, true);
+                if on != (now == AtLogin::On) {
+                    asked = Some(SettingsAsk::AtLogin(on));
+                }
+            });
+        });
+    }
     group(ui, Some(t("settings.group_look")), |ui| {
         card(ui, |ui| {
             let styles = [SidebarStyle::Navy, SidebarStyle::Light];
@@ -146,6 +183,7 @@ fn general(ui: &mut Ui, s: &mut Settings) {
             pick(ui, t("settings.text_size_label"), &names, &sizes, &mut s.text_size);
         });
     });
+    asked
 }
 
 /// A segmented row over `value`, one segment for each of `all`.
@@ -169,6 +207,13 @@ fn security(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, touch: T
             control_row_tip(ui, title, sub, tip, !on, stepper_width(), |ui| {
                 s.auto_lock_minutes = rows::minutes_stepper(ui, s.auto_lock_minutes, &mut screen.lock_minutes, on);
             });
+            row_rule(ui);
+            // The idle switch turns every automatic lock off, as on Windows.
+            let title = "Lock when your Mac goes to sleep";
+            switch_row(ui, title, "", "", &mut s.lock_on_sleep, on);
+            row_rule(ui);
+            let tip = "Also when someone else logs in to this Mac without you logging out.";
+            switch_row(ui, t("settings.lock_on_screen_lock_label"), "", tip, &mut s.lock_on_screen_lock, on);
             let title = "Unlock with Touch ID";
             match touch {
                 TouchNow::Missing => {}
@@ -268,6 +313,77 @@ fn vault(ui: &mut Ui, s: &mut Settings) {
             switch_row(ui, title, sub, tip, &mut s.reveal_totp_seed, true);
         });
     });
+}
+
+const CHOOSE_KEYS: &str = "Hold \u{2303}, \u{2325} or \u{2318} and press a key. Esc leaves it as it was; Backspace turns it off.";
+const NEEDS_A_MODIFIER: &str = "Hold \u{2303}, \u{2325} or \u{2318} as well, or no app could type that key.";
+
+/// The shortcuts that work in any app.
+fn shortcuts(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, works: [bool; 2]) {
+    card(ui, |ui| {
+        for (i, (which, works)) in AnyApp::ALL.into_iter().zip(works).enumerate() {
+            if i > 0 {
+                row_rule(ui);
+            }
+            shortcut(ui, screen, s, which, works);
+        }
+    });
+}
+
+fn shortcut(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, which: AnyApp, works: bool) {
+    let refused = screen.choosing.as_ref().filter(|(row, _)| *row == which).map(|(_, why)| why.clone());
+    let choosing = refused.is_some();
+    let bound = which.chord(&s.shortcuts);
+    let sub = match (refused, works) {
+        (Some(why), _) => why.unwrap_or_else(|| CHOOSE_KEYS.into()),
+        (None, false) => "macOS didn't allow these keys. Choose others.".into(),
+        (None, true) => "Works in any app".into(),
+    };
+    let (mut pressed, mut cleared) = (false, false);
+    let width = chords::controls_width(ui, choosing, bound);
+    control_row_tip(ui, which.label(), &sub, "", !choosing && !works, width, |ui| {
+        ui.spacing_mut().item_spacing.x = chords::CONTROL_GAP;
+        if !choosing && bound.is_some() {
+            cleared = rows::outline_button(ui, chords::clear_word(), true);
+        }
+        pressed = chords::chord_button(ui, choosing, bound);
+    });
+    if cleared {
+        which.set(&mut s.shortcuts, None);
+        screen.choosing = None;
+    } else if pressed {
+        screen.choosing = (!choosing).then_some((which, None));
+    } else if choosing {
+        let why = match chords::press(ui) {
+            None => return,
+            Some(Press::Cancel) => None,
+            Some(Press::Clear) => {
+                which.set(&mut s.shortcuts, None);
+                None
+            }
+            Some(Press::Unusable) => Some(t("prefs.shortcut_unusable_key").to_string()),
+            Some(Press::Chord(chord)) => match refusal(which, chord, s) {
+                None => {
+                    which.set(&mut s.shortcuts, Some(chord));
+                    None
+                }
+                why => why,
+            },
+        };
+        screen.choosing = why.map(|why| (which, Some(why)));
+        // The row was drawn before the key was read.
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Why `chord` cannot be `which`'s.
+fn refusal(which: AnyApp, chord: Chord, s: &Settings) -> Option<String> {
+    // Shift alone still types a letter.
+    if (chord.mods - Modifiers::SHIFT).is_empty() {
+        return Some(NEEDS_A_MODIFIER.into());
+    }
+    let other = AnyApp::ALL.into_iter().find(|other| *other != which && other.chord(&s.shortcuts) == Some(chord))?;
+    Some(format!("Those keys are already \u{201C}{}\u{201D}. Choose others.", other.label()))
 }
 
 fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who<'_>) {

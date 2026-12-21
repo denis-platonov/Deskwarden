@@ -67,3 +67,21 @@ pub fn title_bar(ui: &Ui, full: Rect) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// On a Mac only: the signs are in `FALLBACK`, which is macOS's own.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_macs_key_signs_can_be_drawn() {
+        use super::{egui, theme};
+        let ctx = egui::Context::default();
+        super::apply(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let font = egui::FontId::new(14.0, egui::FontFamily::Name(theme::BOLD.into()));
+        for sign in "\u{2303}\u{2325}\u{21E7}\u{2318}\u{2191}\u{2193}\u{2190}\u{2192}".chars() {
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, sign)), "no {sign:?}");
+        }
+        assert!(!ctx.fonts_mut(|f| f.has_glyph(&font, '\u{E123}')), "control");
+    }
+}

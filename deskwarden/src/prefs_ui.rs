@@ -40,6 +40,12 @@ use crate::settings::{
     clamp_auto_lock_minutes, ClearInterval, Settings,
 };
 use crate::vault_bridge::ItemKind;
+use deskwarden_ui::settings_screen::chords::{
+    chord_button, clear_word as shortcut_clear, controls_width as shortcut_controls_width, press, Press,
+    CONTROL_GAP as SHORTCUT_CONTROL_GAP,
+};
+/// The shortcut keys' words, for the General page's one line about filling.
+pub(crate) use deskwarden_ui::settings_screen::chords::chord_keys;
 use deskwarden_ui::settings_screen::rows::*;
 use deskwarden_ui::settings_screen::scan;
 /// For the screenshot job, which pins a row's tip open by its title.
@@ -77,8 +83,6 @@ const WINDOW_SIZE: [f32; 2] = [1000.0, 780.0];
 // ---------------------------------------------------------------------------
 
 
-
-const SHORTCUT_CONTROL_GAP: f32 = 8.0;
 
 // ---------------------------------------------------------------------------
 // Copy
@@ -861,26 +865,6 @@ fn auto_lock_label() -> &'static str {
 /// chances for one of them to say something else.
 fn shortcut_unavailable_label(label: &str) -> String {
     crate::i18n::tf("prefs.shortcut_unavailable", &[("shortcut", label)])
-}
-
-/// What the chip says on a row the user has cleared.
-fn shortcut_not_set() -> &'static str {
-    crate::i18n::t("prefs.shortcut_not_set")
-}
-
-/// The button that clears a row.
-fn shortcut_clear() -> &'static str {
-    crate::i18n::t("prefs.shortcut_clear")
-}
-
-/// What a row says while it is waiting for keys.
-///
-/// **It replaces the chord in the chip, not the description**, so the thing
-/// under the pointer is the thing that changed. The instructions -- including
-/// both escapes, which a user in this state needs and cannot guess -- go where
-/// the description was; see [`shortcut_capture_hint()`].
-fn shortcut_capturing() -> &'static str {
-    crate::i18n::t("prefs.shortcut_capturing")
 }
 
 /// The instructions, shown only while a row is capturing.
@@ -3741,106 +3725,6 @@ fn picker_shortcut_tip() -> &'static str {
     crate::i18n::t("prefs.picker_shortcut_tip")
 }
 
-/// The chord chip, as a button: press it and the row starts listening.
-///
-/// **[`key_button`]'s box rather than `theme::kbd_chip`.** The chip is
-/// paint-only and has no pressed state, and this control is the one thing on
-/// the row a user has to find and click; giving it the same box as the *Clear*
-/// button beside it is what makes the pair read as one control column.
-fn chord_button(ui: &mut Ui, capturing: bool, bound: Option<crate::hotkey::Chord>) -> bool {
-    let p = palette(ui.ctx());
-    let keys = chord_keys(capturing, bound);
-    let role = tokens::Role { size: 14.0, face: theme::BOLD, tracking_em: 0.0 };
-    let ink = match (capturing, bound) {
-        (true, _) => p.blue_deep,
-        (false, Some(_)) => p.ink,
-        (false, None) => p.text_label,
-    };
-    let galleys: Vec<_> = keys.iter().map(|k| ui.fonts_mut(|f| f.layout_job(tokens::job(role, k, ink)))).collect();
-    // Spec C 2.7: chips at least 32 wide and exactly 32 high, 6 apart, inside
-    // a well with 6 of padding and a 2 px border (blue while recording).
-    let chip_w: Vec<f32> = galleys
-        .iter()
-        .map(|g| if capturing { g.size().x + 20.0 } else { (g.size().x + 20.0).max(32.0) })
-        .collect();
-    let width = chip_w.iter().sum::<f32>() + 6.0 * keys.len().saturating_sub(1) as f32 + 12.0 + 4.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0 + 12.0 + 4.0), Sense::click());
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let painter = ui.painter();
-    if response.hovered() && !capturing {
-        painter.rect_filled(rect, CornerRadius::same(12), p.list_bg);
-    }
-    if capturing {
-        painter.rect_stroke(rect, CornerRadius::same(12), Stroke::new(2.0, p.blue), StrokeKind::Inside);
-    }
-    let mut x = rect.min.x + 2.0 + 6.0;
-    let top = rect.min.y + 2.0 + 6.0;
-    for (galley, w) in galleys.into_iter().zip(chip_w) {
-        let chip = Rect::from_min_size(Pos2::new(x, top), Vec2::new(w, 32.0));
-        let keycap = !capturing && bound.is_some();
-        // The text is centred on the face; a keycap's face is the chip less
-        // its 2 px edge.
-        let face = if keycap { chip.with_max_y(chip.max.y - 2.0) } else { chip };
-        if keycap {
-            // A key: its edge is the same rounded shape a step lower, so the
-            // edge follows the corners instead of being a bar under the chip.
-            painter.rect_filled(chip, CornerRadius::same(9), p.kbd_border);
-            painter.rect_filled(face, CornerRadius::same(9), p.hover);
-        } else if !capturing {
-            // **"Not set" is not a key**, so it is not drawn as one: a plain
-            // outline, its word in the label grey.
-            painter.rect_stroke(chip, CornerRadius::same(9), Stroke::new(1.0, p.border), StrokeKind::Inside);
-        }
-        painter.galley(face.center() - galley.size() / 2.0 + text_centring(&galley), galley, ink);
-        x += w + 6.0;
-    }
-    response.clicked()
-}
-
-/// The chord's keys as the chips say them: `Ctrl`, `Shift`, `F`.
-fn chord_keys(capturing: bool, bound: Option<crate::hotkey::Chord>) -> Vec<String> {
-    match (capturing, bound) {
-        (true, _) => vec![shortcut_capturing().to_string()],
-        (false, Some(chord)) => chord
-            .to_string()
-            .split('+')
-            .map(|part| {
-                if part.chars().count() > 1 {
-                    let mut chars = part.chars();
-                    let first = chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-                    format!("{first}{}", chars.as_str().to_lowercase())
-                } else {
-                    part.to_string()
-                }
-            })
-            .collect(),
-        (false, None) => vec![shortcut_not_set().to_string()],
-    }
-}
-
-/// The width the shortcut row's controls take: the chip well, and `Clear`
-/// beside it when there is something to clear.
-fn shortcut_controls_width(ui: &Ui, capturing: bool, bound: Option<crate::hotkey::Chord>) -> f32 {
-    let p = palette(ui.ctx());
-    let role = tokens::Role { size: 14.0, face: theme::BOLD, tracking_em: 0.0 };
-    let keys = chord_keys(capturing, bound);
-    let chips: f32 = keys
-        .iter()
-        .map(|k| {
-            let w = ui.fonts_mut(|f| f.layout_job(tokens::job(role, k, p.ink))).size().x + 20.0;
-            if capturing { w } else { w.max(32.0) }
-        })
-        .sum();
-    let well = chips + 6.0 * keys.len().saturating_sub(1) as f32 + 16.0;
-    if !capturing && bound.is_some() {
-        well + SHORTCUT_CONTROL_GAP + outline_button_width(ui, shortcut_clear())
-    } else {
-        well
-    }
-}
-
 /// **The capture itself: one key press, accepted or refused.**
 ///
 /// # What it refuses, and why the list is exactly this long
@@ -3882,33 +3766,18 @@ fn shortcut_controls_width(ui: &Ui, capturing: bool, bound: Option<crate::hotkey
 /// ever rewrites the user's choice; see `hotkey`'s module doc, which states
 /// the same split from the other side.
 fn read_a_chord(ui: &mut Ui, state: &mut PrefsState, which: crate::app::FillShortcut) {
-    // **The first key-down of the frame, and modifier keys produce none.**
-    // egui's `Key` has no `Control`/`Alt`/`Shift` variant at all, so holding
-    // the modifiers down emits nothing and the chord arrives whole on the
-    // press of the key that completes it -- which is exactly the behaviour a
-    // capture widget wants and would otherwise have to filter for.
-    let Some((key, modifiers)) = ui.input(|i| {
-        i.events.iter().find_map(|event| match event {
-            // `repeat` is not filtered: a key held down long enough to repeat
-            // is still the key the user meant, and the first event of the run
-            // has already ended the capture by then.
-            egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
-            _ => None,
-        })
-    }) else {
-        return;
-    };
-    match key {
-        egui::Key::Escape => {
+    let Some(pressed) = press(ui) else { return };
+    match pressed {
+        Press::Cancel => {
             state.capturing = None;
             state.shortcut_error = None;
         }
-        egui::Key::Backspace | egui::Key::Delete => {
+        Press::Clear => {
             state.settings.shortcuts.set(which, None);
             state.capturing = None;
             state.shortcut_error = None;
         }
-        key => {
+        pressed => {
             // **Every refusal asks for a repaint.** The row's description was
             // laid out at the top of this frame, before the key event was
             // read, so a refusal recorded here is on screen only from the NEXT
@@ -3919,11 +3788,10 @@ fn read_a_chord(ui: &mut Ui, state: &mut PrefsState, which: crate::app::FillShor
                 state.shortcut_error = Some(note);
                 ui.ctx().request_repaint();
             };
-            let Some(code) = code_for(key) else {
+            let Press::Chord(chord) = pressed else {
                 refuse(state, shortcut_unusable_key().to_string());
                 return;
             };
-            let chord = crate::hotkey::Chord::new(egui_modifiers(modifiers), code);
             if !chord.has_a_modifier() {
                 refuse(state, shortcut_needs_a_modifier().to_string());
                 return;
@@ -3937,131 +3805,6 @@ fn read_a_chord(ui: &mut Ui, state: &mut PrefsState, which: crate::app::FillShor
             state.shortcut_error = None;
         }
     }
-}
-
-/// egui's modifier set as `global_hotkey`'s.
-///
-/// **`command` is deliberately not read.** On Windows egui sets `command` from
-/// `ctrl`, so reading both would be reading `ctrl` twice; on macOS it is the
-/// Cmd key, which this app does not run on. `Chord::new` truncates anything
-/// `RegisterHotKey` cannot claim in any case, so what is stored is what is
-/// registered.
-fn egui_modifiers(modifiers: egui::Modifiers) -> global_hotkey::hotkey::Modifiers {
-    use global_hotkey::hotkey::Modifiers;
-    let mut mods = Modifiers::empty();
-    if modifiers.ctrl {
-        mods |= Modifiers::CONTROL;
-    }
-    if modifiers.alt {
-        mods |= Modifiers::ALT;
-    }
-    if modifiers.shift {
-        mods |= Modifiers::SHIFT;
-    }
-    if modifiers.mac_cmd {
-        mods |= Modifiers::SUPER;
-    }
-    mods
-}
-
-/// One egui key as the `Code` `RegisterHotKey` is given, or `None` for a key
-/// this app will not bind.
-///
-/// **A `match` and not a name-based lookup.** `egui::Key` and
-/// `keyboard_types::Code` disagree about spelling in both directions (`Num0`
-/// against `Digit0`, `OpenBracket` against `BracketLeft`, `A` against `KeyA`),
-/// so a lookup through `Display` would silently return `None` for every letter
-/// on the keyboard.
-///
-/// The `None` arm is the interesting one: egui has keys that are *characters*
-/// rather than positions -- `Plus`, `Pipe`, `Questionmark`, `Colon`,
-/// `Exclamationmark`, the curly brackets -- which a user only ever produces by
-/// holding Shift, and which have no `Code` of their own because a `Code` names
-/// the physical key. Binding one would store a chord whose registered form is
-/// the *unshifted* key, so the page would name one combination and the OS
-/// would listen for another. They are refused, and `shortcut_unusable_key()`
-/// says so out loud rather than leaving the row looking stuck.
-fn code_for(key: egui::Key) -> Option<global_hotkey::hotkey::Code> {
-    use egui::Key as K;
-    use global_hotkey::hotkey::Code as C;
-    Some(match key {
-        K::A => C::KeyA,
-        K::B => C::KeyB,
-        K::C => C::KeyC,
-        K::D => C::KeyD,
-        K::E => C::KeyE,
-        K::F => C::KeyF,
-        K::G => C::KeyG,
-        K::H => C::KeyH,
-        K::I => C::KeyI,
-        K::J => C::KeyJ,
-        K::K => C::KeyK,
-        K::L => C::KeyL,
-        K::M => C::KeyM,
-        K::N => C::KeyN,
-        K::O => C::KeyO,
-        K::P => C::KeyP,
-        K::Q => C::KeyQ,
-        K::R => C::KeyR,
-        K::S => C::KeyS,
-        K::T => C::KeyT,
-        K::U => C::KeyU,
-        K::V => C::KeyV,
-        K::W => C::KeyW,
-        K::X => C::KeyX,
-        K::Y => C::KeyY,
-        K::Z => C::KeyZ,
-        K::Num0 => C::Digit0,
-        K::Num1 => C::Digit1,
-        K::Num2 => C::Digit2,
-        K::Num3 => C::Digit3,
-        K::Num4 => C::Digit4,
-        K::Num5 => C::Digit5,
-        K::Num6 => C::Digit6,
-        K::Num7 => C::Digit7,
-        K::Num8 => C::Digit8,
-        K::Num9 => C::Digit9,
-        K::F1 => C::F1,
-        K::F2 => C::F2,
-        K::F3 => C::F3,
-        K::F4 => C::F4,
-        K::F5 => C::F5,
-        K::F6 => C::F6,
-        K::F7 => C::F7,
-        K::F8 => C::F8,
-        K::F9 => C::F9,
-        K::F10 => C::F10,
-        K::F11 => C::F11,
-        K::F12 => C::F12,
-        K::Space => C::Space,
-        K::Enter => C::Enter,
-        K::Tab => C::Tab,
-        K::Insert => C::Insert,
-        K::Home => C::Home,
-        K::End => C::End,
-        K::PageUp => C::PageUp,
-        K::PageDown => C::PageDown,
-        K::ArrowUp => C::ArrowUp,
-        K::ArrowDown => C::ArrowDown,
-        K::ArrowLeft => C::ArrowLeft,
-        K::ArrowRight => C::ArrowRight,
-        K::Minus => C::Minus,
-        K::Equals => C::Equal,
-        K::OpenBracket => C::BracketLeft,
-        K::CloseBracket => C::BracketRight,
-        K::Backslash => C::Backslash,
-        K::Semicolon => C::Semicolon,
-        K::Quote => C::Quote,
-        K::Comma => C::Comma,
-        K::Period => C::Period,
-        K::Slash => C::Slash,
-        K::Backtick => C::Backquote,
-        // Escape, Backspace and Delete are handled by `read_a_chord` before
-        // this is reached and must never be bindable; the rest are the
-        // shifted characters and the clipboard keys, which name no physical
-        // key. See this function's doc.
-        _ => return None,
-    })
 }
 
 /// The account row: which Bitwarden account this vault is, and where it
@@ -4920,6 +4663,7 @@ mod tests {
     //! They cannot see hover cursors, focus rings, the DWM window rounding, or
     //! whether the result *looks* like 3e; those are checked by eye, and no
     //! test here pretends otherwise.
+    use deskwarden_ui::settings_screen::chords::{code_for, capturing_word as shortcut_capturing, not_set_word as shortcut_not_set};
     use super::*;
     use deskwarden_ui::settings_screen::scan::{
         scan_button_text, scan_history_label, scan_history_when, scan_idle_sub, scan_idle_tip, scan_no_history,
@@ -12469,6 +12213,7 @@ mod tests {
 
 #[cfg(test)]
 mod row_centring_tests {
+    use deskwarden_ui::settings_screen::chords::{not_set_word as shortcut_not_set};
     use super::*;
     use crate::kit::testing;
 

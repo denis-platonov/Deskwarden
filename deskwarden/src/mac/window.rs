@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use deskwarden_core::favicon;
+use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::look::ThemeChoice;
 use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
 use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
@@ -17,11 +18,12 @@ use deskwarden_ui::breach_scan::{self, ScanWith};
 use deskwarden_ui::card_mark::{install_logo_policy, LogoPolicy};
 use deskwarden_ui::kit::{select, splash, toast, tokens};
 use deskwarden_ui::settings_screen::Page;
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, Ui, ViewportCommand};
 use zeroize::Zeroizing;
 
 use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
+use crate::desktop::{self, Call, Desktop};
 use crate::dialogs::Dialogs;
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
@@ -69,6 +71,12 @@ pub struct MacWindow {
     /// See [`Self::scan_with`].
     breach_check: Option<BreachCheck>,
     dialogs: Dialogs,
+    /// The menu bar and the rest of it. Without one, closing the window quits.
+    desktop: Option<Desktop>,
+    /// Quit was chosen in the menu bar, so closing is quitting.
+    quitting: bool,
+    /// macOS opened the app at login: it goes to the menu bar.
+    starts_hidden: bool,
 }
 
 enum MacScreen {
@@ -108,6 +116,9 @@ impl MacWindow {
             say: None,
             breach_check: None,
             dialogs: Dialogs::system(move || dialog_waker.request_repaint()),
+            desktop: None,
+            quitting: false,
+            starts_hidden: false,
         };
         window.obey_settings(ctx);
         window
@@ -117,6 +128,16 @@ impl MacWindow {
     /// a scan button that starts nothing, so no test and no demo asks anyone.
     pub fn scan_with(mut self, check: BreachCheck) -> Self {
         self.breach_check = Some(check);
+        self
+    }
+
+    /// Keeps the app in the menu bar when its window is closed, and answers
+    /// what is asked of it there.
+    pub fn on_desktop(mut self, desktop: Option<Desktop>) -> Self {
+        self.starts_hidden = desktop.is_some() && desktop::opened_by_login();
+        // Nobody asked to unlock anything by logging in.
+        self.ask_for_finger &= !self.starts_hidden;
+        self.desktop = desktop;
         self
     }
 
@@ -269,6 +290,13 @@ impl MacWindow {
         }
     }
 
+    /// Out of sight, as closing the window puts it.
+    pub fn hide(&self) {
+        if let Some(desktop) = &self.desktop {
+            desktop.hide();
+        }
+    }
+
     /// Back to the lock screen, with nothing left to read.
     pub fn lock(&mut self, why: Option<&str>) {
         if self.settings.clipboard_clearing().on_lock {
@@ -318,8 +346,88 @@ impl MacWindow {
         while let Some(told) = self.worker.next() {
             self.hear(told);
         }
+        while let Some(call) = self.desktop.as_ref().and_then(Desktop::next) {
+            self.answer(ctx, call, now);
+        }
+        let unlocked = self.is_unlocked();
+        if let Some(desktop) = &mut self.desktop {
+            desktop.follow(unlocked, &self.settings.shortcuts);
+            // Login Items may have been changed in System Settings meanwhile.
+            if !self.had_focus && ctx.input(|i| i.focused) {
+                desktop.look_at_login();
+            }
+        }
         self.icons.collect(ctx);
         self.sync_if_due(ctx.input(|i| i.focused), now);
+    }
+
+    fn answer(&mut self, ctx: &egui::Context, call: Call, now: SystemTime) {
+        match call {
+            Call::Open => {
+                self.last_active = now;
+                self.ask_for_finger = true;
+                if let Some(desktop) = &self.desktop {
+                    desktop.show();
+                }
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+                ctx.request_repaint();
+            }
+            Call::Lock if self.is_unlocked() => self.lock(None),
+            Call::Sync => {
+                if let MacScreen::Vault(v) = &mut self.screen {
+                    if v.sync != Sync::Busy {
+                        v.sync = Sync::Busy;
+                        self.last_sync = now;
+                        self.worker.ask(WorkerAsk::Refresh);
+                    }
+                }
+            }
+            Call::Quit => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                ctx.request_repaint();
+            }
+            Call::Away(event) => self.user_left(event),
+            Call::Lock => {}
+        }
+    }
+
+    /// The Mac slept or its screen was locked. By Windows' rules: each has its
+    /// own switch, and neither locks a vault told never to lock itself.
+    fn user_left(&mut self, event: AwayEvent) {
+        let (wanted, why) = match event {
+            AwayEvent::Suspending => (self.settings.lock_on_sleep, "Locked when your Mac went to sleep"),
+            AwayEvent::WorkstationLocked => (self.settings.lock_on_screen_lock, "Locked when you locked your Mac"),
+        };
+        // One still being opened counts: it would finish opening unattended.
+        if wanted && self.settings.auto_lock() != AutoLock::Never && (self.is_unlocked() || self.opening) {
+            self.lock(Some(why));
+        }
+    }
+
+    /// The window's own close button, and Cmd+W: out of sight, and still in
+    /// the menu bar and the Dock. Quit is in both menus.
+    fn close_to_the_menu_bar(&mut self, ctx: &egui::Context) {
+        if self.desktop.is_none() {
+            return;
+        }
+        let choosing = matches!(&self.screen, MacScreen::Vault(v) if v.settings.as_ref().is_some_and(SettingsScreen::is_choosing_keys));
+        let asked_to = ctx.input(|i| i.viewport().close_requested()) && !self.quitting;
+        if asked_to {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        if asked_to || !choosing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) {
+            self.hide();
+        }
+        // eframe puts the window up after drawing it once.
+        if self.starts_hidden {
+            if ctx.cumulative_pass_nr() > 2 {
+                self.starts_hidden = false;
+                self.hide();
+            }
+            ctx.request_repaint();
+        }
     }
 
     /// How long the vault stays open unused, while it locks itself at all.
@@ -614,10 +722,17 @@ impl MacWindow {
                     (false, false) => TouchNow::Missing,
                 };
                 let before = self.settings.clone();
-                let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &Who { email, server, touch });
+                let (at_login, works) = self.desktop.as_ref().map_or((None, [true; 2]), |d| (d.at_login, d.works));
+                let who = Who { email, server, touch, at_login, works };
+                let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &who);
                 match asked {
                     Some(VaultAsk::Lock) => self.lock(None),
                     Some(VaultAsk::TouchOff) => self.worker.ask(WorkerAsk::TouchOff),
+                    Some(VaultAsk::AtLogin(on)) => {
+                        if let Some(words) = self.desktop.as_mut().and_then(|d| d.open_at_login(on)) {
+                            toast::show(ui.ctx(), words);
+                        }
+                    }
                     Some(VaultAsk::Refresh) => {
                         v.sync = Sync::Busy;
                         self.last_sync = SystemTime::now();
@@ -700,6 +815,7 @@ fn offer(touch: &TouchId, remembered: &Remembered) -> TouchOffer {
 impl eframe::App for MacWindow {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.keep_house(ctx);
+        self.close_to_the_menu_bar(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -1533,6 +1649,110 @@ mod tests {
         let written = std::fs::read_to_string(&to).unwrap();
         assert!(written.contains("\"encrypted\": true"));
         assert!(!written.contains("Ordinary") && !written.contains("p4ssw0rd"), "the export can be read");
+    }
+
+    #[test]
+    fn leaving_the_mac_locks_the_vault_by_its_own_switch() {
+        let (sleep, screen) = (AwayEvent::Suspending, AwayEvent::WorkstationLocked);
+        for (event, words) in [(sleep, "Locked when your Mac went to sleep"), (screen, "Locked when you locked your Mac")] {
+            let mut run = TestWindow::unlocked(&[open_one()]);
+            let (desktop, calls, _) = desktop::tests::pretend();
+            run.window.desktop = Some(desktop);
+            // The other one's switch, and the one for every automatic lock.
+            for off in [
+                (|s: &mut Settings, e| (s.lock_on_sleep, s.lock_on_screen_lock) = (e != AwayEvent::Suspending, e == AwayEvent::Suspending)) as fn(&mut Settings, AwayEvent),
+                |s, _| (s.lock_on_sleep, s.lock_on_screen_lock, s.auto_lock_enabled) = (true, true, false),
+            ] {
+                off(&mut run.window.settings, event);
+                calls.send(Call::Away(event)).unwrap();
+                run.settle();
+                assert!(run.window.is_unlocked(), "{event:?} locked a vault it was told to leave");
+            }
+            run.window.settings.auto_lock_enabled = true;
+            calls.send(Call::Away(event)).unwrap();
+            run.settle();
+            assert!(!run.window.is_unlocked() && run.sees(words), "{event:?}");
+            // Already locked: the first reason stays.
+            calls.send(Call::Away(if event == sleep { screen } else { sleep })).unwrap();
+            run.settle();
+            assert!(run.sees(words));
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_opens_locks_and_quits_and_closing_only_hides() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        let (desktop, calls, asked) = desktop::tests::pretend();
+        run.window.desktop = Some(desktop);
+        run.settle();
+        assert_eq!(asked.borrow().said, ["claim CTRL+ALT+D,", "menu unlocked CTRL+ALT+D"]);
+
+        let ctx = run.ctx.clone();
+        let logic = |window: &mut MacWindow, closing: bool| -> Vec<ViewportCommand> {
+            let mut input = egui::RawInput::default();
+            let events = if closing { vec![egui::ViewportEvent::Close] } else { vec![] };
+            input.viewports.entry(input.viewport_id).or_default().events = events;
+            let out = ctx.run_ui(input, |ui| {
+                window.keep_house(ui.ctx());
+                window.close_to_the_menu_bar(ui.ctx());
+            });
+            out.viewport_output[&egui::ViewportId::ROOT].commands.clone()
+        };
+        asked.borrow_mut().said.clear();
+        assert_eq!(logic(&mut run.window, true), [ViewportCommand::CancelClose]);
+        assert_eq!(asked.borrow().said, ["hide"]);
+        assert!(run.window.is_unlocked(), "hiding is not locking");
+
+        asked.borrow_mut().said.clear();
+        calls.send(Call::Lock).unwrap();
+        calls.send(Call::Open).unwrap();
+        let asked_of_window = logic(&mut run.window, false);
+        assert!(!run.window.is_unlocked());
+        assert_eq!(asked_of_window, [ViewportCommand::Minimized(false), ViewportCommand::Focus]);
+        assert_eq!(asked.borrow().said, ["show", "menu locked CTRL+ALT+D"]);
+
+        calls.send(Call::Quit).unwrap();
+        assert_eq!(logic(&mut run.window, false), [ViewportCommand::Close]);
+        assert_eq!(logic(&mut run.window, true), [], "Quit was answered by hiding");
+    }
+
+    #[test]
+    fn a_shortcut_is_chosen_by_pressing_it_and_opening_at_login_is_a_switch() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        let (desktop, _calls, asked) = desktop::tests::pretend();
+        run.window.desktop = Some(desktop);
+        run.window.open_settings(Page::Shortcuts);
+        run.settle();
+        let press = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let option = Modifiers { ctrl: true, alt: true, ..Modifiers::default() };
+
+        run.click(t("prefs.shortcut_not_set"));
+        assert!(run.sees(t("prefs.shortcut_capturing")));
+        // Shift alone, then the other shortcut's keys: refused, still asking.
+        run.frame(vec![press(egui::Key::L, Modifiers::SHIFT)]);
+        assert!(run.sees(t("prefs.shortcut_capturing")) && run.window.settings.shortcuts.lock.is_none());
+        run.frame(vec![press(egui::Key::D, option)]);
+        assert!(run.frame(vec![]).iter().any(|(words, _)| words.contains("Open Deskwarden") && words.contains("already")));
+        // The key that locks this window is only a key here.
+        run.frame(vec![press(egui::Key::L, Modifiers { mac_cmd: true, command: true, ..option })]);
+        run.settle();
+        assert!(run.window.is_unlocked() && !run.sees(t("prefs.shortcut_capturing")));
+        assert_eq!(run.window.settings.shortcuts.lock.unwrap().to_string(), "CTRL+ALT+WIN+L");
+        assert_eq!(asked.borrow().said.last().unwrap(), "claim CTRL+ALT+D,CTRL+ALT+WIN+L");
+
+        // Esc leaves the row, not Settings.
+        run.click("L");
+        run.frame(vec![press(egui::Key::Escape, Modifiers::default())]);
+        run.settle();
+        assert!(!run.sees(t("prefs.shortcut_capturing")) && run.sees("Open Deskwarden"));
+
+        run.window.open_settings(Page::General);
+        run.settle();
+        assert!(run.sees("Open when you log in"));
+        let row = run.place("Open when you log in");
+        let right = run.place(t("settings.theme_system")).right();
+        run.click_at(Pos2::new(right - 12.0, row.center().y + 8.0));
+        assert_eq!(asked.borrow().at_login, Some(desktop::AtLogin::On));
     }
 
     fn trashed() -> serde_json::Value {

@@ -56,7 +56,13 @@ objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "NSApplication", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace",
 ] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSDistributedNotificationCenter", "NSError",
+    "NSNotification", "NSString", "NSURL",
+] }
+# The menu bar and shortcuts that work in any app, spelled as the app spells them.
+global-hotkey = "0.6"
+tray-icon = "0.19"
 
 [dev-dependencies]
 deskwarden-core = { path = "../core", features = ["test-support"] }

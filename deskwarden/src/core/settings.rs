@@ -832,6 +832,12 @@ pub struct Shortcuts {
     pub password: Option<Chord>,
     pub totp: Option<Chord>,
     pub sequence: Option<Chord>,
+    /// The Mac app's: brings its window to the front from any app. `CTRL+ALT+D`.
+    /// Windows keeps it as it found it and registers nothing for it, because
+    /// its picker already asks Deskwarden when nothing matched.
+    pub open: Option<Chord>,
+    /// The Mac app's: locks the vault from any app. Unset until chosen.
+    pub lock: Option<Chord>,
 }
 
 /// **The defaults, and why these five combinations.**
@@ -898,7 +904,15 @@ impl Shortcuts {
         use crate::chord::Chord;
         use crate::chord::{Code, Modifiers};
         if profile.is_some() {
-            return Self { picker: None, username: None, password: None, totp: None, sequence: None };
+            return Self {
+                picker: None,
+                username: None,
+                password: None,
+                totp: None,
+                sequence: None,
+                open: None,
+                lock: None,
+            };
         }
         let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
         Self {
@@ -907,6 +921,8 @@ impl Shortcuts {
             password: Some(Chord::new(ctrl_alt, Code::KeyP)),
             totp: Some(Chord::new(ctrl_alt, Code::KeyT)),
             sequence: Some(Chord::new(ctrl_alt, Code::KeyS)),
+            open: Some(Chord::new(ctrl_alt, Code::KeyD)),
+            lock: None,
         }
     }
 
@@ -994,6 +1010,10 @@ pub struct RawShortcuts {
     totp: Option<String>,
     #[serde(default)]
     sequence: Option<String>,
+    #[serde(default)]
+    open: Option<String>,
+    #[serde(default)]
+    lock: Option<String>,
 }
 
 /// The lenient read. See [`Shortcuts`]'s doc for the three states.
@@ -1034,6 +1054,8 @@ impl Shortcuts {
             password: read(raw.password, default.password),
             totp: read(raw.totp, default.totp),
             sequence: read(raw.sequence, default.sequence),
+            open: read(raw.open, default.open),
+            lock: read(raw.lock, default.lock),
         }
     }
 }
@@ -1050,6 +1072,8 @@ impl From<Shortcuts> for RawShortcuts {
             password: write(shortcuts.password),
             totp: write(shortcuts.totp),
             sequence: write(shortcuts.sequence),
+            open: write(shortcuts.open),
+            lock: write(shortcuts.lock),
         }
     }
 }
@@ -2449,6 +2473,8 @@ mod tests {
         assert_eq!(text(s.password), "CTRL+ALT+P");
         assert_eq!(text(s.totp), "CTRL+ALT+T");
         assert_eq!(text(s.sequence), "CTRL+ALT+S");
+        assert_eq!((text(s.open), text(s.lock)), ("CTRL+ALT+D".into(), String::new()), "the Mac app's two");
+        assert!(FillShortcut::ALL.iter().all(|which| s.chord(*which) != s.open), "one chord, two meanings");
         // None of them is a function key or an arrow, which is what the
         // display drivers' own hotkeys take on a stock laptop, and none is
         // `CTRL+ALT+A`, which is KeePass's global auto-type.
@@ -2655,6 +2681,8 @@ mod tests {
             shortcuts: Shortcuts {
                 totp: None,
                 username: Chord::parse("CTRL+SHIFT+F9"),
+                open: None,
+                lock: Chord::parse("CTRL+SHIFT+F8"),
                 ..Shortcuts::default()
             },
             // Deliberately the OPPOSITE of this field's own default

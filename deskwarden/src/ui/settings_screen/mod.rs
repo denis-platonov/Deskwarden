@@ -9,6 +9,7 @@ use crate::kit::icon;
 use crate::kit::tokens::{self, palette, Role};
 use crate::theme;
 
+pub mod chords;
 pub mod rows;
 pub mod scan;
 

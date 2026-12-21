@@ -3493,7 +3493,11 @@ mod tests {
             // from the main queue, and the dialogs' own features of `objc2-app-kit`. Both
             // were already in `Cargo.lock` at these versions, which gained two edges and no
             // package; before that (1924, 0xcd8f_ed51_eade_bebe), which this reproduced.
-            (2168, 0xf879_8532_f910_da02_u64),
+            // `global-hotkey` and `tray-icon`, on macOS only and as the app spells them, for
+            // the menu bar and the shortcuts, with the features of `objc2-foundation` that
+            // hear sleep and the screen lock. Both were already in `Cargo.lock`, which gained
+            // two edges and no package; before that (2168, 0xf879_8532_f910_da02).
+            (2416, 0xafd1_510a_608f_87df_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

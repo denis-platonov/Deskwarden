@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
 use deskwarden_core::look::{SidebarStyle, ThemeChoice};
 use deskwarden_core::test_http::MockServer;
+use deskwarden_core::lock_reason::AwayEvent;
+use deskwarden_mac::desktop::Desktop;
 use deskwarden_mac::dialogs::{Dialogs, Pick};
 use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
 use deskwarden_ui::settings_screen::Page;
@@ -31,6 +33,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5-card", Some("Everyday Visa")),
     ("5b-edit", Some("GitHub")),
     ("5c-settings", None),
+    ("5c2-shortcuts", None),
     ("5d-security", None),
     ("5e-dark-vault", None),
     ("5f-add-code", Some("Почта")),
@@ -101,6 +104,8 @@ struct Demo {
     started: Instant,
     /// After the last picture: macOS's own open dialog.
     dialog: Option<OpenDialog>,
+    /// After that: leaving the Mac, both ways.
+    leaving: Option<Leaving>,
 }
 
 /// macOS's open dialog, opened as the app opens it and closed again, to show
@@ -115,8 +120,8 @@ impl OpenDialog {
     fn ask(ctx: &egui::Context) -> Self {
         // The dialog holds the main thread, so nothing on it can give up.
         std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_secs(30));
-            eprintln!("the open dialog was never answered");
+            std::thread::sleep(Duration::from_secs(60));
+            eprintln!("the open dialog was never answered, or the hidden app never locked");
             std::process::exit(1);
         });
         let (answer, answered) = std::sync::mpsc::channel();
@@ -137,6 +142,98 @@ impl OpenDialog {
         }
         false
     }
+}
+
+/// The unlocked app hidden, then told what macOS says when the user leaves. It
+/// has to lock while still hidden, when nothing is being drawn.
+struct Leaving {
+    left: Vec<AwayEvent>,
+    asked_to_sign_in: bool,
+    hidden: Option<Instant>,
+    told: bool,
+}
+
+impl Leaving {
+    fn both_ways() -> Self {
+        let left = vec![AwayEvent::WorkstationLocked, AwayEvent::Suspending];
+        Self { left, asked_to_sign_in: false, hidden: None, told: false }
+    }
+
+    /// True once it has locked for each.
+    fn is_done(&mut self, window: &mut MacWindow, server: &str) -> bool {
+        let Some(event) = self.left.last().copied() else { return true };
+        match self.hidden {
+            None if window.is_unlocked() => {
+                window.hide();
+                self.hidden = Some(Instant::now());
+            }
+            None if !self.asked_to_sign_in => {
+                self.asked_to_sign_in = true;
+                window.sign_in(server, fixtures::EMAIL, "master");
+            }
+            Some(since) if !self.told && since.elapsed() > SETTLE => {
+                assert!(app::is_hidden(), "the app did not hide");
+                assert!(window.is_unlocked(), "hiding locked the vault");
+                self.told = true;
+                app::report(event);
+            }
+            Some(since) if self.told && !window.is_unlocked() => {
+                assert!(app::is_hidden(), "it came back to lock");
+                println!("locked while hidden, {:?} after hiding: {event:?}", since.elapsed());
+                app::show();
+                self.left.pop();
+                (self.asked_to_sign_in, self.hidden, self.told) = (false, None, false);
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod app {
+    use deskwarden_core::lock_reason::AwayEvent;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWorkspace, NSWorkspaceWillSleepNotification};
+    use objc2_foundation::{ns_string, NSDistributedNotificationCenter};
+
+    fn this() -> objc2::rc::Retained<NSApplication> {
+        NSApplication::sharedApplication(MainThreadMarker::new().expect("the main thread"))
+    }
+
+    pub fn is_hidden() -> bool {
+        this().isHidden()
+    }
+
+    pub fn show() {
+        this().unhide(None);
+    }
+
+    /// Says it as macOS does, to whoever is listening.
+    pub fn report(event: AwayEvent) {
+        // SAFETY: a name and no object.
+        unsafe {
+            match event {
+                AwayEvent::Suspending => NSWorkspace::sharedWorkspace()
+                    .notificationCenter()
+                    .postNotificationName_object(NSWorkspaceWillSleepNotification, None),
+                AwayEvent::WorkstationLocked => NSDistributedNotificationCenter::defaultCenter()
+                    .postNotificationName_object(ns_string!("com.apple.screenIsLocked"), None),
+            }
+        }
+    }
+}
+
+/// Anywhere else there is no desktop to leave.
+#[cfg(not(target_os = "macos"))]
+mod app {
+    pub fn is_hidden() -> bool {
+        true
+    }
+
+    pub fn show() {}
+
+    pub fn report(_: deskwarden_core::lock_reason::AwayEvent) {}
 }
 
 #[cfg(target_os = "macos")]
@@ -175,6 +272,7 @@ impl Demo {
             }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("5c-settings", _)) => self.window.open_settings(Page::General),
+            Some(("5c2-shortcuts", _)) => self.window.open_settings(Page::Shortcuts),
             Some(("5d-security", _)) => self.window.open_settings(Page::Security),
             Some(("5e-dark-vault", _)) => {
                 self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Dark, SidebarStyle::Light));
@@ -192,16 +290,25 @@ impl Demo {
 }
 
 impl eframe::App for Demo {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        assert!(self.started.elapsed() < Duration::from_secs(120), "stuck before picture {}", self.shot);
-        self.window.keep_house(&ctx);
-        self.window.draw(ui);
+    /// As in the app: this runs while the window is hidden, and `ui` does not.
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.window.keep_house(ctx);
         ctx.request_repaint();
         if self.dialog.as_ref().is_some_and(OpenDialog::is_done) {
             self.dialog = None;
+            self.leaving = Some(Leaving::both_ways());
+        }
+        let server = self.server.url();
+        if self.leaving.as_mut().is_some_and(|leaving| leaving.is_done(&mut self.window, &server)) {
+            self.leaving = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        assert!(self.started.elapsed() < Duration::from_secs(180), "stuck before picture {}", self.shot);
+        self.window.draw(ui);
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
         if (1..SHOTS.len() - 1).contains(&self.shot) && !self.window.is_unlocked() {
             self.since = Instant::now();
@@ -249,8 +356,11 @@ fn main() -> eframe::Result {
             let kept = into.join("made-up-login.bin");
             let _ = std::fs::remove_file(&kept);
             let touch = TouchId::pretend(deskwarden_core::at_rest::TEST_AT_REST, kept);
-            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch);
-            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None }))
+            let ctx = cc.egui_ctx.clone();
+            let desktop = Desktop::system(move || ctx.request_repaint());
+            println!("opens at login: {:?}", desktop.as_ref().map(|d| d.at_login));
+            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch).on_desktop(desktop);
+            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None }))
         }),
     )
 }

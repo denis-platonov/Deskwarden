@@ -26,6 +26,9 @@ Builds from this section report their version with a `-dev` suffix -- see
   app. Nothing on the Windows page changes.
 - The Import wizard and the export formats it reads are shared with the Mac
   app. Nothing about importing on Windows changes.
+- The Shortcuts page's keys and how they are chosen are shared with the Mac
+  app. `settings.json` holds two more shortcuts, `open` and `lock`, which only
+  the Mac app uses.
 
 ### Fixed
 

@@ -4,6 +4,7 @@
 //! * [`session`]: the worker that talks to the server and holds the keys.
 //! * [`touch`]: unlocking with Touch ID.
 //! * [`clip`]: copying, and taking it back.
+//! * [`desktop`]: the menu bar, shortcuts, sleep and login.
 //! * [`icons`]: the websites' pictures.
 //! * [`pane`]: the open item, in the shared details and edit screens.
 //! * [`items`]: what an item looks like in the list and in the pane.
@@ -13,6 +14,7 @@
 
 pub mod auth_view;
 pub mod clip;
+pub mod desktop;
 pub mod dialogs;
 pub mod health_view;
 pub mod icons;

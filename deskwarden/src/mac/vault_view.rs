@@ -117,6 +117,8 @@ impl Drop for OpenItem {
 /// What was asked of the window this frame.
 pub enum VaultAsk {
     Lock,
+    /// Open the app when the user logs in, or no longer.
+    AtLogin(bool),
     Refresh,
     /// The label, and the value to copy.
     Copy(String, Zeroizing<String>),
@@ -379,7 +381,9 @@ pub fn draw(
     let full = ui.max_rect();
     let p = palette(ui.ctx());
     let mut ask = None;
-    let command = |ui: &Ui, key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
+    // A shortcut being chosen takes every key.
+    let choosing = v.settings.as_ref().is_some_and(SettingsScreen::is_choosing_keys);
+    let command = |ui: &Ui, key| !choosing && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
     if command(ui, Key::L) {
         ask = Some(VaultAsk::Lock);
     }
@@ -395,7 +399,7 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = v.transfer.wizard.is_some()
+    let asking = choosing || v.transfer.wizard.is_some()
         || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
     if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !v.leave_page() {
         if v.query.is_empty() {
@@ -452,6 +456,7 @@ pub fn draw(
             Some(SettingsAsk::Import) => v.transfer.open_wizard(),
             Some(SettingsAsk::Export) => ask = Some(VaultAsk::PickExport),
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
+            Some(SettingsAsk::AtLogin(on)) => ask = Some(VaultAsk::AtLogin(on)),
             Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url.to_string())),
             None => {}
         }
