@@ -521,6 +521,12 @@ impl RestBackend {
         crate::rest::send::extend(&self.client, &mut state.session, id, now)
     }
 
+    /// The whole vault as Bitwarden's own encrypted export, fresh from the
+    /// server: `rest::export`'s document, on this backend's session.
+    pub fn export_document(&self) -> Result<Zeroizing<String>, crate::rest::export::ExportProblem> {
+        crate::rest::export::document_for(&self.client, &mut self.locked())
+    }
+
     /// The keys a Send is wrapped under: the ones held, or the profile's.
     fn send_keys(&self) -> Result<Arc<VaultKeys>, crate::send_model::SendError> {
         use crate::send_model::SendError;
@@ -1888,6 +1894,18 @@ pub mod tests {
         listed.assert();
         made.assert();
         revoked.assert();
+    }
+
+    /// The export is the server's own ciphertext: nothing in it can be read.
+    #[test]
+    fn a_backend_exports_its_vault_encrypted() {
+        let (mut server, backend) = signed_in_with_no_sync_route();
+        server.mock("GET", "/api/sync?excludeDomains=true").with_body(sync_body()).create();
+        let document = backend.export_document().expect("the export is built");
+        let read: serde_json::Value = serde_json::from_str(&document).expect("it is JSON");
+        assert_eq!(read["encrypted"], true);
+        assert_eq!(read["items"].as_array().map(Vec::len), Some(2), "the trashed item is left out");
+        assert!(!document.contains("A live item"), "an item's name can be read in the export");
     }
 
     /// The organisation key OpenSSL's fixture ciphertext actually contains --

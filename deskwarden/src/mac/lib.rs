@@ -13,6 +13,7 @@
 
 pub mod auth_view;
 pub mod clip;
+pub mod dialogs;
 pub mod health_view;
 pub mod icons;
 pub mod items;
@@ -23,5 +24,6 @@ pub mod settings_view;
 pub mod shared_view;
 pub mod sign_in;
 pub mod touch;
+pub mod transfer;
 pub mod vault_view;
 pub mod window;

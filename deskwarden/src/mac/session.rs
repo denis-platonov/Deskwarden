@@ -5,7 +5,8 @@
 //! starts a new era whenever it locks or gives up on a sign-in, so an answer
 //! that was already on its way cannot open a vault that has been locked since.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
@@ -18,6 +19,8 @@ use deskwarden_core::vault_backend::VaultBackend;
 use deskwarden_core::vault_bridge::{VaultError, VaultItem};
 use deskwarden_core::send_model::{CreatedSend, SendError, SendPlan, SendSummary, SystemClock};
 use deskwarden_core::vault_cache::VaultSnapshot;
+use deskwarden_core::rest::export::ExportProblem;
+use deskwarden_ui::vault_window::import_formats::{self, Plan, Report, Sinks};
 use zeroize::Zeroizing;
 
 use crate::touch::{TouchEnd, TouchId};
@@ -44,6 +47,11 @@ pub enum WorkerAsk {
     Move(VaultItem, Option<String>),
     /// Read what is in the Trash, or do this to an item and read it again.
     Trash(TrashStep),
+    /// Write what a file held, one item at a time, then read the vault again.
+    Import(ImportJob),
+    /// Fetch the encrypted export and write it to this file, unless that is
+    /// in the app's own folder, the second path.
+    Export(PathBuf, Option<PathBuf>),
     /// List the Sends, after making, revoking or extending one.
     Sends(SendStep),
     /// Nothing to answer: it makes the worker notice the new era.
@@ -82,8 +90,18 @@ pub enum WorkerTold {
     /// list that could not be read is said in its place, and a link that was
     /// made is still handed over.
     Sends { done: SendDone, sends: Result<Vec<SendSummary>, SendError> },
+    /// An export ended: written to this file, or why not.
+    Exported(PathBuf, Result<(), String>),
     /// The step was not done.
     SendFailed { step: SendKind, error: SendError },
+}
+
+/// One import: what to write, and where the wizard hears about it.
+pub struct ImportJob {
+    pub plan: Plan,
+    pub progress: Arc<AtomicUsize>,
+    pub cancel: Arc<AtomicBool>,
+    pub report: Sender<Report>,
 }
 
 /// What is done before the Sends are listed.
@@ -337,6 +355,54 @@ impl WorkerState {
                     Err(e) => WorkerTold::TrashFailed { why: trash_message(&step, &e), after: step },
                 }
             }
+            WorkerAsk::Import(ImportJob { plan, progress, cancel, report }) => {
+                let backend = self.backend.as_ref()?;
+                let folders = match backend.list_vault() {
+                    Ok(vault) => vault.folders,
+                    Err(e) => {
+                        let _ = report.send(Report { failed: plan.to_create.len(), first_error: Some(e), ..Report::default() });
+                        return None;
+                    }
+                };
+                let ended = import_formats::run(
+                    plan,
+                    Sinks {
+                        existing_folders: folders,
+                        create_folder: &mut |name| backend.create_folder(name),
+                        create_item: &mut |item| backend.create_item(item).map(drop),
+                    },
+                    &progress,
+                    &cancel,
+                );
+                let signed_out = matches!(ended.first_error, Some(VaultError::Unauthorized));
+                let _ = report.send(ended);
+                if signed_out {
+                    self.drop_all();
+                    return Some(WorkerTold::SignedOut);
+                }
+                match backend.list_vault() {
+                    Ok(vault) => {
+                        self.keep_login();
+                        WorkerTold::Refreshed(vault)
+                    }
+                    Err(e) => WorkerTold::RefreshFailed(vault_message(&e)),
+                }
+            }
+            WorkerAsk::Export(to, app_folder) => match self.backend.as_ref()?.export_document() {
+                Ok(document) => {
+                    self.keep_login();
+                    let went = crate::transfer::write_export(&to, &document, app_folder.as_deref());
+                    WorkerTold::Exported(to, went)
+                }
+                Err(ExportProblem::Locked) => {
+                    self.drop_all();
+                    WorkerTold::SignedOut
+                }
+                // The core speaks of the computer it was written for.
+                Err(ExportProblem::Failed(why)) => {
+                    WorkerTold::Exported(to, Err(why.replace("This PC", "This Mac").replace("this PC", "this Mac")))
+                }
+            },
             WorkerAsk::Sends(step) => {
                 let backend = self.backend.as_ref()?;
                 let (kind, done) = match step {

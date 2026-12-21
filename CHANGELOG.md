@@ -24,6 +24,8 @@ Builds from this section report their version with a `-dev` suffix -- see
   own, and nothing about them changes.
 - The breach scan's card and its history in Settings are shared with the Mac
   app. Nothing on the Windows page changes.
+- The Import wizard and the export formats it reads are shared with the Mac
+  app. Nothing about importing on Windows changes.
 
 ### Fixed
 

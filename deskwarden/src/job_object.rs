@@ -1388,6 +1388,8 @@ mod tests {
         // the server and holds the keys. Each lives as long as the window, so
         // each is one thread as well as one site.
         ("mac/clip.rs", 1),
+        // The Mac demo's watchdog over a dialog that holds its main thread.
+        ("mac/examples/mac_demo.rs", 1),
         ("mac/icons.rs", 1),
         ("mac/session.rs", 1),
         ("injector/mod.rs", 1),
@@ -3487,7 +3489,11 @@ mod tests {
             // The example that tries the Secure Enclave, and a note on the Swift that
             // `scripts/mac/touch-id.sh` builds. No new crate; before that
             // (1737, 0x833f_3a0f_a10b_d8b6).
-            (1924, 0xcd8f_ed51_eade_bebe_u64),
+            // `dispatch2` and `objc2`, on macOS only, to open the system's file dialogs
+            // from the main queue, and the dialogs' own features of `objc2-app-kit`. Both
+            // were already in `Cargo.lock` at these versions, which gained two edges and no
+            // package; before that (1924, 0xcd8f_ed51_eade_bebe), which this reproduced.
+            (2168, 0xf879_8532_f910_da02_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

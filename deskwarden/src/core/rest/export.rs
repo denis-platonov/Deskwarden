@@ -414,6 +414,14 @@ fn active_account() -> Result<(RestClient, Authenticated), ExportProblem> {
 /// where `VaultKeys::unwrap_from` gets the profile.
 pub fn export_document() -> Result<Zeroizing<String>, ExportProblem> {
     let (client, mut authenticated) = active_account()?;
+    document_for(&client, &mut authenticated)
+}
+
+/// [`export_document`] on a session the caller holds.
+pub(crate) fn document_for(
+    client: &RestClient,
+    authenticated: &mut Authenticated,
+) -> Result<Zeroizing<String>, ExportProblem> {
     let response =
         client.sync_refreshing(&mut authenticated.session).map_err(ExportProblem::from_rest)?;
     let profile = response.profile.as_ref().ok_or_else(|| {

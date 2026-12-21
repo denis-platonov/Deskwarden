@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
 use deskwarden_core::look::{SidebarStyle, ThemeChoice};
 use deskwarden_core::test_http::MockServer;
+use deskwarden_mac::dialogs::{Dialogs, Pick};
 use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
 use deskwarden_ui::settings_screen::Page;
 use eframe::egui;
@@ -38,6 +39,8 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5i-share", Some("GitHub")),
     ("5j-shared", None),
     ("5k-health", None),
+    ("5l-import-export", None),
+    ("5m-import", None),
     ("6-locked", None),
 ];
 
@@ -96,7 +99,55 @@ struct Demo {
     since: Instant,
     asked: bool,
     started: Instant,
+    /// After the last picture: macOS's own open dialog.
+    dialog: Option<OpenDialog>,
 }
+
+/// macOS's open dialog, opened as the app opens it and closed again, to show
+/// that its event loop and the window's live together. The run fails if no
+/// answer comes back.
+struct OpenDialog {
+    answered: std::sync::mpsc::Receiver<Option<PathBuf>>,
+    since: Instant,
+}
+
+impl OpenDialog {
+    fn ask(ctx: &egui::Context) -> Self {
+        // The dialog holds the main thread, so nothing on it can give up.
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(30));
+            eprintln!("the open dialog was never answered");
+            std::process::exit(1);
+        });
+        let (answer, answered) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        Dialogs::system(move || ctx.request_repaint()).ask(Pick::Open, answer);
+        Self { answered, since: Instant::now() }
+    }
+
+    /// True once it has been closed.
+    fn is_done(&self) -> bool {
+        if let Ok(answer) = self.answered.try_recv() {
+            assert_eq!(answer, None, "a closed dialog chose a file");
+            println!("the open dialog opened and closed");
+            return true;
+        }
+        if self.since.elapsed() > SETTLE {
+            close_the_dialog();
+        }
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn close_the_dialog() {
+    if let Some(main) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSApplication::sharedApplication(main).abortModal();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn close_the_dialog() {}
 
 impl Demo {
     fn next(&mut self, ctx: &egui::Context) {
@@ -104,7 +155,7 @@ impl Demo {
         self.since = Instant::now();
         self.asked = false;
         match SHOTS.get(self.shot) {
-            None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            None => self.dialog = Some(OpenDialog::ask(ctx)),
             Some(("5b-edit", Some(item))) => {
                 self.window.open_item(item);
                 self.window.edit_open_item();
@@ -132,6 +183,8 @@ impl Demo {
             Some(("5h-trash", _)) => self.window.show_trash(),
             Some(("5j-shared", _)) => self.window.show_shared(),
             Some(("5k-health", _)) => self.window.show_health(),
+            Some(("5l-import-export", _)) => self.window.open_settings(Page::ImportExport),
+            Some(("5m-import", _)) => self.window.open_import(),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }
@@ -145,6 +198,10 @@ impl eframe::App for Demo {
         self.window.keep_house(&ctx);
         self.window.draw(ui);
         ctx.request_repaint();
+        if self.dialog.as_ref().is_some_and(OpenDialog::is_done) {
+            self.dialog = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
         if (1..SHOTS.len() - 1).contains(&self.shot) && !self.window.is_unlocked() {
             self.since = Instant::now();
@@ -193,7 +250,7 @@ fn main() -> eframe::Result {
             let _ = std::fs::remove_file(&kept);
             let touch = TouchId::pretend(deskwarden_core::at_rest::TEST_AT_REST, kept);
             let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch);
-            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now() }))
+            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None }))
         }),
     )
 }

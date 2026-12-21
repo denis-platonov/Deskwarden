@@ -31,6 +31,7 @@ use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
 use crate::session::{SendStep, TrashStep};
 use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
+use crate::transfer::Transfer;
 use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
 
 const RAIL_WIDTH: f32 = 252.0;
@@ -78,6 +79,8 @@ pub struct VaultScreen {
     pub sends: SharedSends,
     /// Password health, and the breach scan.
     pub health: Health,
+    /// The import wizard, and an export under way.
+    pub transfer: Transfer,
 }
 
 /// The item in the right-hand pane.
@@ -125,6 +128,8 @@ pub enum VaultAsk {
     Trash(TrashStep),
     /// List the Sends, after doing this.
     Sends(SendStep),
+    /// Ask where the export goes.
+    PickExport,
     /// Put a Send's link on the clipboard.
     CopyLink(Zeroizing<String>),
     /// File an item in this folder, or in none.
@@ -183,6 +188,7 @@ impl VaultScreen {
             deleting: false,
             sends: SharedSends::default(),
             health: Health::default(),
+            transfer: Transfer::default(),
         }
     }
 
@@ -199,6 +205,14 @@ impl VaultScreen {
         self.sends.screen = None;
         self.health.shown = false;
         on
+    }
+
+    /// Leaves the page for every item.
+    pub fn show_all(&mut self) {
+        self.leave_page();
+        leave_trash(self);
+        self.query.clear();
+        self.filter = ListFilter::All;
     }
 
     /// Shows Password health, as the rail's row does.
@@ -381,7 +395,8 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
+    let asking = v.transfer.wizard.is_some()
+        || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
     if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !v.leave_page() {
         if v.query.is_empty() {
             v.open = None;
@@ -430,10 +445,12 @@ pub fn draw(
     if let Some(screen) = &mut v.settings {
         let mut asked = None;
         part(list.union(pane), &mut |ui| {
-            asked = settings_view::draw(ui, screen, settings, who, &mut v.health, &v.vault.items);
+            asked = settings_view::draw(ui, screen, settings, who, &mut v.health, &v.transfer, &v.vault.items);
         });
         match asked {
             Some(SettingsAsk::Back) => v.settings = None,
+            Some(SettingsAsk::Import) => v.transfer.open_wizard(),
+            Some(SettingsAsk::Export) => ask = Some(VaultAsk::PickExport),
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
             Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url.to_string())),
             None => {}

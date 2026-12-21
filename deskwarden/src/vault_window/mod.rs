@@ -12,7 +12,7 @@ pub mod detail_slide;
 pub use deskwarden_ui::vault_window::folder_modal;
 pub mod generator_screen;
 pub mod icon_modal;
-pub mod import_formats;
+pub use deskwarden_ui::vault_window::import_formats;
 pub mod import_ui;
 pub use deskwarden_ui::vault_window::item_list;
 pub use deskwarden_ui::vault_window::new_item_modal;

@@ -22,12 +22,14 @@ use zeroize::Zeroizing;
 
 use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
+use crate::dialogs::Dialogs;
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
+use crate::transfer::TransferAsk;
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, Sync, VaultAsk, VaultScreen};
@@ -66,6 +68,7 @@ pub struct MacWindow {
     say: Option<String>,
     /// See [`Self::scan_with`].
     breach_check: Option<BreachCheck>,
+    dialogs: Dialogs,
 }
 
 enum MacScreen {
@@ -85,7 +88,7 @@ impl MacWindow {
         let settings = load_settings(settings_file.as_deref());
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
         let offer = offer(&touch, &remembered);
-        let (waker, icon_waker) = (ctx.clone(), ctx.clone());
+        let (waker, icon_waker, dialog_waker) = (ctx.clone(), ctx.clone(), ctx.clone());
         let mut window = Self {
             worker: Worker::start(touch.clone(), move || waker.request_repaint()),
             icons: SiteIcons::start(move || icon_waker.request_repaint()),
@@ -104,6 +107,7 @@ impl MacWindow {
             opening: false,
             say: None,
             breach_check: None,
+            dialogs: Dialogs::system(move || dialog_waker.request_repaint()),
         };
         window.obey_settings(ctx);
         window
@@ -232,6 +236,13 @@ impl MacWindow {
         }
     }
 
+    /// Opens the import wizard, as its row in Settings does.
+    pub fn open_import(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.transfer.open_wizard();
+        }
+    }
+
     /// Shows Password health, as the rail's row does.
     pub fn show_health(&mut self) {
         if let MacScreen::Vault(v) = &mut self.screen {
@@ -262,6 +273,9 @@ impl MacWindow {
         if self.settings.clipboard_clearing().on_lock {
             self.clip.take_back();
         }
+        if let MacScreen::Vault(v) = &self.screen {
+            v.transfer.stop();
+        }
         self.worker.forget();
         self.icons.forget();
         // The process's own copy of what a scan found; this vault's goes with
@@ -283,6 +297,10 @@ impl MacWindow {
         // Before this frame's own input counts: the key that wakes a Mac left
         // alone for an hour must find the vault locked.
         if self.is_unlocked() {
+            // An import under way is the user's own work: no lock cuts it short.
+            if matches!(&self.screen, MacScreen::Vault(v) if v.transfer.is_importing()) {
+                self.last_active = now;
+            }
             match now.duration_since(self.last_active) {
                 Ok(idle) if self.settings.auto_lock() != AutoLock::Never && idle >= self.lock_after() => {
                     self.lock(Some(&locked_after(self.lock_after())));
@@ -458,6 +476,7 @@ impl MacWindow {
                     TrashStep::Purge(_) => Some("Deleted for good".into()),
                 };
             }
+            (WorkerTold::Exported(to, went), MacScreen::Vault(v)) => v.transfer.exported(&to, went),
             (WorkerTold::Sends { done, sends }, MacScreen::Vault(v)) => {
                 v.sync = Sync::Done;
                 v.sends.listed(sends);
@@ -610,6 +629,7 @@ impl MacWindow {
                     Some(VaultAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
+                    Some(VaultAsk::PickExport) => v.transfer.ask_where_to_export(&self.dialogs),
                     Some(VaultAsk::Sends(step)) => {
                         v.sync = Sync::Busy;
                         self.worker.ask(WorkerAsk::Sends(step));
@@ -625,6 +645,17 @@ impl MacWindow {
                     Some(VaultAsk::Open(url)) => crate::pane::open_in_browser(&url),
                     Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
                     None => {}
+                }
+                if let MacScreen::Vault(v) = &mut self.screen {
+                    match v.transfer.draw(ui.ctx(), &v.vault.items, &self.dialogs) {
+                        Some(TransferAsk::Import(job)) => self.worker.ask(WorkerAsk::Import(job)),
+                        Some(TransferAsk::Export(to)) => {
+                            let app_folder = self.store.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+                            self.worker.ask(WorkerAsk::Export(to, app_folder));
+                        }
+                        Some(TransferAsk::SeeItems) => v.show_all(),
+                        None => {}
+                    }
                 }
                 if self.settings != before {
                     self.settings_changed(ui.ctx());
@@ -1439,6 +1470,68 @@ mod tests {
         let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
         assert!(v.health.scan.found().is_empty(), "what the scan found outlived the lock");
         assert!(done(&run.window), "the counts of earlier scans are kept");
+    }
+
+    #[test]
+    fn a_file_is_imported_into_the_vault_without_what_is_already_there() {
+        let dir = deskwarden_core::test_scratch::ScratchDir::new("mac-import");
+        let csv = dir.path().join("passwords.csv");
+        std::fs::write(&csv, "name,url,username,password\nNew one,https://a.test,u,p\nNew one,https://a.test,u,p\n").unwrap();
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.window.dialogs = Dialogs::answered_by(move |pick| (pick == crate::dialogs::Pick::Open).then(|| csv.clone()));
+        let made = run._server.mock("POST", "/api/ciphers").with_body(open_one().to_string()).create();
+        run.window.open_settings(Page::ImportExport);
+        run.settle();
+        run.click(t("settings.import_button"));
+        run.settle();
+        let tile = deskwarden_ui::vault_window::import_ui::tile_id(
+            deskwarden_ui::vault_window::import_formats::ImportSource::Browser,
+        );
+        let at = run.ctx.read_response(tile).expect("the wizard is open").rect.center();
+        run.click_at(at);
+        run.settle();
+        let zone = run.ctx.read_response(deskwarden_ui::vault_window::import_ui::zone_id()).expect("the file step").rect;
+        run.click_at(zone.center());
+        let done = |w: &MacWindow| {
+            matches!(&w.screen, MacScreen::Vault(v) if v.transfer.wizard.as_ref().is_some_and(|w| w.summary.is_some()))
+        };
+        run.until(done);
+        made.assert();
+        let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
+        let summary = v.transfer.wizard.as_ref().and_then(|w| w.summary.clone()).unwrap();
+        assert_eq!((summary.imported, summary.duplicates, summary.failed), (1, 1, 0));
+        run.settle();
+        let see = run.ctx.read_response(deskwarden_ui::vault_window::import_ui::see_id()).expect("See my items").rect;
+        run.click_at(see.center());
+        run.settle();
+        assert!(run.sees("Ordinary"), "See my items did not show the vault");
+    }
+
+    #[test]
+    fn an_export_is_written_where_the_dialog_says_and_cannot_be_read() {
+        let dir = deskwarden_core::test_scratch::ScratchDir::new("mac-window-export");
+        let to = dir.path().join("vault.json");
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.window.open_settings(Page::ImportExport);
+        run.settle();
+        run.window.dialogs = Dialogs::answered_by(|_| None);
+        run.click(t("vault.export_vault"));
+        run.settle();
+        let said = |w: &MacWindow| match &w.screen {
+            MacScreen::Vault(v) => v.transfer.said.as_ref().map(|(well, _)| *well),
+            _ => None,
+        };
+        assert_eq!(said(&run.window), None, "Cancel was taken for an answer");
+        assert!(run.sees(t("vault.export_vault")), "the button stayed busy after Cancel");
+
+        let there = to.clone();
+        run.window.dialogs = Dialogs::answered_by(move |_| Some(there.clone()));
+        run.click(t("vault.export_vault"));
+        run.until(|w| said(w).is_some());
+        assert_eq!(said(&run.window), Some(true));
+        let written = std::fs::read_to_string(&to).unwrap();
+        assert!(written.contains("\"encrypted\": true"));
+        assert!(!written.contains("Ordinary") && !written.contains("p4ssw0rd"), "the export can be read");
     }
 
     fn trashed() -> serde_json::Value {

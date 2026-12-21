@@ -16,9 +16,11 @@ use deskwarden_ui::settings_screen::{self, scan, NavAnswer, Page};
 use eframe::egui::Ui;
 
 use crate::health_view::{now_unix_millis, Health};
+use crate::transfer::Transfer;
 
 /// The pages with something on them here.
-pub const PAGES: [Page; 5] = [Page::General, Page::Security, Page::Vault, Page::Account, Page::About];
+pub const PAGES: [Page; 6] =
+    [Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Account, Page::About];
 
 const HELP_URL: &str = "https://github.com/denis-platonov/deskwarden#readme";
 const FEEDBACK_URL: &str = "https://github.com/denis-platonov/deskwarden/issues/new";
@@ -26,6 +28,10 @@ const PRIVACY_URL: &str = "https://github.com/denis-platonov/deskwarden/blob/mai
 
 /// The app's manifest, for its version: this crate's own is not the app's.
 const APP_MANIFEST: &str = include_str!("../../Cargo.toml");
+
+const EXPORT_SUB: &str = "An encrypted file only this account can open";
+const EXPORT_TIP: &str = "Bitwarden's own encrypted export. Import it into this same account to get your items back. \
+    Another account can't open it, and it leaves out the Trash and attachments.";
 
 /// Whether Touch ID opens this account.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,6 +54,8 @@ pub enum SettingsAsk {
     Back,
     TouchOff,
     Open(&'static str),
+    Import,
+    Export,
 }
 
 /// Which page is open, and what is typed in its fields.
@@ -90,6 +98,7 @@ pub fn draw(
     settings: &mut Settings,
     who: &Who<'_>,
     health: &mut Health,
+    transfer: &Transfer,
     items: &[VaultItem],
 ) -> Option<SettingsAsk> {
     let mut back = false;
@@ -109,6 +118,7 @@ pub fn draw(
                 breaches(ui, settings, health, items);
             }
             Page::Vault => vault(ui, settings),
+            Page::ImportExport => asked = import_export(ui, transfer),
             Page::Account => account(ui, screen, settings, who),
             _ => asked = about(ui),
         },
@@ -210,6 +220,27 @@ fn breaches(ui: &mut Ui, s: &mut Settings, health: &mut Health, items: &[VaultIt
             }
         }
     });
+}
+
+fn import_export(ui: &mut Ui, transfer: &Transfer) -> Option<SettingsAsk> {
+    let mut asked = None;
+    group(ui, None, |ui| {
+        card(ui, |ui| {
+            let (title, sub, tip) = (t("settings.import_label"), t("settings.import_sub"), t("settings.import_tip"));
+            if button_row(ui, title, sub, tip, t("settings.import_button"), false) {
+                asked = Some(SettingsAsk::Import);
+            }
+            row_rule(ui);
+            let button = if transfer.is_exporting() { t("vault.exporting") } else { t("vault.export_vault") };
+            if button_row(ui, t("vault.export_title"), EXPORT_SUB, EXPORT_TIP, button, false) && !transfer.is_exporting() {
+                asked = Some(SettingsAsk::Export);
+            }
+            if let Some((well, words)) = &transfer.said {
+                rows::card_row(ui, |ui| if *well { rows::sub_note(ui, words) } else { rows::error_note(ui, words) });
+            }
+        });
+    });
+    asked
 }
 
 fn vault(ui: &mut Ui, s: &mut Settings) {
