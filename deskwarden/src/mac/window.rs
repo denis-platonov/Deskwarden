@@ -1293,6 +1293,33 @@ mod tests {
         assert!(run.sees("Ordinary"), "Esc did not leave the Shared page");
     }
 
+    /// How many full-height upright lines the window draws: the edge between
+    /// the list and the open item.
+    fn dividers(run: &mut TestWindow) -> usize {
+        run.time += 0.1;
+        let input = egui::RawInput {
+            time: Some(run.time),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            ..Default::default()
+        };
+        let window = &mut run.window;
+        let output = run.ctx.run_ui(input, |ui| window.draw(ui));
+        let upright = |s: &Shape| {
+            matches!(s, Shape::LineSegment { points: [a, b], .. } if a.x == b.x && (a.y - b.y).abs() > SIZE.y / 2.0)
+        };
+        output.shapes.iter().filter(|s| upright(&s.shape)).count()
+    }
+
+    #[test]
+    fn the_shared_page_has_no_list_edge_running_through_it() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        with_a_send(&mut run);
+        assert_eq!(dividers(&mut run), 1, "control: the vault draws the edge");
+        run.click(t("sidebar.sends"));
+        idle(&mut run);
+        assert_eq!(dividers(&mut run), 0);
+    }
+
     #[test]
     fn a_record_is_sent_as_a_link_that_is_copied_at_once() {
         let mut run = TestWindow::unlocked(&[open_one()]);

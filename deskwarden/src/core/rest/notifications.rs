@@ -1552,8 +1552,11 @@ pub(crate) mod tests {
             },
             FAST,
         );
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(asks.try_iter().count() >= 2, "it stopped asking");
+        // Waited for rather than counted after a fixed sleep: a busy machine
+        // may take longer than any sleep to get round to the second.
+        for _ in 0..2 {
+            asks.recv_timeout(Duration::from_secs(10)).expect("it stopped asking");
+        }
         assert!(!listener.is_live());
     }
 

@@ -345,10 +345,12 @@ pub fn draw(
     let pane = Rect::from_min_max(list.right_top(), full.max);
     ui.painter().rect_filled(rail, CornerRadius::ZERO, SidebarPalette::of(tokens::sidebar_style(ui.ctx())).bg);
     ui.painter().rect_filled(bar, CornerRadius::ZERO, p.card);
-    ui.painter().rect_filled(list, CornerRadius::ZERO, p.list_bg);
+    // The Shared page is one sheet across both columns: no list behind it.
+    let columns = v.sends.screen.is_none();
+    ui.painter().rect_filled(list, CornerRadius::ZERO, if columns { p.list_bg } else { p.window_bg });
     ui.painter().rect_filled(pane, CornerRadius::ZERO, p.window_bg);
     ui.painter().hline(right.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.hairline));
-    if v.settings.is_none() {
+    if v.settings.is_none() && columns {
         ui.painter().vline(list.right() - 0.5, list.y_range(), Stroke::new(1.0, p.hairline));
     }
     look::title_bar(ui, full);
