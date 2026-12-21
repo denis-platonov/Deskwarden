@@ -14,7 +14,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 : > "$work/typed.txt"
 
-open -a TextEdit "$work/typed.txt"
+# TextEdit's own autocorrect makes "word" of "wörd" once a space follows it. It
+# is off for this launch alone: nothing is saved, and what is read back is what
+# was typed.
+open -a TextEdit "$work/typed.txt" --args \
+  -CorrectSpellingAutomatically NO -NSAutomaticSpellingCorrectionEnabled NO \
+  -NSAutomaticTextCompletionEnabled NO -NSAutomaticInlinePredictionEnabled NO
 sleep 5
 code=0
 "$probe" --read "$user" "$password" > "$work/said" || code=$?

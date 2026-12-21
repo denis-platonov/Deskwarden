@@ -339,8 +339,11 @@ jobs:
         working-directory: deskwarden
         run: |
           cargo build -p deskwarden-mac --example type_probe
-          bash ../scripts/mac/check-typing.sh target/debug/examples/type_probe
-          bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe
+          # Both are tried, whichever fails.
+          failed=0
+          bash ../scripts/mac/check-typing.sh target/debug/examples/type_probe || failed=1
+          bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe || failed=1
+          exit "$failed"
 
       # The Secure Enclave without an Apple developer account, as far as a
       # machine with nobody's finger on it can show.
