@@ -69,6 +69,18 @@ disk=$work/disk
 mkdir "$disk"
 cp -R "$app" "$disk/"
 ln -s /Applications "$disk/Applications"
-rm -f "$out/Deskwarden.dmg"
-hdiutil create -quiet -volname Deskwarden -srcfolder "$disk" -format UDZO "$out/Deskwarden.dmg"
+# hdiutil now and then finds its own volume "busy", most often on a loaded CI
+# machine, and works when asked again. A real fault still ends the build, with
+# hdiutil's words above it.
+for try in 1 2 3 4 5; do
+  rm -f "$out/Deskwarden.dmg"
+  if hdiutil create -volname Deskwarden -srcfolder "$disk" -format UDZO "$out/Deskwarden.dmg"; then
+    break
+  fi
+  if [ "$try" = 5 ]; then
+    echo "the disk image could not be made" >&2
+    exit 1
+  fi
+  sleep $((try * 3))
+done
 echo "built $app ($version) and $out/Deskwarden.dmg"

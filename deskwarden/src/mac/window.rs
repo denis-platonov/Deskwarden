@@ -262,6 +262,7 @@ impl MacWindow {
     /// Opens Settings on `page`.
     pub fn open_settings(&mut self, page: Page) {
         if let MacScreen::Vault(v) = &mut self.screen {
+            v.leave_page();
             let mut screen = SettingsScreen::over(&self.settings);
             screen.page = page;
             v.settings = Some(screen);
