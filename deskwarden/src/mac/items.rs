@@ -36,6 +36,8 @@ pub enum ListFilter {
     Favorites,
     Kind(ItemKind),
     Folder(String),
+    /// What was deleted. Its entries are [`trash_entries`], not the vault's.
+    Trash,
 }
 
 impl ListFilter {
@@ -45,6 +47,7 @@ impl ListFilter {
             Self::Favorites => entry.favorite,
             Self::Kind(kind) => entry.kind == *kind,
             Self::Folder(id) => entry.folder.as_ref() == Some(id),
+            Self::Trash => true,
         }
     }
 }
@@ -52,6 +55,25 @@ impl ListFilter {
 /// Every item in the order the list shows them: by name, ignoring case.
 pub fn entries(vault: &VaultSnapshot) -> Vec<ListEntry> {
     let mut all: Vec<ListEntry> = vault.items.iter().enumerate().map(|(i, item)| entry(i, item)).collect();
+    all.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
+    all
+}
+
+/// What is in the Trash, in the same order, each saying when it was deleted
+/// where the vault's entries say who they are.
+pub fn trash_entries(trash: &[VaultItem]) -> Vec<ListEntry> {
+    let today = deskwarden_ui::vault_window::detail::today_days();
+    let mut all: Vec<ListEntry> = trash
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let mut entry = entry(i, item);
+            if let Some(when) = deskwarden_ui::vault_window::item_list::deleted_line(item, today) {
+                entry.subtitle = when;
+            }
+            entry
+        })
+        .collect();
     all.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
     all
 }
@@ -387,5 +409,19 @@ mod tests {
         assert_eq!(ids(&ListFilter::Favorites, ""), ["a"]);
         assert_eq!(ids(&ListFilter::Kind(ItemKind::SecureNote), ""), ["b"]);
         assert_eq!(ids(&ListFilter::Folder("f".into()), ""), ["b"]);
+    }
+
+    #[test]
+    fn the_trash_says_when_each_item_was_deleted_and_is_searched_by_name() {
+        let trash = [
+            item(serde_json::json!({ "id": "t", "name": "Old bank", "type": 1, "deletedDate": "2020-01-01T00:00:00Z",
+                "login": { "username": "ann" } })),
+            item(serde_json::json!({ "id": "u", "name": "a note", "type": 2, "deletedDate": "2020-01-02T00:00:00Z" })),
+        ];
+        let all = trash_entries(&trash);
+        assert_eq!(all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["u", "t"]);
+        assert!(all.iter().all(|e| e.subtitle.starts_with("Deleted ")), "{all:?}");
+        let found: Vec<_> = matching(&all, &ListFilter::Trash, "bank").iter().map(|e| e.index).collect();
+        assert_eq!(found, [0], "an entry still points at its item");
     }
 }

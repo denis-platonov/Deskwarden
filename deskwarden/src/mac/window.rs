@@ -22,7 +22,7 @@ use crate::clip::{self, Clip};
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
-use crate::session::{Worker, WorkerAsk, WorkerTold};
+use crate::session::{TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, OpenItem, Sync, VaultAsk, VaultScreen};
@@ -148,6 +148,14 @@ impl MacWindow {
             form.email = email.to_string();
             form.password = password.to_string();
             self.submit_sign_in(set_up_touch);
+        }
+    }
+
+    /// The id of the open item, if there is one.
+    pub fn screen_open(&self) -> Option<&str> {
+        match &self.screen {
+            MacScreen::Vault(v) => v.open.as_ref().map(|o| o.id.as_str()),
+            _ => None,
         }
     }
 
@@ -336,6 +344,34 @@ impl MacWindow {
                 }
                 self.say = Some(why);
             }
+            (WorkerTold::TrashRead { vault, trash, after }, MacScreen::Vault(v)) => {
+                v.sync = Sync::Done;
+                v.replace(vault);
+                v.set_trash(trash);
+                v.delete = None;
+                v.deleting = false;
+                // What was put back or deleted for good leaves the Trash, and
+                // nothing else opens in its place.
+                if let TrashStep::Restore(id) | TrashStep::Purge(id) = &after {
+                    if v.open.as_ref().is_some_and(|o| o.id == *id) {
+                        v.open = None;
+                    }
+                }
+                self.say = match after {
+                    TrashStep::Read => None,
+                    TrashStep::Delete(_) => Some("Moved to the Trash".into()),
+                    TrashStep::Restore(_) => Some("Put back in your vault".into()),
+                    TrashStep::Purge(_) => Some("Deleted for good".into()),
+                };
+            }
+            (WorkerTold::TrashFailed { after, why }, MacScreen::Vault(v)) => {
+                v.sync = Sync::Done;
+                v.deleting = false;
+                match (&mut v.delete, after) {
+                    (Some(asking), TrashStep::Delete(_) | TrashStep::Purge(_)) => asking.error = Some(why),
+                    _ => self.say = Some(why),
+                }
+            }
             (WorkerTold::CheckFailed(why), MacScreen::Vault(v)) => {
                 if let Some(open) = &mut v.open {
                     open.checking = false;
@@ -452,6 +488,10 @@ impl MacWindow {
                     Some(VaultAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
+                    Some(VaultAsk::Trash(step)) => {
+                        v.sync = Sync::Busy;
+                        self.worker.ask(WorkerAsk::Trash(step));
+                    }
                     Some(VaultAsk::Open(url)) => crate::pane::open_in_browser(&url),
                     Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
                     None => {}
@@ -624,6 +664,19 @@ mod tests {
             self.frame(vec![egui::Event::PointerMoved(at)]);
             self.frame(vec![button(true)]);
             self.frame(vec![button(false)]);
+        }
+
+        /// Scrolls whatever is under `at` all the way down.
+        fn scroll_down(&mut self, at: Pos2) {
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -5000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::default(),
+            };
+            self.frame(vec![wheel]);
+            self.settle();
         }
 
         fn click(&mut self, text: &str) {
@@ -1017,5 +1070,74 @@ mod tests {
         assert!(!touch.holds_a_login());
         run.settle();
         assert!(run.sees("Set up from the lock screen"));
+    }
+
+    fn trashed() -> serde_json::Value {
+        fixtures::cipher("g", "Gone", &serde_json::json!({ "reprompt": 0, "deletedDate": "2020-01-01T00:00:00.000000Z" }))
+    }
+
+    fn idle(run: &mut TestWindow) {
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sync == Sync::Done));
+        run.settle();
+    }
+
+    #[test]
+    fn an_item_is_deleted_only_after_the_question_and_goes_to_the_trash() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        let delete = run._server.mock("PUT", "/api/ciphers/o/delete").with_status(200).create();
+        run.click("Ordinary");
+        run.click(t("detail.edit"));
+        run.scroll_down(egui::pos2(950.0, 500.0));
+        run.click(t("edit.move_to_trash"));
+        assert!(run.sees(t("delete.body_trash")), "Move to trash did not ask first");
+        run.click(t("delete.cancel"));
+        assert!(!run.sees(t("delete.body_trash")));
+        assert!(matches!(run.open_of().mode, crate::pane::PaneMode::Edit(_)), "Cancel lost the form");
+        run.click(t("edit.move_to_trash"));
+        run.click(t("delete.confirm_trash"));
+        idle(&mut run);
+        delete.assert();
+        assert!(!run.sees(t("delete.body_trash")), "the question stayed after the answer");
+    }
+
+    #[test]
+    fn a_refused_delete_is_said_in_the_question_and_can_be_tried_again() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run._server.mock("PUT", "/api/ciphers/o/delete").with_status(400).create();
+        run.click("Ordinary");
+        run.click(t("detail.edit"));
+        run.scroll_down(egui::pos2(950.0, 500.0));
+        run.click(t("edit.move_to_trash"));
+        run.click(t("delete.confirm_trash"));
+        idle(&mut run);
+        assert!(run.sees("The server didn't take the change, so nothing changed."));
+        assert!(run.sees(t("delete.confirm_trash")), "the question closed on a refusal");
+    }
+
+    #[test]
+    fn the_trash_lists_what_was_deleted_and_puts_it_back_or_deletes_it_for_good() {
+        let mut run = TestWindow::unlocked(&[open_one(), trashed()]);
+        let restore = run._server.mock("PUT", "/api/ciphers/g/restore").with_status(200).create();
+        let purge = run._server.mock("DELETE", "/api/ciphers/g").with_status(200).create();
+        assert!(!run.sees("Gone"), "a trashed item is in the vault's list");
+        run.click(t("sidebar.trash"));
+        idle(&mut run);
+        assert!(!run.sees("Ordinary"), "the Trash lists the vault");
+        run.click("Gone");
+        assert!(run.sees(t("detail.trash_title")), "the trashed item opened as a live one");
+        assert!(!run.sees("u@example.com"), "a trashed item shows its username");
+        run.click(t("list.restore"));
+        idle(&mut run);
+        restore.assert();
+        assert!(run.window.screen_open().is_none(), "the restored item stayed open");
+
+        run.click("Gone");
+        run.click(t("list.purge"));
+        assert!(run.sees(t("delete.body_forever")), "Delete forever did not ask first");
+        run.click(t("delete.confirm_forever"));
+        idle(&mut run);
+        purge.assert();
+        run.click(t("sidebar.all_items"));
+        assert!(run.sees("Ordinary"));
     }
 }

@@ -41,6 +41,8 @@ pub enum WorkerAsk {
     Save(VaultItem),
     /// File an item in this folder, or in none, then read the vault again.
     Move(VaultItem, Option<String>),
+    /// Read what is in the Trash, or do this to an item and read it again.
+    Trash(TrashStep),
     /// Nothing to answer: it makes the worker notice the new era.
     Forget,
 }
@@ -69,6 +71,23 @@ pub enum WorkerTold {
     /// The write was taken; this is the vault after it.
     Saved(VaultSnapshot),
     SaveFailed(String),
+    /// The vault and the Trash after `TrashStep`.
+    TrashRead { vault: VaultSnapshot, trash: Vec<VaultItem>, after: TrashStep },
+    /// `TrashStep` did not happen, and why.
+    TrashFailed { after: TrashStep, why: String },
+}
+
+/// What is done to the Trash before it is read. Every step names its item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrashStep {
+    /// Only read it.
+    Read,
+    /// Move this item from the vault to the Trash.
+    Delete(String),
+    /// Put this item back in the vault.
+    Restore(String),
+    /// Delete this item from the Trash for good.
+    Purge(String),
 }
 
 /// The window's end of the worker.
@@ -260,6 +279,29 @@ impl WorkerState {
                 let backend = self.backend.as_ref()?;
                 self.written(backend.move_item_to_folder(&item, folder.as_deref()).map(drop))
             }
+            WorkerAsk::Trash(step) => {
+                let backend = self.backend.as_ref()?;
+                let done = match &step {
+                    TrashStep::Read => Ok(()),
+                    TrashStep::Delete(id) => backend.delete_item(id),
+                    TrashStep::Restore(id) => backend.restore_item(id),
+                    TrashStep::Purge(id) => backend.purge_item(id),
+                };
+                // The vault is read first, so the Trash costs nothing more:
+                // the backend keeps the sync while the server's revision holds.
+                let read = done.and_then(|()| Ok((backend.list_vault()?, backend.list_trash()?)));
+                match read {
+                    Ok((vault, trash)) => {
+                        self.keep_login();
+                        WorkerTold::TrashRead { vault, trash, after: step }
+                    }
+                    Err(VaultError::Unauthorized) => {
+                        self.drop_all();
+                        WorkerTold::SignedOut
+                    }
+                    Err(e) => WorkerTold::TrashFailed { why: trash_message(&step, &e), after: step },
+                }
+            }
             WorkerAsk::Refresh => match self.backend.as_ref()?.list_vault() {
                 Ok(vault) => {
                     self.keep_login();
@@ -362,6 +404,17 @@ fn save_message(error: &VaultError) -> String {
     match error {
         VaultError::Unreachable(_) => "The server couldn't be reached, so nothing was saved. Try again.".into(),
         _ => "The server didn't take the change, so nothing was saved.".into(),
+    }
+}
+
+fn trash_message(step: &TrashStep, error: &VaultError) -> String {
+    log::warn!("the Trash could not be changed or read: {error:?}");
+    let unreachable = matches!(error, VaultError::Unreachable(_));
+    match (step, unreachable) {
+        (TrashStep::Read, true) => "The server couldn't be reached, so the Trash couldn't be read. Try again.".into(),
+        (TrashStep::Read, false) => "The Trash couldn't be read from this server.".into(),
+        (_, true) => "The server couldn't be reached, so nothing changed. Try again.".into(),
+        (_, false) => "The server didn't take the change, so nothing changed.".into(),
     }
 }
 
@@ -534,6 +587,49 @@ pub(crate) mod tests {
         session.ask(WorkerAsk::Save(item));
         assert!(matches!(wait(&session), WorkerTold::Saved(_)), "the save was not answered with the vault");
         put.assert();
+    }
+
+    #[test]
+    fn the_trash_is_read_and_an_item_goes_there_comes_back_and_goes_for_good() {
+        let mut server = vault_server(&[]);
+        let delete = server.mock("PUT", "/api/ciphers/live-1/delete").with_status(200).create();
+        let restore = server.mock("PUT", "/api/ciphers/trash-1/restore").with_body("{}").create();
+        let purge = server.mock("DELETE", "/api/ciphers/trash-1").with_status(200).create();
+        let session = Worker::start(TouchId::system(None), || {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        session.ask(WorkerAsk::Trash(TrashStep::Read));
+        let WorkerTold::TrashRead { vault, trash, after } = wait(&session) else { panic!("the Trash was not read") };
+        assert_eq!(after, TrashStep::Read);
+        assert_eq!(trash.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["trash-1"]);
+        assert!(vault.items.iter().all(|i| i.id != "trash-1"), "a trashed item is not in the vault");
+        for step in [
+            TrashStep::Delete("live-1".into()),
+            TrashStep::Restore("trash-1".into()),
+            TrashStep::Purge("trash-1".into()),
+        ] {
+            session.ask(WorkerAsk::Trash(step.clone()));
+            let WorkerTold::TrashRead { after, .. } = wait(&session) else { panic!("{step:?} was not answered") };
+            assert_eq!(after, step);
+        }
+        delete.assert();
+        restore.assert();
+        purge.assert();
+    }
+
+    #[test]
+    fn a_refused_delete_says_nothing_changed() {
+        let mut server = vault_server(&[]);
+        server.mock("PUT", "/api/ciphers/live-1/delete").with_status(400).create();
+        let session = Worker::start(TouchId::system(None), || {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        session.ask(WorkerAsk::Trash(TrashStep::Delete("live-1".into())));
+        let WorkerTold::TrashFailed { after, why } = wait(&session) else { panic!("the refusal was not passed on") };
+        assert_eq!(after, TrashStep::Delete("live-1".into()));
+        assert!(why.contains("nothing changed"), "{why}");
     }
 
     #[test]

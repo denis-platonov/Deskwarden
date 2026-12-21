@@ -37,6 +37,8 @@ pub enum PaneAsk {
     Save(VaultItem),
     /// File the item in this folder, or in none.
     Move(VaultItem, Option<String>),
+    /// Ask whether to move the item to the Trash.
+    Delete,
     /// Open this web address in the browser.
     Open(String),
     /// Tell the user this, briefly.
@@ -160,6 +162,7 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
                 EditAction::CopyUsername => copy(t("field.username"), &draft.username),
                 EditAction::CopyPassword => copy(t("field.password"), &draft.password),
                 EditAction::CopyPasswordHistory(i) => history(item, i),
+                EditAction::Delete => Some(PaneAsk::Delete),
                 _ => Some(not_yet()),
             }
         }
@@ -210,6 +213,7 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
         DetailAction::ToggleFavorite(on) => Some(PaneAsk::Save(with_favorite(item, on))),
         DetailAction::MoveToFolder(id) => Some(PaneAsk::Move(item.clone(), Some(id))),
         DetailAction::Unfile => Some(PaneAsk::Move(item.clone(), None)),
+        DetailAction::Delete => Some(PaneAsk::Delete),
         _ => Some(not_yet()),
     }
 }

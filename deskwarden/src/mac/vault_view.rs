@@ -9,7 +9,9 @@ use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_ui::app_names::AppIdentityCache;
 use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
-use deskwarden_ui::vault_window::detail::RevealState;
+use deskwarden_ui::vault_window::delete_modal::{self, DeleteConfirmAction, DeleteConfirmState, DeleteKind};
+use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
+use deskwarden_ui::vault_window::sidebar::OutOfVault;
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
 use deskwarden_ui::kit::{auth, avatar, card, controls, item_row, motion, nav, select, tips, toast};
@@ -24,6 +26,7 @@ use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
+use crate::session::TrashStep;
 use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
 
 const RAIL_WIDTH: f32 = 252.0;
@@ -60,6 +63,13 @@ pub struct VaultScreen {
     apps: AppIdentityCache,
     /// The breach check, which this app does not run.
     breaches: BreachCache,
+    /// What is in the Trash, once it has been read.
+    trash: Option<Vec<VaultItem>>,
+    trash_entries: Vec<ListEntry>,
+    /// The question before an item is deleted.
+    pub delete: Option<DeleteConfirmState>,
+    /// Its answer is on the way to the server.
+    pub deleting: bool,
 }
 
 /// The item in the right-hand pane.
@@ -95,6 +105,8 @@ pub enum VaultAsk {
     Check(String, Zeroizing<String>),
     /// Write this version of an item.
     Save(VaultItem),
+    /// Read the Trash, after doing this to it.
+    Trash(TrashStep),
     /// File an item in this folder, or in none.
     Move(VaultItem, Option<String>),
     /// Delete the login Touch ID opens.
@@ -134,6 +146,35 @@ impl VaultScreen {
             trouble: None,
             apps: AppIdentityCache::default(),
             breaches: BreachCache::live(),
+            trash: None,
+            trash_entries: Vec::new(),
+            delete: None,
+            deleting: false,
+        }
+    }
+
+    /// What the Trash holds now. An open item that is in neither the Trash
+    /// nor the vault any more is closed.
+    pub fn set_trash(&mut self, trash: Vec<VaultItem>) {
+        self.trash_entries = items::trash_entries(&trash);
+        self.trash = Some(trash);
+        if self.open.as_ref().is_some_and(|o| self.located(&o.id).is_none()) {
+            self.open = None;
+        }
+    }
+
+    /// Where the item with `id` is: in the vault, or in the Trash (true).
+    fn located(&self, id: &str) -> Option<(&VaultItem, bool)> {
+        let trashed = self.trash.iter().flatten().find(|i| i.id == id).map(|i| (i, true));
+        find(&self.vault, id).map(|i| (i, false)).or(trashed)
+    }
+
+    /// The list's own entries and the items they point into.
+    fn listed(&self) -> (&[ListEntry], &[VaultItem]) {
+        if self.filter == ListFilter::Trash {
+            (&self.trash_entries, self.trash.as_deref().unwrap_or_default())
+        } else {
+            (&self.entries, &self.vault.items)
         }
     }
 
@@ -167,6 +208,7 @@ impl VaultScreen {
             ListFilter::Folder(id) => {
                 self.vault.folders.iter().find(|f| f.id == *id).map(|f| f.name.clone()).unwrap_or_default()
             }
+            ListFilter::Trash => t("sidebar.trash").to_string(),
             other => RAIL.iter().find(|(_, _, f)| f == other).map(|(key, ..)| t(key).to_string()).unwrap_or_default(),
         }
     }
@@ -223,7 +265,8 @@ pub fn draw(
         v.query.clear();
         v.settings = Some(SettingsScreen::over(settings));
     }
-    if ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
+    // The question being asked has the keyboard: its own Esc is its Cancel.
+    if v.delete.is_none() && ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -251,8 +294,8 @@ pub fn draw(
         add(&mut child);
     };
     part(rail, &mut |ui| {
-        if draw_rail(ui, v, settings) {
-            ask = Some(VaultAsk::Lock);
+        if let Some(asked) = draw_rail(ui, v, settings) {
+            ask = Some(asked);
         }
     });
     part(bar, &mut |ui| {
@@ -281,13 +324,37 @@ pub fn draw(
             }
         });
     }
+    if let Some(asked) = draw_delete(ui.ctx(), v) {
+        ask = Some(asked);
+    }
     toast::paint(ui.ctx());
     ask
 }
 
-/// The rail. True when Lock was pressed.
-fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> bool {
-    let mut lock = false;
+/// The question before a delete, while it is open. Its answer is sent once.
+fn draw_delete(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let state = v.delete.as_mut()?;
+    match delete_modal::draw_delete_modal(ctx, state) {
+        DeleteConfirmAction::Confirm if !v.deleting => {
+            v.deleting = true;
+            state.error = None;
+            let id = state.item_id.clone();
+            Some(VaultAsk::Trash(match state.kind {
+                DeleteKind::ToTrash => TrashStep::Delete(id),
+                DeleteKind::Forever => TrashStep::Purge(id),
+            }))
+        }
+        DeleteConfirmAction::Cancel if !v.deleting => {
+            v.delete = None;
+            None
+        }
+        _ => None,
+    }
+}
+
+/// The rail: Lock, or a look in the Trash, when either was pressed.
+fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<VaultAsk> {
+    let mut asked = None;
     nav::panel_frame(tokens::sidebar_style(ui.ctx())).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = nav::ROW_GAP;
         let width = (ui.available_width() - f32::from(nav::PANEL_PAD_X)).max(0.0);
@@ -301,9 +368,21 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> bool {
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
                 let on = v.settings.is_none() && v.filter == *filter;
                 if nav::row(ui, mark, t(key), Some(&count), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
+                    leave_trash(v);
                     v.filter = filter.clone();
                     v.settings = None;
                 }
+            }
+            // Read again each time it is looked at: other clients delete too.
+            let count = v.trash.as_ref().map(|t| t.len().to_string());
+            let on = v.settings.is_none() && v.filter == ListFilter::Trash;
+            if nav::row(ui, glyph::TRASH, t("sidebar.trash"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
+                if !on {
+                    v.open = None;
+                }
+                v.filter = ListFilter::Trash;
+                v.settings = None;
+                asked = Some(VaultAsk::Trash(TrashStep::Read));
             }
             let mut folders: Vec<_> = v.vault.folders.iter().filter(|f| !f.id.is_empty()).collect();
             if folders.is_empty() {
@@ -317,6 +396,10 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> bool {
                 let on = v.settings.is_none() && v.filter == filter;
                 let row = nav::row(ui, glyph::FOLDER, &folder.name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
                 if row.clicked() {
+                    // `leave_trash`, spelled out: the folders borrow the vault.
+                    if v.filter == ListFilter::Trash {
+                        v.open = None;
+                    }
                     v.filter = filter;
                     v.settings = None;
                 }
@@ -331,9 +414,18 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> bool {
         }
         let row = nav::row(ui, glyph::LOCK, t("sidebar.lock"), None, false, width, 0.0, nav::ROW_HEIGHT);
         tips::hint(ui, &row, t("sidebar.lock"), &["Mod", "L"]);
-        lock = row.clicked();
+        if row.clicked() {
+            asked = Some(VaultAsk::Lock);
+        }
     });
-    lock
+    asked
+}
+
+/// Leaving the Trash closes the item opened there.
+fn leave_trash(v: &mut VaultScreen) {
+    if v.filter == ListFilter::Trash {
+        v.open = None;
+    }
 }
 
 /// The top bar. True when a sync was asked for.
@@ -411,7 +503,9 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
     let p = palette(ui.ctx());
     ui.spacing_mut().item_spacing.y = 0.0;
     let title = v.title();
-    let found = items::matching(&v.entries, &v.filter, &v.query);
+    let in_trash = v.filter == ListFilter::Trash;
+    let (entries, listed) = v.listed();
+    let found = items::matching(entries, &v.filter, &v.query);
     Frame::new().inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 14 }).show(ui, |ui| {
         let count_role = Role { size: 14.0, face: theme::REGULAR, tracking_em: 0.0 };
         let count = ui.painter().layout_job(tokens::job(count_role, &found.len().to_string(), p.text_label));
@@ -423,13 +517,19 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         let after = rect.left() + words.size().x + 10.0;
         ui.painter().galley(rect.min, words, p.ink);
         ui.painter().galley(pos2(after, base - tokens::baseline(&count)), count, p.text_label);
+        if in_trash {
+            ui.add_space(6.0);
+            ui.label(tokens::job(tokens::SUBTITLE, t("list.trash_note"), p.text_faint));
+        }
         if let Some(trouble) = &v.trouble {
             ui.add_space(10.0);
             auth::field_error(ui, trouble);
         }
     });
     if found.is_empty() {
-        let (head, under) = if v.query.trim().is_empty() {
+        let (head, under) = if in_trash && v.query.trim().is_empty() {
+            (t("list.trash_empty"), t("list.trash_empty_detail"))
+        } else if v.query.trim().is_empty() {
             (t("list.nothing_yet"), "")
         } else {
             (t("list.nothing_matches"), t("list.nothing_matches_detail"))
@@ -446,7 +546,7 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
     let mut picked = None;
     ScrollArea::vertical().auto_shrink(false).show_rows(ui, item_row::ROW_TILE_HEIGHT, found.len(), |ui, range| {
         for entry in &found[range] {
-            let item = &v.vault.items[entry.index];
+            let item = &listed[entry.index];
             let on = v.open.as_ref().is_some_and(|o| o.id == entry.id);
             let picture = icons.of(item, server);
             let (band, response) =
@@ -469,7 +569,10 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
     });
     if let Some(index) = picked {
         select::clear_selection(ui.ctx());
-        v.open = Some(OpenItem::new(&v.vault.items[index]));
+        let mut open = OpenItem::new(&listed[index]);
+        // A trashed item shows nothing secret, so there is nothing to guard.
+        open.guarded &= !in_trash;
+        v.open = Some(open);
     }
 }
 
@@ -485,8 +588,30 @@ fn draw_pane(
         ui.centered_and_justified(|ui| ui.label(theme::regular("Pick an item to see it", 15.0).color(p.text_label)));
         return None;
     };
-    let item = v.vault.items.iter().find(|i| i.id == open.id)?;
+    let (item, trashed) = {
+        let trashed = v.trash.iter().flatten().find(|i| i.id == open.id).map(|i| (i, true));
+        v.vault.items.iter().find(|i| i.id == open.id).map(|i| (i, false)).or(trashed)?
+    };
     let picture = icons.of(item, server);
+    if trashed {
+        let folder = item.folder_id.as_ref().and_then(|id| v.vault.folders.iter().find(|f| f.id == *id));
+        let folder = folder.map(|f| f.name.as_str());
+        let asked = ui.push_id(pane::id_for(item), |ui| {
+            detail::draw_out_of_vault_read(ui, item, OutOfVault::Trash, folder, picture.as_ref())
+        });
+        return match asked.inner {
+            DetailAction::ClosePane => {
+                v.open = None;
+                None
+            }
+            DetailAction::Restore => Some(VaultAsk::Trash(TrashStep::Restore(item.id.clone()))),
+            DetailAction::PurgeForever => {
+                v.delete = Some(DeleteConfirmState::new(item, picture.as_ref(), DeleteKind::Forever));
+                None
+            }
+            _ => None,
+        };
+    }
     if open.guarded {
         let folder = item.folder_id.as_ref().and_then(|id| v.vault.folders.iter().find(|f| f.id == *id));
         let mut ask = None;
@@ -526,6 +651,10 @@ fn draw_pane(
             Some(VaultAsk::Save(item))
         }
         PaneAsk::Move(item, folder) => Some(VaultAsk::Move(item, folder)),
+        PaneAsk::Delete => {
+            v.delete = Some(DeleteConfirmState::new(item, picture.as_ref(), DeleteKind::ToTrash));
+            None
+        }
         PaneAsk::Open(url) => Some(VaultAsk::Open(url)),
         PaneAsk::Note(words) => Some(VaultAsk::Note(words)),
     }
