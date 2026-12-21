@@ -173,6 +173,7 @@ impl VaultScreen {
     /// Sends from the server.
     pub fn show_shared(&mut self) {
         self.settings = None;
+        self.sends.composer = None;
         self.query.clear();
         self.sends.screen = Some(SharedScreen::default());
     }
@@ -185,6 +186,15 @@ impl VaultScreen {
         if self.open.as_ref().is_some_and(|o| self.located(&o.id).is_none()) {
             self.open = None;
         }
+    }
+
+    /// Opens the item called `name` out of the whole vault, leaving any page
+    /// over the list for it.
+    pub fn open_named(&mut self, name: &str) {
+        self.settings = None;
+        self.sends.screen = None;
+        self.filter = ListFilter::All;
+        self.open = self.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
     }
 
     /// Shows the Trash in the list, as the rail's row does. The window reads
