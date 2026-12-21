@@ -16,6 +16,7 @@ use deskwarden_core::rest::api::{
 use deskwarden_core::rest::backend::RestBackend;
 use deskwarden_core::vault_backend::VaultBackend;
 use deskwarden_core::vault_bridge::{VaultError, VaultItem};
+use deskwarden_core::send_model::{CreatedSend, SendError, SendPlan, SendSummary, SystemClock};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use zeroize::Zeroizing;
 
@@ -43,6 +44,8 @@ pub enum WorkerAsk {
     Move(VaultItem, Option<String>),
     /// Read what is in the Trash, or do this to an item and read it again.
     Trash(TrashStep),
+    /// List the Sends, after making, revoking or extending one.
+    Sends(SendStep),
     /// Nothing to answer: it makes the worker notice the new era.
     Forget,
 }
@@ -75,6 +78,38 @@ pub enum WorkerTold {
     TrashRead { vault: VaultSnapshot, trash: Vec<VaultItem>, after: TrashStep },
     /// `TrashStep` did not happen, and why.
     TrashFailed { after: TrashStep, why: String },
+    /// What was done, and the Sends as the server lists them after it. A
+    /// list that could not be read is said in its place, and a link that was
+    /// made is still handed over.
+    Sends { done: SendDone, sends: Result<Vec<SendSummary>, SendError> },
+    /// The step was not done.
+    SendFailed { step: SendKind, error: SendError },
+}
+
+/// What is done before the Sends are listed.
+pub enum SendStep {
+    Read,
+    Create(Box<SendPlan>),
+    Revoke(String),
+    Extend(String),
+}
+
+/// Which step a refusal answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendKind {
+    Read,
+    Create,
+    Revoke,
+    Extend,
+}
+
+/// What a step came to.
+#[derive(Debug)]
+pub enum SendDone {
+    Read,
+    Created(CreatedSend),
+    Revoked(String),
+    Extended(String),
 }
 
 /// What is done to the Trash before it is read. Every step names its item.
@@ -300,6 +335,29 @@ impl WorkerState {
                         WorkerTold::SignedOut
                     }
                     Err(e) => WorkerTold::TrashFailed { why: trash_message(&step, &e), after: step },
+                }
+            }
+            WorkerAsk::Sends(step) => {
+                let backend = self.backend.as_ref()?;
+                let (kind, done) = match step {
+                    SendStep::Read => (SendKind::Read, Ok(SendDone::Read)),
+                    SendStep::Create(plan) => (SendKind::Create, backend.publish_send(&plan, &SystemClock).map(SendDone::Created)),
+                    SendStep::Revoke(id) => (SendKind::Revoke, backend.revoke_send(&id).map(|()| SendDone::Revoked(id))),
+                    SendStep::Extend(id) => {
+                        (SendKind::Extend, backend.extend_send(&id, &SystemClock).map(|()| SendDone::Extended(id)))
+                    }
+                };
+                match done {
+                    Err(SendError::Locked) => {
+                        self.drop_all();
+                        WorkerTold::SignedOut
+                    }
+                    Err(error) => WorkerTold::SendFailed { step: kind, error },
+                    Ok(done) => {
+                        let sends = backend.read_sends();
+                        self.keep_login();
+                        WorkerTold::Sends { done, sends }
+                    }
                 }
             }
             WorkerAsk::Refresh => match self.backend.as_ref()?.list_vault() {
@@ -616,6 +674,27 @@ pub(crate) mod tests {
         delete.assert();
         restore.assert();
         purge.assert();
+    }
+
+    #[test]
+    fn sends_are_listed_after_each_step_and_a_refused_one_is_named() {
+        let mut server = vault_server(&[]);
+        let row = fixtures::send_row("s1", "Wi-Fi", "2099-01-01T00:00:00.000Z");
+        server.mock("GET", "/api/sends").with_body(serde_json::json!({ "data": [row] }).to_string()).expect_at_least(0).create();
+        let revoke = server.mock("DELETE", "/api/sends/s1").with_status(200).create();
+        server.mock("DELETE", "/api/sends/gone").with_status(404).create();
+        let session = Worker::start(TouchId::system(None), || {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        session.ask(WorkerAsk::Sends(SendStep::Read));
+        let WorkerTold::Sends { done: SendDone::Read, sends: Ok(sends) } = wait(&session) else { panic!("not listed") };
+        assert_eq!(sends.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Wi-Fi"]);
+        session.ask(WorkerAsk::Sends(SendStep::Revoke("s1".into())));
+        assert!(matches!(wait(&session), WorkerTold::Sends { done: SendDone::Revoked(id), .. } if id == "s1"));
+        revoke.assert();
+        session.ask(WorkerAsk::Sends(SendStep::Revoke("gone".into())));
+        assert!(matches!(wait(&session), WorkerTold::SendFailed { step: SendKind::Revoke, .. }));
     }
 
     #[test]

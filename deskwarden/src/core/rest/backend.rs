@@ -480,6 +480,63 @@ impl RestBackend {
         Arc::clone(&self.sharing)
     }
 
+    // ---- Sends, for an app that holds its backend ---------------------------
+    //
+    // `rest::send`'s `*_on_active_account` read the login Windows files for
+    // the process. An app that signs in itself and holds this backend -- the
+    // Mac's -- asks it instead, on its own session, with the keys the last
+    // vault read left here.
+
+    /// Every Send this account has, as the rows the Shared page shows.
+    pub fn read_sends(&self) -> Result<Vec<crate::send_model::SendSummary>, crate::send_model::SendError> {
+        let keys = self.send_keys()?;
+        let mut state = self.locked();
+        crate::rest::send::list(&self.client, &mut state.session, &keys)
+    }
+
+    /// Publishes one text Send, and answers its link.
+    pub fn publish_send(
+        &self,
+        plan: &crate::send_model::SendPlan,
+        now: &dyn crate::send_model::SendClock,
+    ) -> Result<crate::send_model::CreatedSend, crate::send_model::SendError> {
+        // Refused in the composer's own words before any key is asked for.
+        if let Some(problem) = crate::send_model::validate_plan(plan, now) {
+            return Err(crate::send_model::SendError::Rejected(problem.to_string()));
+        }
+        let keys = self.send_keys()?;
+        let mut state = self.locked();
+        crate::rest::send::create(&self.client, &mut state.session, &keys, plan, now)
+    }
+
+    /// Revokes one Send: the link stops working and the Send is gone.
+    pub fn revoke_send(&self, id: &str) -> Result<(), crate::send_model::SendError> {
+        let mut state = self.locked();
+        crate::rest::send::delete(&self.client, &mut state.session, id)
+    }
+
+    /// Pushes one Send's dates out by a week.
+    pub fn extend_send(&self, id: &str, now: &dyn crate::send_model::SendClock) -> Result<(), crate::send_model::SendError> {
+        let mut state = self.locked();
+        crate::rest::send::extend(&self.client, &mut state.session, id, now)
+    }
+
+    /// The keys a Send is wrapped under: the ones held, or the profile's.
+    fn send_keys(&self) -> Result<Arc<VaultKeys>, crate::send_model::SendError> {
+        use crate::send_model::SendError;
+        match self.remembered_keys() {
+            Some(keys) => Ok(keys),
+            None => self.keys_only().map_err(|e| match e {
+                VaultError::Unreachable(_) => SendError::Offline,
+                VaultError::Unauthorized => SendError::Locked,
+                other => {
+                    log::warn!("the keys for a Send could not be read: {other:?}");
+                    SendError::Rejected("Your vault's keys couldn't be read from this server.".to_string())
+                }
+            }),
+        }
+    }
+
     // ---- the two things every method starts with ---------------------------
 
     /// The locked state.
@@ -1790,6 +1847,48 @@ pub mod tests {
     use crate::rest::crypto::tests::{key_from_64, seal};
     use crate::rest::crypto::{Kdf, SymmetricKey, master_key};
     use crate::vault_bridge::{PassphraseRecipe, PasswordRecipe};
+
+    /// **A backend's own Sends**: listed, made, revoked and extended on the
+    /// session it holds, with the keys its vault read left behind.
+    #[test]
+    fn a_backend_lists_makes_revokes_and_extends_its_own_sends() {
+        let (mut server, backend) = signed_in_with_no_sync_route();
+        server.mock("GET", "/api/sync?excludeDomains=true").with_body(sync_body()).create();
+        let row = send_row("s1", "Wi-Fi", "2099-01-01T00:00:00.000Z");
+        let listed = server
+            .mock("GET", "/api/sends")
+            .with_body(serde_json::json!({ "data": [row.clone()] }).to_string())
+            .create();
+        let made = server
+            .mock("POST", "/api/sends")
+            .with_body(serde_json::json!({ "id": "s2", "accessId": "acc-s2", "deletionDate": "2099-01-01T00:00:00.000Z" }).to_string())
+            .create();
+        let revoked = server.mock("DELETE", "/api/sends/s1").with_status(200).create();
+        let mut later = row.clone();
+        later["deletionDate"] = "2099-01-08T00:00:00.000Z".into();
+        server.mock("GET", "/api/sends/s1").with_body(row.to_string()).create();
+        server.mock("PUT", "/api/sends/s1").with_body(later.to_string()).create();
+
+        backend.list_vault().expect("the vault opens");
+        let sends = backend.read_sends().expect("the Sends are listed");
+        assert_eq!(sends.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Wi-Fi"]);
+        let now = crate::send_model::FixedClock(1_786_408_997_148);
+        let plan = crate::send_model::SendPlan {
+            name: "A record".into(),
+            text: Zeroizing::new("{}".into()),
+            hidden: true,
+            lifetime: crate::send_model::SendLifetime::Hours(24),
+            password: None,
+            max_access_count: Some(1),
+        };
+        let created = backend.publish_send(&plan, &now).expect("the Send is made");
+        assert!(created.access_url.contains("acc-s2"), "{}", created.access_url);
+        backend.revoke_send("s1").expect("the Send is revoked");
+        backend.extend_send("s1", &now).expect("the Send lasts longer");
+        listed.assert();
+        made.assert();
+        revoked.assert();
+    }
 
     /// The organisation key OpenSSL's fixture ciphertext actually contains --
     /// the 64 bytes `00 01 .. 3f`.
@@ -4134,6 +4233,29 @@ pub mod fixtures {
 
     pub fn user_key() -> SymmetricKey {
         key_from_64(&user_key_bytes())
+    }
+
+    /// One text Send as `GET /api/sends` lists it for the fixture account,
+    /// due to be deleted on `deletion`.
+    pub fn send_row(id: &str, name: &str, deletion: &str) -> serde_json::Value {
+        let key = crate::rest::send_crypto::SendKey::fresh().expect("a key");
+        let cipher_key = key.cipher_key().expect("derives");
+        let seal_text = |text: &str| crate::rest::crypto::encrypt(&cipher_key, text.as_bytes()).expect("encrypts").to_string();
+        serde_json::json!({
+            "id": id,
+            "accessId": format!("acc-{id}"),
+            "type": 0,
+            "name": seal_text(name),
+            "key": key.wrapped_under(&user_key()).expect("wraps").to_string(),
+            "text": { "text": seal_text("the shared text"), "hidden": true },
+            "file": null,
+            "accessCount": 0,
+            "maxAccessCount": 1,
+            "disabled": false,
+            "revisionDate": "2026-12-01T00:00:00.000Z",
+            "deletionDate": deletion,
+            "expirationDate": null,
+        })
     }
 
     pub fn enc(plain: &str) -> String {

@@ -22,7 +22,8 @@ use crate::clip::{self, Clip};
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
-use crate::session::{TrashStep, Worker, WorkerAsk, WorkerTold};
+use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
+use crate::shared_view::SharedSends;
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, OpenItem, Sync, VaultAsk, VaultScreen};
@@ -209,6 +210,24 @@ impl MacWindow {
         }
     }
 
+    /// Shows the Shared page, as the rail's row does.
+    pub fn show_shared(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.show_shared();
+            v.sync = Sync::Busy;
+            self.worker.ask(WorkerAsk::Sends(crate::session::SendStep::Read));
+        }
+    }
+
+    /// Opens the composer on the open item, as its Share does.
+    pub fn share_open_item(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            if let Some(item) = v.open.as_ref().and_then(|o| v.vault.items.iter().find(|i| i.id == o.id)) {
+                v.sends.compose(item);
+            }
+        }
+    }
+
     /// Opens Settings on `page`.
     pub fn open_settings(&mut self, page: Page) {
         if let MacScreen::Vault(v) = &mut self.screen {
@@ -308,7 +327,10 @@ impl MacWindow {
             (WorkerTold::Unlocked(vault), _) => {
                 self.opening = false;
                 (self.last_active, self.last_sync) = (SystemTime::now(), SystemTime::now());
-                self.screen = MacScreen::Vault(Box::new(VaultScreen::new(vault)));
+                let mut screen = VaultScreen::new(vault);
+                let history = self.store.as_ref().map(|p| p.with_file_name(deskwarden_core::sent_history::SENT_HISTORY_FILE_NAME));
+                screen.sends = SharedSends::with_history(history.as_deref());
+                self.screen = MacScreen::Vault(Box::new(screen));
             }
             (WorkerTold::WrongPassword, MacScreen::SignIn(form)) => {
                 let key = if form.locked { "login.err_bad_master_password" } else { "login.err_bad_credentials" };
@@ -404,6 +426,34 @@ impl MacWindow {
                     TrashStep::Restore(_) => Some("Put back in your vault".into()),
                     TrashStep::Purge(_) => Some("Deleted for good".into()),
                 };
+            }
+            (WorkerTold::Sends { done, sends }, MacScreen::Vault(v)) => {
+                v.sync = Sync::Done;
+                v.sends.listed(sends);
+                match done {
+                    SendDone::Read => {}
+                    SendDone::Created(made) => {
+                        // "Create & copy link": the link carries the Send's
+                        // key, so it goes under the same clearing as a password.
+                        self.clip.copy(Zeroizing::new(made.access_url.clone()));
+                        self.say = Some(deskwarden_ui::vault_window::send_ui::link_copied_toast().into());
+                        v.sends.created(&made);
+                    }
+                    SendDone::Revoked(id) => v.sends.revoked(&id),
+                    SendDone::Extended(_) => self.say = Some("The link lasts a week longer".into()),
+                }
+            }
+            (WorkerTold::SendFailed { step, error }, MacScreen::Vault(v)) => {
+                v.sync = Sync::Done;
+                let why = error.user_message().to_string();
+                if step == SendKind::Read {
+                    v.sends.listed(Err(error));
+                } else {
+                    v.sends.refused(step == SendKind::Create, &why);
+                    if step == SendKind::Create {
+                        self.say = Some(why);
+                    }
+                }
             }
             (WorkerTold::TrashFailed { after, why }, MacScreen::Vault(v)) => {
                 v.sync = Sync::Done;
@@ -529,6 +579,14 @@ impl MacWindow {
                     Some(VaultAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
+                    Some(VaultAsk::Sends(step)) => {
+                        v.sync = Sync::Busy;
+                        self.worker.ask(WorkerAsk::Sends(step));
+                    }
+                    Some(VaultAsk::CopyLink(link)) => {
+                        self.clip.copy(link);
+                        toast::show(ui.ctx(), deskwarden_ui::vault_window::send_ui::link_copied_toast());
+                    }
                     Some(VaultAsk::Trash(step)) => {
                         v.sync = Sync::Busy;
                         self.worker.ask(WorkerAsk::Trash(step));
@@ -1203,6 +1261,56 @@ mod tests {
     fn idle_save(run: &mut TestWindow) {
         run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_none_or(|o| !o.saving)));
         run.settle();
+    }
+
+    fn with_a_send(run: &mut TestWindow) {
+        let row = fixtures::send_row("s1", "Wi-Fi password", "2099-01-01T00:00:00.000Z");
+        let list = serde_json::json!({ "data": [row] }).to_string();
+        run._server.mock("GET", "/api/sends").with_body(list).expect_at_least(0).create();
+    }
+
+    #[test]
+    fn the_shared_page_lists_the_links_and_revokes_one_only_after_asking() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        with_a_send(&mut run);
+        let revoke = run._server.mock("DELETE", "/api/sends/s1").with_status(200).create();
+        run.click(t("sidebar.sends"));
+        idle(&mut run);
+        assert!(run.sees("Wi-Fi password"), "the Send is not listed");
+        assert!(!run.sees("Ordinary"), "the vault's list is still showing");
+        run.click("Wi-Fi password");
+        run.settle();
+        run.click(t("sends.revoke_label"));
+        run.settle();
+        assert!(run.sees(t("sends.confirm_prompt")), "Revoke did not ask first");
+        run.click(t("sends.confirm_label"));
+        idle(&mut run);
+        revoke.assert();
+        // Esc leaves the page for the vault.
+        let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        run.frame(vec![esc]);
+        run.settle();
+        assert!(run.sees("Ordinary"), "Esc did not leave the Shared page");
+    }
+
+    #[test]
+    fn a_record_is_sent_as_a_link_that_is_copied_at_once() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        with_a_send(&mut run);
+        let made = run
+            ._server
+            .mock("POST", "/api/sends")
+            .with_body(serde_json::json!({ "id": "s2", "accessId": "acc-s2", "deletionDate": "2099-01-01T00:00:00.000Z" }).to_string())
+            .create();
+        run.click("Ordinary");
+        run.click(t("detail.share"));
+        assert!(run.sees(t("record.share_sub")), "Share did not open the composer");
+        run.click(t("record.create_link"));
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sends.composer.as_ref().is_some_and(|c| c.done.is_some())));
+        made.assert();
+        run.until(|_| true);
+        let link = run.board.text();
+        assert!(link.contains("acc-s2") && link.contains('#'), "the link was not copied with its key: {link:?}");
     }
 
     fn trashed() -> serde_json::Value {

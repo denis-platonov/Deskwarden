@@ -41,6 +41,8 @@ pub enum PaneAsk {
     Delete,
     /// Open the form that adds a one-time code to the item.
     AddTotp,
+    /// Open the composer that sends the item as a link.
+    Send,
     /// Open this web address in the browser.
     Open(String),
     /// Tell the user this, briefly.
@@ -218,6 +220,7 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
         DetailAction::Unfile => Some(PaneAsk::Move(item.clone(), None)),
         DetailAction::Delete => Some(PaneAsk::Delete),
         DetailAction::AddTotp => Some(PaneAsk::AddTotp),
+        DetailAction::SendRecord => Some(PaneAsk::Send),
         _ => Some(not_yet()),
     }
 }

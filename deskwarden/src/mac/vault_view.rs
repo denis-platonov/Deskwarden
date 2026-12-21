@@ -27,7 +27,8 @@ use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
-use crate::session::TrashStep;
+use crate::session::{SendStep, TrashStep};
+use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
 use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
 
 const RAIL_WIDTH: f32 = 252.0;
@@ -71,6 +72,8 @@ pub struct VaultScreen {
     pub delete: Option<DeleteConfirmState>,
     /// Its answer is on the way to the server.
     pub deleting: bool,
+    /// The Sends: the Shared page and the composer.
+    pub sends: SharedSends,
 }
 
 /// The item in the right-hand pane.
@@ -113,6 +116,10 @@ pub enum VaultAsk {
     Save(VaultItem),
     /// Read the Trash, after doing this to it.
     Trash(TrashStep),
+    /// List the Sends, after doing this.
+    Sends(SendStep),
+    /// Put a Send's link on the clipboard.
+    CopyLink(Zeroizing<String>),
     /// File an item in this folder, or in none.
     Move(VaultItem, Option<String>),
     /// Delete the login Touch ID opens.
@@ -158,7 +165,16 @@ impl VaultScreen {
             trash_entries: Vec::new(),
             delete: None,
             deleting: false,
+            sends: SharedSends::default(),
         }
+    }
+
+    /// Shows the Shared page, as the rail's row does. The window reads the
+    /// Sends from the server.
+    pub fn show_shared(&mut self) {
+        self.settings = None;
+        self.query.clear();
+        self.sends.screen = Some(SharedScreen::default());
     }
 
     /// What the Trash holds now. An open item that is in neither the Trash
@@ -299,11 +315,13 @@ pub fn draw(
     }
     if command(ui, Key::Comma) && v.settings.is_none() {
         v.query.clear();
+        v.sends.screen = None;
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = v.delete.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
-    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
+    let asking = v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
+    let page = |v: &mut VaultScreen| v.settings.take().is_some() || v.sends.screen.take().is_some();
+    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !page(v) {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -340,9 +358,10 @@ pub fn draw(
             ask = Some(VaultAsk::Refresh);
         }
     });
-    // Looking for something leaves Settings for what was found.
+    // Looking for something leaves Settings and Shared for what was found.
     if !v.query.is_empty() {
         v.settings = None;
+        v.sends.screen = None;
     }
     if let Some(screen) = &mut v.settings {
         let mut asked = None;
@@ -352,6 +371,12 @@ pub fn draw(
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
             Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url.to_string())),
             None => {}
+        }
+    } else if v.sends.screen.is_some() {
+        let mut asked = None;
+        part(list.union(pane), &mut |ui| asked = shared_view::draw_page(ui, &mut v.sends, &v.vault.items));
+        if let Some(asked) = asked.and_then(|a| shared_ask(v, a)) {
+            ask = Some(asked);
         }
     } else {
         part(list, &mut |ui| draw_list(ui, v, icons, server));
@@ -365,6 +390,10 @@ pub fn draw(
         ask = Some(asked);
     }
     if let Some(asked) = draw_add_code(ui.ctx(), v) {
+        ask = Some(asked);
+    }
+    let composed = shared_view::draw_composer(ui.ctx(), &mut v.sends, &v.vault.items, &v.vault.folders, settings.advanced_sharing);
+    if let Some(asked) = composed.and_then(|a| shared_ask(v, a)) {
         ask = Some(asked);
     }
     toast::paint(ui.ctx());
@@ -390,6 +419,25 @@ fn draw_delete(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
         }
         _ => None,
     }
+}
+
+/// What a press on the Shared page or in the composer asks of the window.
+fn shared_ask(v: &mut VaultScreen, asked: SharedAsk) -> Option<VaultAsk> {
+    Some(match asked {
+        SharedAsk::Read => VaultAsk::Sends(SendStep::Read),
+        SharedAsk::Create(plan) => VaultAsk::Sends(SendStep::Create(plan)),
+        SharedAsk::Revoke(id) => VaultAsk::Sends(SendStep::Revoke(id)),
+        SharedAsk::Extend(id) => VaultAsk::Sends(SendStep::Extend(id)),
+        SharedAsk::CopyLink(link) => VaultAsk::CopyLink(link),
+        SharedAsk::Note(words) => VaultAsk::Note(words),
+        SharedAsk::OpenRecord(id) => {
+            v.sends.screen = None;
+            leave_trash(v);
+            v.filter = ListFilter::All;
+            v.open = find(&v.vault, &id).map(OpenItem::new);
+            return None;
+        }
+    })
 }
 
 /// The form adding a one-time code, while it is open. Save writes the item as
@@ -439,7 +487,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
             nav::section_label(ui, &t("sidebar.section_vault").to_uppercase(), true);
             for (key, mark, filter) in &RAIL {
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count();
-                let on = v.settings.is_none() && v.filter == *filter;
+                let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == *filter;
                 // As on Windows: the kinds the design does not draw stay out
                 // of sight while they hold nothing, so the rail keeps its
                 // length and the folders stay in view.
@@ -451,18 +499,30 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
                     leave_trash(v);
                     v.filter = filter.clone();
                     v.settings = None;
+                    v.sends.screen = None;
                 }
             }
             // Read again each time it is looked at: other clients delete too.
             let count = v.trash.as_ref().map(|t| t.len().to_string());
-            let on = v.settings.is_none() && v.filter == ListFilter::Trash;
+            let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == ListFilter::Trash;
             if nav::row(ui, glyph::TRASH, t("sidebar.trash"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                 if !on {
                     v.open = None;
                 }
                 v.filter = ListFilter::Trash;
                 v.settings = None;
+                v.sends.screen = None;
                 asked = Some(VaultAsk::Trash(TrashStep::Read));
+            }
+            // The links sent from this account, read again each time.
+            let count = match &v.sends.listed {
+                Some(Ok(sends)) => Some(sends.len().to_string()),
+                _ => None,
+            };
+            let on = v.settings.is_none() && v.sends.screen.is_some();
+            if nav::row(ui, glyph::SHARED, t("sidebar.sends"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
+                v.show_shared();
+                asked = Some(VaultAsk::Sends(SendStep::Read));
             }
             let mut folders: Vec<_> = v.vault.folders.iter().filter(|f| !f.id.is_empty()).collect();
             if folders.is_empty() {
@@ -473,7 +533,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
             for folder in folders {
                 let filter = ListFilter::Folder(folder.id.clone());
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
-                let on = v.settings.is_none() && v.filter == filter;
+                let on = v.settings.is_none() && v.sends.screen.is_none() && v.filter == filter;
                 let row = nav::row(ui, glyph::FOLDER, &folder.name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
                 if row.clicked() {
                     // `leave_trash`, spelled out: the folders borrow the vault.
@@ -482,6 +542,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
                     }
                     v.filter = filter;
                     v.settings = None;
+                    v.sends.screen = None;
                 }
             }
         });
@@ -490,6 +551,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
         tips::hint(ui, &row, t("sidebar.settings"), &["Mod", ","]);
         if row.clicked() && !on {
             v.query.clear();
+            v.sends.screen = None;
             v.settings = Some(SettingsScreen::over(settings));
         }
         let row = nav::row(ui, glyph::LOCK, t("sidebar.lock"), None, false, width, 0.0, nav::ROW_HEIGHT);
@@ -733,6 +795,10 @@ fn draw_pane(
         PaneAsk::Move(item, folder) => Some(VaultAsk::Move(item, folder)),
         PaneAsk::Delete => {
             v.delete = Some(DeleteConfirmState::new(item, picture.as_ref(), DeleteKind::ToTrash));
+            None
+        }
+        PaneAsk::Send => {
+            v.sends.compose(item);
             None
         }
         PaneAsk::AddTotp => {

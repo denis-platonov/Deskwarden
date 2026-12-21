@@ -35,6 +35,8 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5f-add-code", Some("Почта")),
     ("5g-delete", Some("Wi-Fi at home")),
     ("5h-trash", None),
+    ("5i-share", Some("GitHub")),
+    ("5j-shared", None),
     ("6-locked", None),
 ];
 
@@ -77,6 +79,11 @@ fn vault() -> MockServer {
         cipher("7", "Old router", &json!({ "reprompt": 0, "deletedDate": "2026-12-01T09:30:00.000000Z" })),
     ]);
     server.mock("GET", "/api/sync?excludeDomains=true").with_body(body.to_string()).expect_at_least(0).create();
+    let sends = json!({ "data": [
+        fixtures::send_row("s1", "GitHub", "2027-01-14T09:00:00.000Z"),
+        fixtures::send_row("s2", "Wi-Fi at home", "2026-12-24T18:00:00.000Z"),
+    ] });
+    server.mock("GET", "/api/sends").with_body(sends.to_string()).expect_at_least(0).create();
     server
 }
 
@@ -110,6 +117,10 @@ impl Demo {
                 self.window.open_item(item);
                 self.window.ask_to_delete_open_item();
             }
+            Some(("5i-share", Some(item))) => {
+                self.window.open_item(item);
+                self.window.share_open_item();
+            }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("5c-settings", _)) => self.window.open_settings(Page::General),
             Some(("5d-security", _)) => self.window.open_settings(Page::Security),
@@ -118,6 +129,7 @@ impl Demo {
                 self.window.open_settings(Page::Vault);
             }
             Some(("5h-trash", _)) => self.window.show_trash(),
+            Some(("5j-shared", _)) => self.window.show_shared(),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }
