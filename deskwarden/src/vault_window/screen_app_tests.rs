@@ -2171,12 +2171,23 @@ mod source_pins {
         // untouched and pass a test that used one.
         const TOKEN: &str = "fetch-test-session-token/9+x=";
 
-        // The verified CLI path `bw_job_command_in` refuses without. A path
-        // that does not exist and never will: nothing is executed, because
-        // the probe below refuses every spawn before `CreateProcess`.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // `real_send_list` picks its backend from process-wide state, and a
+        // `DirectRest` another test has installed would start no child at
+        // all. Every test that installs one holds this lock and clears it.
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
+
+        // The verified CLI path `bw_job_command_in` refuses without. It has
+        // to be a file that EXISTS, because `bw_command_in` refuses one that
+        // is gone. The slot is process-wide and first-wins, so this is the
+        // same empty file `bw_path`'s tests plant (its `fixture_exe`), one of
+        // which asserts that this path is the one recorded. Nothing is
+        // executed: the probe below refuses every spawn before
+        // `CreateProcess`.
+        let exe = std::env::temp_dir().join("deskwarden-test-first-bw.exe");
+        if !exe.exists() {
+            std::fs::write(&exe, b"").expect("a writable temp directory");
+        }
+        crate::bw_path::remember_verified_bw_exe(exe);
 
         let expected_job = crate::vault_window::send_fetch_thread::sends_job().map(|j| std::ptr::from_ref(j) as usize);
         assert!(
