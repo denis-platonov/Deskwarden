@@ -522,6 +522,7 @@ pub fn multi_account_availability() -> MultiAccountAvailability {
 
 #[cfg(test)]
 mod tests {
+    use super::fixtures::{fixture_exe, record_a_present_bw_exe};
     use super::*;
 
     /// A unique scratch directory, same `temp_dir()` + nanos pattern
@@ -559,42 +560,11 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// A real, empty file under the OS temp directory, planted so that
-    /// `bw_command_in`'s presence check -- added when a verified-then-deleted
-    /// CLI reached `Command::spawn` and came back as "The system cannot find
-    /// the path specified. (os error 3)" -- sees something to build against.
-    ///
-    /// Fixtures here used to be imaginary paths like `C:\deskwarden-test\...`.
-    /// They cannot be any more, and the verify-once slot is process-global, so
-    /// a single imaginary fixture anywhere in this module would be the one
-    /// every other test in it then reads back.
-    fn fixture_exe(which: &str) -> PathBuf {
-        let exe = std::env::temp_dir().join(format!("deskwarden-test-{which}-bw.exe"));
-        if !exe.exists() {
-            std::fs::write(&exe, b"").expect("a writable temp directory");
-        }
-        exe
-    }
-
     /// Guarantees a verified `bw.exe` is recorded, so the `bw_command*` tests
     /// exercise the `Some` arm rather than silently passing through the "no
     /// verified CLI" error.
-    ///
-    /// `remember_verified_bw_exe` is first-wins and idempotent, so calling it
-    /// here is safe however the test order falls out; the path it installs is
-    /// the same one the two tests below it already use.
     fn ensure_verified_exe() {
-        // **A file that really exists**, because `bw_command_in` now refuses
-        // to build a command for a path that is gone -- a verified-then-
-        // deleted CLI used to reach `Command::spawn` and come back as "The
-        // system cannot find the path specified. (os error 3)". A fixture
-        // pointing at an imaginary path would take that refusal instead and
-        // prove nothing about the env var it is actually testing.
-        //
-        // Planted under the OS temp directory and left there: it is an empty
-        // file, these tests share one process-global slot anyway, and a
-        // fixture that deleted itself would race the tests beside it.
-        remember_verified_bw_exe(fixture_exe("first"));
+        record_a_present_bw_exe();
         assert!(
             verified_bw_exe().is_some(),
             "a verified bw.exe was just recorded and did not stick"
@@ -1310,4 +1280,34 @@ mod tests {
         }
     }
 
+}
+
+/// The verified CLI every test in this crate records.
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use std::path::PathBuf;
+
+    /// A real, empty file under the OS temp directory.
+    ///
+    /// It has to be on disk, because [`super::bw_command_in`] refuses a
+    /// verified path that is gone. It is left there afterwards: a fixture
+    /// that deleted itself would race the tests beside it.
+    pub(crate) fn fixture_exe(which: &str) -> PathBuf {
+        let exe = std::env::temp_dir().join(format!("deskwarden-test-{which}-bw.exe"));
+        if !exe.exists() {
+            std::fs::write(&exe, b"").expect("a writable temp directory");
+        }
+        exe
+    }
+
+    /// Records a CLI that [`super::bw_command_in`] will build a command for.
+    ///
+    /// **Every test that needs one goes through here, never through a path of
+    /// its own.** The slot is process-wide and first-wins, so one test
+    /// recording an imaginary path decides the answer for all the others, and
+    /// one relying on a neighbour to have recorded a real one fails when it
+    /// is run alone.
+    pub(crate) fn record_a_present_bw_exe() {
+        super::remember_verified_bw_exe(fixture_exe("first"));
+    }
 }

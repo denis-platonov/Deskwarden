@@ -5082,11 +5082,7 @@ mod tests {
         use std::ffi::OsStr;
         use std::path::PathBuf;
 
-        // First-wins and idempotent, so this is safe beside `bw_path`'s own
-        // tests in the same process.
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let dir = PathBuf::from(r"C:\cfg\accounts\0123456789abcdef0123456789abcdef");
 
         let cmd = logout_command_in(Some(&dir)).expect("a verified exe was just recorded");

@@ -29990,12 +29990,9 @@ mod export_wiring {
         let _env = crate::backend_policy::fixtures::hold_the_env_lock();
 
         // `export_command` refuses outright unless startup recorded a
-        // signature-verified CLI. First-wins and idempotent, so this is safe
-        // however the test order falls out, and the path is a fiction nothing
-        // ever executes.
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // signature-verified CLI that is still on disk. The file is empty and
+        // nothing ever executes it.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let report = export_thread::pick_and_export(move || Some(destination), "session-token");
         let attempts = probe.attempts();
@@ -30158,9 +30155,7 @@ mod export_wiring {
     /// and a cancelled dialog runs nothing at all.
     #[test]
     fn a_cancelled_dialog_starts_no_child_and_a_refused_destination_starts_no_child() {
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let cancelled = export_thread::pick_and_export(|| None, "session-token");
@@ -33031,9 +33026,7 @@ mod export_wiring {
     /// would then be load-bearing for nothing.
     #[test]
     fn a_direct_rest_export_starts_no_child_process() {
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let temp = ExportTempDir::new("nochild");
         let destination = temp.join("vault.json");
 
@@ -37406,12 +37399,9 @@ mod send_delete_wiring {
         id: &str,
     ) -> (SendDeleteReport, Vec<crate::job_object::spawn_probe::Attempt>) {
         // `bw_job_command_in` refuses outright unless startup recorded a
-        // signature-verified CLI. First-wins and idempotent, so this is safe
-        // however the test order falls out, and the path is a fiction nothing
-        // ever executes.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // signature-verified CLI that is still on disk. The file is empty and
+        // nothing ever executes it.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let report =
             send_delete_thread::real_send_delete(id, "quarterly numbers", SESSION, SendRowOp::Delete);
@@ -37517,6 +37507,9 @@ mod send_delete_wiring {
              collapses onto the `None` control and asserts nothing",
         );
 
+        // The backend is read from process-wide state, so a `DirectRest`
+        // another test has installed would start no child here at all.
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
         let (report, attempts) = spawns_of_one_revoke("send-id-42");
 
         assert_eq!(
@@ -37651,9 +37644,10 @@ mod send_delete_wiring {
             "this process could not create a job object at all, so the job assertion below \
              collapses onto the `None` control and asserts nothing",
         );
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // The backend is read from process-wide state, so a `DirectRest`
+        // another test has installed would start no child here at all.
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let report = send_delete_thread::real_send_delete(
             "send-id-42",
@@ -39371,13 +39365,13 @@ mod send_create_wiring {
     fn spawns_of_one_create(
         plan: &crate::send::SendPlan,
     ) -> (SendCreateReport, Vec<crate::job_object::spawn_probe::Attempt>) {
+        // The backend is read from process-wide state, so a `DirectRest`
+        // another test has installed would start no child here at all.
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
         // `bw_job_command_in` refuses outright unless startup recorded a
-        // signature-verified CLI. First-wins and idempotent, so this is safe
-        // however the test order falls out, and the path is a fiction nothing
-        // ever executes.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // signature-verified CLI that is still on disk. The file is empty and
+        // nothing ever executes it.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let report = send_create_thread::real_send_create(plan, SESSION);
         let attempts = probe.attempts();
@@ -41839,18 +41833,16 @@ mod no_cli_on_the_direct_path_tests {
     /// Runs `action` with the given backend installed and the spawn recorder
     /// armed, and reports every child it tried to start.
     ///
-    /// `remember_verified_bw_exe` is first-wins and idempotent, and the path
-    /// is a fiction: without it the `bw serve` arm refuses before reaching
-    /// the spawn at all, which would make the positive controls below report
-    /// zero for a reason that has nothing to do with the backend.
+    /// The recorded CLI is an empty file nothing executes: without it the
+    /// `bw serve` arm refuses before reaching the spawn at all, which would
+    /// make the positive controls below report zero for a reason that has
+    /// nothing to do with the backend.
     fn spawns_under(
         env: crate::backend_policy::BackendEnv,
         action: impl FnOnce(),
     ) -> Vec<Attempt> {
         let _guard = crate::backend_policy::fixtures::hold_the_env_lock();
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         assert!(
             crate::backend_policy::install_env(env),
             "the fixture environment was refused, so this test would have measured the \

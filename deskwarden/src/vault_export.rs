@@ -1294,12 +1294,8 @@ mod tests {
 
         // Unit tests never run `main`'s startup check, so `bw_command` would
         // otherwise refuse and leave every assertion below unreached. Record
-        // a fake verified path first -- the same idiom `bw_path`'s and
-        // `login_ui`'s tests already use, and safe to repeat because
-        // `remember_verified_bw_exe` is first-wins: whichever test gets there
-        // first, the recorded path is a `...\bw.exe` and no real binary is
-        // involved. Nothing here spawns anything.
-        crate::bw_path::remember_verified_bw_exe(PathBuf::from(r"C:\deskwarden-test\first\bw.exe"));
+        // the shared empty file first. Nothing here spawns anything.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let cmd = export_command(&plan, TOKEN)
             .expect("a verified path was just recorded, so `bw_command` must hand back a command");
 
@@ -1855,12 +1851,9 @@ mod tests {
     /// what is being asserted. What is asserted is the recorded value.
     fn job_reaching_the_spawn(job: Arc<Option<KillOnCloseJob>>) -> Vec<Option<usize>> {
         // `export_command` refuses outright unless startup recorded a
-        // signature-verified CLI. First-wins and idempotent, so this is safe
-        // however the test order falls out, and the path is a fiction that is
-        // never executed.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // signature-verified CLI that is still on disk. The file is empty and
+        // is never executed.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let temp = TempDir::new("spawnseam");
         let plan = plan_in(temp.path(), "vault.json");

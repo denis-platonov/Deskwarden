@@ -2171,12 +2171,15 @@ mod source_pins {
         // untouched and pass a test that used one.
         const TOKEN: &str = "fetch-test-session-token/9+x=";
 
-        // The verified CLI path `bw_job_command_in` refuses without. A path
-        // that does not exist and never will: nothing is executed, because
-        // the probe below refuses every spawn before `CreateProcess`.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // `real_send_list` picks its backend from process-wide state, and a
+        // `DirectRest` another test has installed would start no child at
+        // all. Every test that installs one holds this lock and clears it.
+        let _env = crate::backend_policy::fixtures::hold_the_env_lock();
+
+        // The verified CLI path `bw_job_command_in` refuses without. Nothing
+        // is executed: the probe below refuses every spawn before
+        // `CreateProcess`.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
 
         let expected_job = crate::vault_window::send_fetch_thread::sends_job().map(|j| std::ptr::from_ref(j) as usize);
         assert!(
@@ -6580,12 +6583,10 @@ mod frame_promptness {
         // did not actually hand over.
         let arrived = outcome.send_list_sessions.into_iter().next().expect("counted above");
 
-        // The verified CLI path `bw_job_command_in` refuses without. A path
-        // that does not exist and never will: nothing is executed, because
-        // the probe below refuses every spawn before `CreateProcess`.
-        crate::bw_path::remember_verified_bw_exe(std::path::PathBuf::from(
-            r"C:\deskwarden-test\first\bw.exe",
-        ));
+        // The verified CLI path `bw_job_command_in` refuses without. Nothing
+        // is executed: the probe below refuses every spawn before
+        // `CreateProcess`.
+        crate::bw_path::fixtures::record_a_present_bw_exe();
         let probe = crate::job_object::spawn_probe::SpawnProbe::arm();
         let refused = crate::send::cli_send_list(None, None, &arrived);
         // Plain strings, deliberately: the recorded type belongs to
