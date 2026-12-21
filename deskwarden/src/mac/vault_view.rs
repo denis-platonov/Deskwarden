@@ -173,6 +173,7 @@ impl VaultScreen {
     /// Sends from the server.
     pub fn show_shared(&mut self) {
         self.settings = None;
+        self.sends.composer = None;
         self.query.clear();
         self.sends.screen = Some(SharedScreen::default());
     }
@@ -185,6 +186,15 @@ impl VaultScreen {
         if self.open.as_ref().is_some_and(|o| self.located(&o.id).is_none()) {
             self.open = None;
         }
+    }
+
+    /// Opens the item called `name` out of the whole vault, leaving any page
+    /// over the list for it.
+    pub fn open_named(&mut self, name: &str) {
+        self.settings = None;
+        self.sends.screen = None;
+        self.filter = ListFilter::All;
+        self.open = self.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
     }
 
     /// Shows the Trash in the list, as the rail's row does. The window reads
@@ -335,10 +345,12 @@ pub fn draw(
     let pane = Rect::from_min_max(list.right_top(), full.max);
     ui.painter().rect_filled(rail, CornerRadius::ZERO, SidebarPalette::of(tokens::sidebar_style(ui.ctx())).bg);
     ui.painter().rect_filled(bar, CornerRadius::ZERO, p.card);
-    ui.painter().rect_filled(list, CornerRadius::ZERO, p.list_bg);
+    // The Shared page is one sheet across both columns: no list behind it.
+    let columns = v.sends.screen.is_none();
+    ui.painter().rect_filled(list, CornerRadius::ZERO, if columns { p.list_bg } else { p.window_bg });
     ui.painter().rect_filled(pane, CornerRadius::ZERO, p.window_bg);
     ui.painter().hline(right.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.hairline));
-    if v.settings.is_none() {
+    if v.settings.is_none() && columns {
         ui.painter().vline(list.right() - 0.5, list.y_range(), Stroke::new(1.0, p.hairline));
     }
     look::title_bar(ui, full);

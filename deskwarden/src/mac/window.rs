@@ -26,7 +26,7 @@ use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTol
 use crate::shared_view::SharedSends;
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
-use crate::vault_view::{self, OpenItem, Sync, VaultAsk, VaultScreen};
+use crate::vault_view::{self, Sync, VaultAsk, VaultScreen};
 
 /// How often an unlocked window looks at the time, at the least. The Mac's
 /// sleep does not count towards egui's own timers, so this bounds how long a
@@ -170,8 +170,7 @@ impl MacWindow {
     /// for it as picking it in the list does.
     pub fn open_item(&mut self, name: &str) {
         if let MacScreen::Vault(v) = &mut self.screen {
-            v.settings = None;
-            v.open = v.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
+            v.open_named(name);
         }
     }
 
@@ -653,6 +652,7 @@ impl eframe::App for MacWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vault_view::OpenItem;
     use crate::clip::tests::{over, TestBoard};
     use crate::session::tests::{vault_server, PASSWORD};
     use deskwarden_core::at_rest::TEST_AT_REST;
@@ -1291,6 +1291,33 @@ mod tests {
         run.frame(vec![esc]);
         run.settle();
         assert!(run.sees("Ordinary"), "Esc did not leave the Shared page");
+    }
+
+    /// How many full-height upright lines the window draws: the edge between
+    /// the list and the open item.
+    fn dividers(run: &mut TestWindow) -> usize {
+        run.time += 0.1;
+        let input = egui::RawInput {
+            time: Some(run.time),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            ..Default::default()
+        };
+        let window = &mut run.window;
+        let output = run.ctx.run_ui(input, |ui| window.draw(ui));
+        let upright = |s: &Shape| {
+            matches!(s, Shape::LineSegment { points: [a, b], .. } if a.x == b.x && (a.y - b.y).abs() > SIZE.y / 2.0)
+        };
+        output.shapes.iter().filter(|s| upright(&s.shape)).count()
+    }
+
+    #[test]
+    fn the_shared_page_has_no_list_edge_running_through_it() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        with_a_send(&mut run);
+        assert_eq!(dividers(&mut run), 1, "control: the vault draws the edge");
+        run.click(t("sidebar.sends"));
+        idle(&mut run);
+        assert_eq!(dividers(&mut run), 0);
     }
 
     #[test]
