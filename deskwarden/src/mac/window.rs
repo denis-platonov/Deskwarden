@@ -165,9 +165,11 @@ impl MacWindow {
         matches!(self.screen, MacScreen::Vault(_))
     }
 
-    /// Opens the item called `name` in the right-hand pane.
+    /// Opens the item called `name` in the right-hand pane, leaving Settings
+    /// for it as picking it in the list does.
     pub fn open_item(&mut self, name: &str) {
         if let MacScreen::Vault(v) = &mut self.screen {
+            v.settings = None;
             v.open = v.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
         }
     }
@@ -1243,6 +1245,18 @@ mod tests {
         idle(&mut run);
         assert!(run.sees("The server didn't take the change, so nothing changed."));
         assert!(run.sees(t("delete.confirm_trash")), "the question closed on a refusal");
+    }
+
+    #[test]
+    fn the_rail_leaves_out_kinds_with_nothing_in_them() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        assert!(run.sees(t("sidebar.cards")) && run.sees(t("sidebar.trash")), "the design's rows are always there");
+        assert!(!run.sees(t("sidebar.identities")) && !run.sees(t("sidebar.ssh_keys")));
+        let mut run = TestWindow::unlocked(&[fixtures::cipher("s", "Server", &serde_json::json!({
+            "reprompt": 0, "type": 5, "login": null,
+            "sshKey": { "privateKey": fixtures::enc("k"), "publicKey": fixtures::enc("p"), "keyFingerprint": fixtures::enc("f") }
+        }))]);
+        assert!(run.sees(t("sidebar.ssh_keys")), "a kind with an item in it is left out");
     }
 
     #[test]

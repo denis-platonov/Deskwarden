@@ -267,6 +267,9 @@ const RAIL: [(&str, &str, ListFilter); 7] = [
     ("sidebar.ssh_keys", glyph::SSH, ListFilter::Kind(ItemKind::SshKey)),
 ];
 
+/// The rows the rail leaves out while they hold nothing.
+const OPTIONAL: [ListFilter; 2] = [ListFilter::Kind(ItemKind::Identity), ListFilter::Kind(ItemKind::SshKey)];
+
 fn search_id() -> Id {
     Id::new("mac-search")
 }
@@ -435,8 +438,15 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings) -> Option<Va
         ScrollArea::vertical().auto_shrink(false).max_height(room).show(ui, |ui| {
             nav::section_label(ui, &t("sidebar.section_vault").to_uppercase(), true);
             for (key, mark, filter) in &RAIL {
-                let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
+                let count = v.entries.iter().filter(|e| filter.takes(e)).count();
                 let on = v.settings.is_none() && v.filter == *filter;
+                // As on Windows: the kinds the design does not draw stay out
+                // of sight while they hold nothing, so the rail keeps its
+                // length and the folders stay in view.
+                if count == 0 && !on && OPTIONAL.contains(filter) {
+                    continue;
+                }
+                let count = count.to_string();
                 if nav::row(ui, mark, t(key), Some(&count), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
                     leave_trash(v);
                     v.filter = filter.clone();
