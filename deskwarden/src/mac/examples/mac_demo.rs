@@ -32,6 +32,9 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5c-settings", None),
     ("5d-security", None),
     ("5e-dark-vault", None),
+    ("5f-add-code", Some("Почта")),
+    ("5g-delete", Some("Wi-Fi at home")),
+    ("5h-trash", None),
     ("6-locked", None),
 ];
 
@@ -71,6 +74,7 @@ fn vault() -> MockServer {
             "type": 2, "reprompt": 0, "login": null, "notes": enc("The router is behind the books."),
             "secureNote": { "type": 0 }
         })),
+        cipher("7", "Old router", &json!({ "reprompt": 0, "deletedDate": "2026-12-01T09:30:00.000000Z" })),
     ]);
     server.mock("GET", "/api/sync?excludeDomains=true").with_body(body.to_string()).expect_at_least(0).create();
     server
@@ -97,6 +101,15 @@ impl Demo {
                 self.window.open_item(item);
                 self.window.edit_open_item();
             }
+            Some(("5f-add-code", Some(item))) => {
+                self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Light, SidebarStyle::Navy));
+                self.window.open_item(item);
+                self.window.add_code_to_open_item("JBSW Y3DP EHPK 3PXP");
+            }
+            Some(("5g-delete", Some(item))) => {
+                self.window.open_item(item);
+                self.window.ask_to_delete_open_item();
+            }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("5c-settings", _)) => self.window.open_settings(Page::General),
             Some(("5d-security", _)) => self.window.open_settings(Page::Security),
@@ -104,6 +117,7 @@ impl Demo {
                 self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Dark, SidebarStyle::Light));
                 self.window.open_settings(Page::Vault);
             }
+            Some(("5h-trash", _)) => self.window.show_trash(),
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }

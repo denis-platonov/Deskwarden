@@ -72,6 +72,8 @@ impl MacWindow {
     /// settings in a file beside it; `None` remembers nothing.
     pub fn new(ctx: &egui::Context, store: Option<PathBuf>, clip: Clip, touch: TouchId) -> Self {
         look::apply(ctx);
+        // The form here takes a pasted key; there is no screen scan yet.
+        deskwarden_ui::vault_window::detail::install_add_2fa_detail(ctx, ADD_CODE_DETAIL);
         let settings_file = store.as_ref().map(|path| path.with_file_name(SETTINGS_FILE_NAME));
         let settings = load_settings(settings_file.as_deref());
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
@@ -179,6 +181,29 @@ impl MacWindow {
                     open.mode = crate::pane::PaneMode::Edit(Box::new(draft));
                 }
             }
+        }
+    }
+
+    /// Shows the Trash, as the rail's row does.
+    pub fn show_trash(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.look_in_trash();
+            v.sync = Sync::Busy;
+            self.worker.ask(WorkerAsk::Trash(TrashStep::Read));
+        }
+    }
+
+    /// Asks whether to delete the open item, as its Delete does.
+    pub fn ask_to_delete_open_item(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.ask_to_delete();
+        }
+    }
+
+    /// Opens the add-a-code form on the open login, with `key` typed in.
+    pub fn add_code_to_open_item(&mut self, key: &str) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.add_code(key);
         }
     }
 
@@ -329,18 +354,32 @@ impl MacWindow {
                 }
             }
             (WorkerTold::Saved(vault), MacScreen::Vault(v)) => {
-                // The saved item is read back from the server, so the form
-                // closes on what the vault now holds.
+                self.say = Some("Saved".into());
                 if let Some(open) = &mut v.open {
                     open.saving = false;
-                    open.mode = crate::pane::PaneMode::Read;
+                    if std::mem::take(&mut open.code_write) {
+                        // Only the code was written. An edit form underneath
+                        // is told, or its next Save would clear it again.
+                        open.totp = None;
+                        let seed = vault.items.iter().find(|i| i.id == open.id).and_then(|i| i.login.as_ref());
+                        let seed = seed.and_then(|l| l.totp.as_deref()).map_or("", |s| s.as_str());
+                        if let crate::pane::PaneMode::Edit(draft) = &mut open.mode {
+                            draft.adopt_totp(seed);
+                        }
+                        self.say = Some(deskwarden_ui::totp_form::saved_toast().into());
+                    } else {
+                        // The saved item is read back from the server, so the
+                        // form closes on what the vault now holds.
+                        open.mode = crate::pane::PaneMode::Read;
+                    }
                 }
                 v.replace(vault);
-                self.say = Some("Saved".into());
             }
             (WorkerTold::SaveFailed(why), MacScreen::Vault(v)) => {
+                // A code that was not taken stays in its form, to try again.
                 if let Some(open) = &mut v.open {
                     open.saving = false;
+                    open.code_write = false;
                 }
                 self.say = Some(why);
             }
@@ -505,6 +544,9 @@ impl MacWindow {
         splash::host(ui.ctx(), full, self.opening, false);
     }
 }
+
+/// What the details screen's Add 2FA row says under its title on the Mac.
+const ADD_CODE_DETAIL: &str = "Paste the key a site shows beside its QR code";
 
 /// What `file` holds. Where nothing has been chosen yet, the theme is macOS's
 /// own.
@@ -1070,6 +1112,95 @@ mod tests {
         assert!(!touch.holds_a_login());
         run.settle();
         assert!(run.sees("Set up from the lock screen"));
+    }
+
+    fn no_code() -> serde_json::Value {
+        let mut cipher = fixtures::cipher("n", "No code yet", &serde_json::json!({ "reprompt": 0 }));
+        cipher["login"]["totp"] = serde_json::Value::Null;
+        cipher
+    }
+
+    /// Types `text` into whatever has the keyboard.
+    fn type_text(run: &mut TestWindow, text: &str) {
+        run.frame(vec![egui::Event::Text(text.into())]);
+        run.settle();
+    }
+
+    #[test]
+    fn a_pasted_key_is_checked_by_its_live_code_and_written_to_the_item() {
+        let mut run = TestWindow::unlocked(&[no_code()]);
+        run._server.mock("GET", "/api/ciphers/n").with_body(no_code().to_string()).expect_at_least(0).create();
+        let put = run
+            ._server
+            .mock("PUT", "/api/ciphers/n")
+            .match_body(deskwarden_core::test_http::Matcher::Regex("\"totp\":\"2\\.".into()))
+            .with_body(no_code().to_string())
+            .create();
+        run.click("No code yet");
+        assert!(run.sees(ADD_CODE_DETAIL), "the row still offers a screen scan");
+        run.click(ADD_CODE_DETAIL);
+        assert!(run.open_of().totp.is_some(), "the form did not open");
+        assert!(run.sees(t("totp.cancel")));
+        let field = run.place("JBSW Y3DP EHPK 3PXP").center();
+        run.click_at(field);
+        type_text(&mut run, "JBSW Y3DP EHPK 3PXP");
+        assert!(run.sees(deskwarden_ui::totp_form::draw::code_now()), "a good key showed no live code");
+        run.click(t("totp.save"));
+        idle_save(&mut run);
+        put.assert();
+        assert!(run.open_of().totp.is_none(), "the form stayed after the save");
+    }
+
+    #[test]
+    fn cancel_and_esc_close_the_form_with_nothing_written() {
+        let mut run = TestWindow::unlocked(&[no_code()]);
+        run.click("No code yet");
+        run.click(ADD_CODE_DETAIL);
+        run.click(t("totp.cancel"));
+        assert!(run.open_of().totp.is_none(), "Cancel left the form open");
+        run.click(ADD_CODE_DETAIL);
+        let esc = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        run.frame(vec![esc]);
+        run.settle();
+        assert!(run.window.screen_open().is_some(), "Esc closed the item under the form");
+        assert!(run.open_of().totp.is_none(), "Esc left the form open");
+    }
+
+    #[test]
+    fn a_code_added_from_the_edit_form_leaves_it_open_and_holding_the_code() {
+        let mut run = TestWindow::unlocked(&[no_code()]);
+        run.click("No code yet");
+        run.click(t("detail.edit"));
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        let open = v.open.as_mut().expect("open");
+        open.totp = Some(deskwarden_ui::totp_form::TotpForm::opening("n", "No code yet", false));
+        open.code_write = true;
+        let mut vault = v.vault.clone();
+        vault.items[0].login.as_mut().unwrap().totp =
+            Some(Zeroizing::new("otpauth://totp/?secret=JBSWY3DPEHPK3PXP".into()));
+        run.tell(WorkerTold::Saved(vault));
+        let open = run.open_of();
+        assert!(open.totp.is_none(), "the form stayed open");
+        let crate::pane::PaneMode::Edit(draft) = &open.mode else { panic!("the edit form closed") };
+        let item = draft.apply_to(&match &run.window.screen {
+            MacScreen::Vault(v) => v.vault.items[0].clone(),
+            _ => unreachable!(),
+        });
+        assert!(
+            item.login.and_then(|l| l.totp).is_some_and(|s| s.contains("JBSWY3DPEHPK3PXP")),
+            "the edit form's next save would clear the code"
+        );
+    }
+
+    fn idle_save(run: &mut TestWindow) {
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_none_or(|o| !o.saving)));
+        run.settle();
     }
 
     fn trashed() -> serde_json::Value {

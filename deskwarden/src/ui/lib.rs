@@ -28,6 +28,7 @@ pub mod kit;
 pub mod settings_screen;
 pub mod theme;
 pub mod theme_watch;
+pub mod totp_form;
 pub mod vault_window;
 
 #[cfg(any(test, feature = "test-support"))]

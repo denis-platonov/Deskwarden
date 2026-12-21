@@ -4,7 +4,7 @@
 
 use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::settings::Settings;
-use deskwarden_core::vault_bridge::{reprompt_protected, ItemKind, VaultItem};
+use deskwarden_core::vault_bridge::{may_edit, reprompt_protected, ItemKind, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_ui::app_names::AppIdentityCache;
 use deskwarden_ui::breach::BreachCache;
@@ -16,6 +16,7 @@ use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
 use deskwarden_ui::kit::{auth, avatar, card, controls, item_row, motion, nav, select, tips, toast};
 use deskwarden_ui::theme;
+use deskwarden_ui::totp_form::{self, FormAction, TotpForm};
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, Frame, Id, Key, Margin, Modifiers, Rect, ScrollArea,
     Sense, Stroke, StrokeKind, Ui, Vec2,
@@ -87,6 +88,11 @@ pub struct OpenItem {
     reveal: bool,
     pub checking: bool,
     pub trouble: Option<String>,
+    /// The form adding a one-time code to it, while it is open.
+    pub totp: Option<TotpForm>,
+    /// The save on its way is that form's: it writes the code and nothing
+    /// else, and an edit form open underneath stays open.
+    pub code_write: bool,
 }
 
 impl Drop for OpenItem {
@@ -129,6 +135,8 @@ impl OpenItem {
             reveal: false,
             checking: false,
             trouble: None,
+            totp: None,
+            code_write: false,
         }
     }
 }
@@ -161,6 +169,31 @@ impl VaultScreen {
         if self.open.as_ref().is_some_and(|o| self.located(&o.id).is_none()) {
             self.open = None;
         }
+    }
+
+    /// Shows the Trash in the list, as the rail's row does. The window reads
+    /// it from the server.
+    pub fn look_in_trash(&mut self) {
+        leave_trash(self);
+        self.open = None;
+        self.settings = None;
+        self.filter = ListFilter::Trash;
+    }
+
+    /// Asks whether to move the open item to the Trash, as its Delete does.
+    pub fn ask_to_delete(&mut self) {
+        let item = self.open.as_ref().and_then(|o| find(&self.vault, &o.id));
+        self.delete = item.map(|item| DeleteConfirmState::new(item, None, DeleteKind::ToTrash));
+    }
+
+    /// Opens the form adding a one-time code to the open login, with `key`
+    /// typed into it.
+    pub fn add_code(&mut self, key: &str) {
+        let Some(open) = self.open.as_mut() else { return };
+        let Some(item) = find(&self.vault, &open.id).filter(|i| i.login.is_some() && may_edit(i)) else { return };
+        let mut form = TotpForm::opening(&item.id, &item.name, totp_form::item_has_code(item));
+        form.typed = Zeroizing::new(key.to_string());
+        open.totp = Some(form);
     }
 
     /// Where the item with `id` is: in the vault, or in the Trash (true).
@@ -266,7 +299,8 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    if v.delete.is_none() && ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
+    let asking = v.delete.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
+    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && v.settings.take().is_none() {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -327,6 +361,9 @@ pub fn draw(
     if let Some(asked) = draw_delete(ui.ctx(), v) {
         ask = Some(asked);
     }
+    if let Some(asked) = draw_add_code(ui.ctx(), v) {
+        ask = Some(asked);
+    }
     toast::paint(ui.ctx());
     ask
 }
@@ -348,6 +385,39 @@ fn draw_delete(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
             v.delete = None;
             None
         }
+        _ => None,
+    }
+}
+
+/// The form adding a one-time code, while it is open. Save writes the item as
+/// the vault holds it now, with only its code changed.
+fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let open = v.open.as_mut()?;
+    let form = open.totp.as_mut()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    match totp_form::draw_form_modal(ctx, form, now) {
+        FormAction::Save if !open.saving => {
+            let uri = totp_form::uri_to_write(form)?;
+            // Gone since the form opened: it closes with nothing written.
+            let Some(mut item) = find(&v.vault, &form.item_id).cloned() else {
+                open.totp = None;
+                return None;
+            };
+            item.login.get_or_insert_with(Default::default).totp = Some(Zeroizing::new(uri.to_string()));
+            open.saving = true;
+            open.code_write = true;
+            Some(VaultAsk::Save(item))
+        }
+        FormAction::Back | FormAction::Cancel if !open.saving => {
+            open.totp = None;
+            None
+        }
+        FormAction::CopyCode => {
+            totp_form::code_to_copy(form, now).map(|code| VaultAsk::Copy(totp_form::copied_label(None).into(), code))
+        }
+        FormAction::CopyField(field) => totp_form::field_to_copy(form, field)
+            .map(|value| VaultAsk::Copy(totp_form::copied_label(Some(field)).into(), value)),
         _ => None,
     }
 }
@@ -653,6 +723,12 @@ fn draw_pane(
         PaneAsk::Move(item, folder) => Some(VaultAsk::Move(item, folder)),
         PaneAsk::Delete => {
             v.delete = Some(DeleteConfirmState::new(item, picture.as_ref(), DeleteKind::ToTrash));
+            None
+        }
+        PaneAsk::AddTotp => {
+            if item.login.is_some() && may_edit(item) {
+                open.totp = Some(TotpForm::opening(&item.id, &item.name, totp_form::item_has_code(item)));
+            }
             None
         }
         PaneAsk::Open(url) => Some(VaultAsk::Open(url)),

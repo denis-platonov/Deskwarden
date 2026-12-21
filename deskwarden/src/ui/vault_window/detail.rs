@@ -8103,6 +8103,22 @@ pub fn add_2fa_row_detail() -> &'static str {
     crate::i18n::t("detail.add_2fa_row_detail")
 }
 
+fn add_2fa_detail_id() -> egui::Id {
+    egui::Id::new("detail-add-2fa-detail")
+}
+
+/// What the Add 2FA row says under its title in `ctx`, for an app whose form
+/// is reached another way than [`add_2fa_row_detail`]'s scan. The Mac's has
+/// no scan yet: its form takes a pasted key.
+pub fn install_add_2fa_detail(ctx: &egui::Context, words: &'static str) {
+    ctx.data_mut(|d| d.insert_temp(add_2fa_detail_id(), words));
+}
+
+/// [`add_2fa_row_detail`], unless the app said otherwise for `ctx`.
+fn add_2fa_detail_in(ctx: &egui::Context) -> &'static str {
+    ctx.data(|d| d.get_temp::<&'static str>(add_2fa_detail_id())).unwrap_or_else(add_2fa_row_detail)
+}
+
 /// Spec 3.3's Add 2FA row, for a login with no code: the scan tile, the two
 /// lines and a chevron; the whole row opens the add-a-code card.
 fn add_2fa_row(ui: &mut egui::Ui, action: &mut DetailAction) {
@@ -8110,7 +8126,9 @@ fn add_2fa_row(ui: &mut egui::Ui, action: &mut DetailAction) {
     let p = tokens::palette(ui.ctx());
     let ctx = ui.ctx().clone();
     let title = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::ROW_TITLE, add_2fa_row_title(), p.blue_deep)));
-    let detail = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::SUBTITLE, add_2fa_row_detail(), p.text_faint)));
+    // Read before the fonts are: both lock the context.
+    let words = add_2fa_detail_in(&ctx);
+    let detail = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::SUBTITLE, words, p.text_faint)));
     let column_h = title.size().y + 2.0 + detail.size().y;
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), 32.0 + column_h.max(42.0)),
