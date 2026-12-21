@@ -13,6 +13,7 @@
 
 pub mod auth_view;
 pub mod clip;
+pub mod health_view;
 pub mod icons;
 pub mod items;
 pub mod look;

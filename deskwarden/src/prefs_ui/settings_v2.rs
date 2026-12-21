@@ -551,7 +551,7 @@ mod tests {
             (prefs::clipboard_master_label(), "clipboard clearing"),
             (prefs::clipboard_on_lock_label(), "clear on lock"),
             (prefs::breach_label(), "breach check"),
-            (prefs::scan_button_text(), "breach scan"),
+            (deskwarden_ui::settings_screen::scan::scan_button_text(), "breach scan"),
             (prefs::fetch_icons_label(), "site icons"),
             (prefs::direct_icons_label(), "direct icons"),
             (prefs::lan_tls_label(), "lan tls"),

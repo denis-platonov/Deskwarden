@@ -5,13 +5,17 @@
 use deskwarden_core::i18n::t;
 use deskwarden_core::look::{SidebarStyle, TextSize, ThemeChoice};
 use deskwarden_core::settings::{clamp_sync_poll_minutes, Settings};
+use deskwarden_core::vault_bridge::VaultItem;
+use deskwarden_ui::breach_scan::{ScanPanel, ScanStage};
 use deskwarden_ui::kit::card::row_rule;
 use deskwarden_ui::settings_screen::rows::{
     self, button_row, card, control_row_tip, group, interval_row, segment_row, switch_row, value_row, IntervalEntry,
     STEPPER_STEP_WIDTH, STEPPER_VALUE_WIDTH,
 };
-use deskwarden_ui::settings_screen::{self, NavAnswer, Page};
+use deskwarden_ui::settings_screen::{self, scan, NavAnswer, Page};
 use eframe::egui::Ui;
+
+use crate::health_view::{now_unix_millis, Health};
 
 /// The pages with something on them here.
 pub const PAGES: [Page; 5] = [Page::General, Page::Security, Page::Vault, Page::Account, Page::About];
@@ -79,7 +83,15 @@ fn on_mac(words: &str) -> String {
 }
 
 /// Draws the screen over `ui`'s rect. Switches write into `settings` at once.
-pub fn draw(ui: &mut Ui, screen: &mut SettingsScreen, settings: &mut Settings, who: &Who<'_>) -> Option<SettingsAsk> {
+/// The breach scan runs in `health`, over `items`.
+pub fn draw(
+    ui: &mut Ui,
+    screen: &mut SettingsScreen,
+    settings: &mut Settings,
+    who: &Who<'_>,
+    health: &mut Health,
+    items: &[VaultItem],
+) -> Option<SettingsAsk> {
     let mut back = false;
     let mut asked = None;
     let mut page = screen.page;
@@ -92,7 +104,10 @@ pub fn draw(ui: &mut Ui, screen: &mut SettingsScreen, settings: &mut Settings, w
         |_, answer| back = answer == NavAnswer::Back,
         |ui, screen, page| match *page {
             Page::General => general(ui, settings),
-            Page::Security => asked = security(ui, screen, settings, who.touch),
+            Page::Security => {
+                asked = security(ui, screen, settings, who.touch);
+                breaches(ui, settings, health, items);
+            }
             Page::Vault => vault(ui, settings),
             Page::Account => account(ui, screen, settings, who),
             _ => asked = about(ui),
@@ -177,13 +192,24 @@ fn security(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, touch: T
             interval_row(ui, &mut screen.interval, &mut s.clear_clipboard_seconds, on);
         });
     });
+    asked
+}
+
+/// The automatic check's switch, and the one button that checks the whole
+/// vault at once.
+fn breaches(ui: &mut Ui, s: &mut Settings, health: &mut Health, items: &[VaultItem]) {
     group(ui, Some(t("settings.group_breaches")), |ui| {
         card(ui, |ui| {
             let (title, sub) = (t("prefs.breach_label"), t("prefs.breach_sub"));
             switch_row(ui, title, sub, &on_mac(t("prefs.breach_tip")), &mut s.check_breaches, true);
         });
+        if scan::draw(ui, health.scan.stage(), &health.history, &on_mac(scan::scan_idle_tip())) {
+            match &health.with {
+                Some(with) => health.scan.begin_scan_of(items, with, now_unix_millis()),
+                None => health.scan = ScanPanel::parked(ScanStage::Unavailable),
+            }
+        }
     });
-    asked
 }
 
 fn vault(ui: &mut Ui, s: &mut Settings) {
@@ -280,7 +306,7 @@ mod tests {
 
     #[test]
     fn no_row_calls_this_computer_a_pc() {
-        for words in [t("prefs.fetch_icons_tip"), t("prefs.direct_icons_tip"), t("prefs.breach_tip")] {
+        for words in [t("prefs.fetch_icons_tip"), t("prefs.direct_icons_tip"), t("prefs.breach_tip"), scan::scan_idle_tip()] {
             assert!(words.contains("PC"), "control: {words}");
             assert!(!on_mac(words).contains("PC"), "{words}");
         }
