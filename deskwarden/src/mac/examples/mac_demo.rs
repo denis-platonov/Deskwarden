@@ -15,6 +15,7 @@ use deskwarden_core::test_http::MockServer;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_mac::desktop::Desktop;
 use deskwarden_mac::dialogs::{Dialogs, Pick};
+use deskwarden_mac::fill::Target;
 use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
 use deskwarden_ui::settings_screen::Page;
 use eframe::egui;
@@ -44,6 +45,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5k-health", None),
     ("5l-import-export", None),
     ("5m-import", None),
+    ("5n-fill", None),
     ("6-locked", None),
 ];
 
@@ -283,6 +285,10 @@ impl Demo {
             Some(("5k-health", _)) => self.window.show_health(),
             Some(("5l-import-export", _)) => self.window.open_settings(Page::ImportExport),
             Some(("5m-import", _)) => self.window.open_import(),
+            Some(("5n-fill", _)) => {
+                let (app, title) = ("GitHub Desktop".into(), "Sign in to GitHub".into());
+                self.window.start_filling(Target { pid: 0, app, browser: false, title, window: None }, true);
+            }
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
         }

@@ -114,7 +114,13 @@ Each is one Windows module today; each gets a macOS twin.
   - Sleep and the screen lock each have their switch and follow Windows' rules, the idle switch included. The CI demo hides the real app, reports each to it and fails unless it locks while hidden.
   - Two shortcuts, in `settings.json` beside Windows' five: `open` (Control+Option+D) and `lock` (unset). Their controls moved to `deskwarden-ui/settings_screen/chords`. No default uses Cmd+Shift+F, which editors use to search a project; decide the Fill shortcut again with M5.
   - Opening at login is off until asked for, is macOS's own answer each time, and starts with no window. **Only the owner's Mac can prove a login.** Hiding from screen sharing is still to come.
-  - **Left out until they work:** languages, hiding from screen sharing, live updates, autofill, updates.
+- **M5a, 2026-12-21: the Fill shortcut types a login into another app.** Control+Option+B, `settings.json`'s `picker` as on Windows, or the menu bar. The app in front is noted, this window comes forward with the logins that look like that app's (or all, or a search), and the chosen one is typed once that app is back in front.
+  - Shared with Windows: which values a login offers and their plan (`core/fill_choice`), the runner that looks again before every step (`key_plan::run`), the ranking (`core/app_candidates`) and reading an address (`core/page_address`).
+  - The keys go to the app's own process (`CGEventPostToPid`), so they cannot land in another app; before each step the app must still be in front with the same focused window.
+  - A login that asks for the master password again asks before it is typed. Until macOS allows Accessibility the screen says where to switch it on. **An unsigned build loses that permission with every new version**, until M7 signs it.
+  - CI types a login into TextEdit on each Mac and reads it back, where the machine allows typing.
+  - **Next in M5:** the website a browser is showing, filling fields without typing, a small panel in place of the whole window, app matches saved on an item, and saying so when an app's secure input refuses the keys.
+  - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 
 ## What will differ on macOS

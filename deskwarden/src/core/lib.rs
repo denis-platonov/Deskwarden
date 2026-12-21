@@ -15,6 +15,7 @@ pub mod accounts;
 /// test asks. It is only a `GlobalAlloc`: a test binary declares it global.
 #[cfg(any(test, feature = "test-support"))]
 pub mod allocator_probe;
+pub mod app_candidates;
 pub mod app_match;
 /// Which copy of the app this is, and where its files are.
 pub mod app_profile;
@@ -29,6 +30,7 @@ pub mod chord;
 pub mod daemon_link;
 pub mod direct_login;
 pub mod favicon;
+pub mod fill_choice;
 pub mod fill_recall;
 pub mod fill_shortcut;
 pub mod fill_stats;
@@ -50,6 +52,7 @@ pub mod logging;
 pub mod look;
 pub mod multi_account;
 pub mod otpauth;
+pub mod page_address;
 pub mod password_gen;
 pub mod password_strength;
 pub mod receive_history;

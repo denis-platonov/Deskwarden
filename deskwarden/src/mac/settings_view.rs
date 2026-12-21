@@ -53,7 +53,7 @@ pub struct Who<'a> {
     /// `None` leaves the row out: there is nothing here to ask.
     pub at_login: Option<AtLogin>,
     /// Which shortcuts macOS accepted, in [`AnyApp::ALL`]'s order.
-    pub works: [bool; 2],
+    pub works: [bool; AnyApp::COUNT],
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -319,7 +319,7 @@ const CHOOSE_KEYS: &str = "Hold \u{2303}, \u{2325} or \u{2318} and press a key. 
 const NEEDS_A_MODIFIER: &str = "Hold \u{2303}, \u{2325} or \u{2318} as well, or no app could type that key.";
 
 /// The shortcuts that work in any app.
-fn shortcuts(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, works: [bool; 2]) {
+fn shortcuts(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, works: [bool; AnyApp::COUNT]) {
     card(ui, |ui| {
         for (i, (which, works)) in AnyApp::ALL.into_iter().zip(works).enumerate() {
             if i > 0 {

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use deskwarden_core::favicon;
+use deskwarden_core::fill_choice::FillChoice;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::look::ThemeChoice;
 use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
@@ -23,8 +24,10 @@ use zeroize::Zeroizing;
 
 use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
-use crate::desktop::{self, Call, Desktop};
+use crate::desktop::{self, AnyApp, Call, Desktop};
 use crate::dialogs::Dialogs;
+use crate::fill::{self, Filler, Target};
+use crate::fill_view::{self, FillAsk, FillScreen};
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::look;
@@ -77,6 +80,10 @@ pub struct MacWindow {
     quitting: bool,
     /// macOS opened the app at login: it goes to the menu bar.
     starts_hidden: bool,
+    /// Types into other apps, where macOS is there to do it.
+    filler: Option<Filler>,
+    /// A login is being chosen for another app, or will be once unlocked.
+    fill: Option<FillScreen>,
 }
 
 enum MacScreen {
@@ -119,6 +126,8 @@ impl MacWindow {
             desktop: None,
             quitting: false,
             starts_hidden: false,
+            filler: None,
+            fill: None,
         };
         window.obey_settings(ctx);
         window
@@ -290,6 +299,20 @@ impl MacWindow {
         }
     }
 
+    /// What types into other apps.
+    pub fn fill_with(mut self, filler: Option<Filler>) -> Self {
+        self.filler = filler;
+        self
+    }
+
+    /// Has a login chosen for `target`, after unlocking if need be.
+    pub fn start_filling(&mut self, target: Target, allowed: bool) {
+        if let MacScreen::SignIn(form) = &mut self.screen {
+            form.why = Some(format!("Unlock to fill in {}", target.app));
+        }
+        self.fill = Some(FillScreen::over(target, allowed));
+    }
+
     /// Out of sight, as closing the window puts it.
     pub fn hide(&self) {
         if let Some(desktop) = &self.desktop {
@@ -305,6 +328,7 @@ impl MacWindow {
         if let MacScreen::Vault(v) = &self.screen {
             v.transfer.stop();
         }
+        self.fill = None;
         self.worker.forget();
         self.icons.forget();
         // The process's own copy of what a scan found; this vault's goes with
@@ -349,6 +373,7 @@ impl MacWindow {
         while let Some(call) = self.desktop.as_ref().and_then(Desktop::next) {
             self.answer(ctx, call, now);
         }
+        self.follow_the_typing(ctx);
         let unlocked = self.is_unlocked();
         if let Some(desktop) = &mut self.desktop {
             desktop.follow(unlocked, &self.settings.shortcuts);
@@ -364,14 +389,21 @@ impl MacWindow {
     fn answer(&mut self, ctx: &egui::Context, call: Call, now: SystemTime) {
         match call {
             Call::Open => {
-                self.last_active = now;
-                self.ask_for_finger = true;
-                if let Some(desktop) = &self.desktop {
-                    desktop.show();
+                self.fill = None;
+                self.come_forward(ctx, now);
+            }
+            Call::Fill => {
+                let Some(filler) = self.filler.as_ref().filter(|filler| !filler.is_typing()) else { return };
+                // Looked at before this window is what is in front.
+                match filler.hands.in_front() {
+                    Some(target) => {
+                        let allowed = filler.hands.allowed();
+                        self.start_filling(target, allowed);
+                    }
+                    None if self.fill.is_some() => return,
+                    None => self.say = Some("Go to the app you want to fill in first".into()),
                 }
-                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                ctx.send_viewport_cmd(ViewportCommand::Focus);
-                ctx.request_repaint();
+                self.come_forward(ctx, now);
             }
             Call::Lock if self.is_unlocked() => self.lock(None),
             Call::Sync => {
@@ -390,6 +422,69 @@ impl MacWindow {
             }
             Call::Away(event) => self.user_left(event),
             Call::Lock => {}
+        }
+    }
+
+    fn come_forward(&mut self, ctx: &egui::Context, now: SystemTime) {
+        self.last_active = now;
+        self.ask_for_finger = true;
+        if let Some(desktop) = &self.desktop {
+            desktop.show();
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    /// Whether the last login was typed, and whether macOS allows it yet.
+    fn follow_the_typing(&mut self, ctx: &egui::Context) {
+        let Some(filler) = &self.filler else { return };
+        if let Some(screen) = self.fill.as_mut().filter(|screen| !screen.allowed) {
+            screen.allowed = filler.hands.allowed();
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        if let Some(Err(why)) = filler.ended() {
+            log::warn!("a login was not typed to its end");
+            self.say = Some(why);
+            self.come_forward(ctx, SystemTime::now());
+        }
+    }
+
+    fn draw_fill(&mut self, ui: &mut Ui) {
+        let (Some(screen), MacScreen::Vault(v)) = (&mut self.fill, &self.screen) else { return };
+        match fill_view::draw(ui, screen, v, &mut self.icons, &self.remembered.server) {
+            Some(FillAsk::Cancel) => {
+                self.fill = None;
+                self.hide();
+            }
+            Some(FillAsk::Allow) => {
+                if let Some(filler) = &self.filler {
+                    filler.hands.ask_to_be_allowed();
+                }
+            }
+            Some(FillAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
+            Some(FillAsk::Type(id, choice)) => self.type_out(&id, &choice),
+            None => {}
+        }
+    }
+
+    /// Gives the other app the front again and types into it.
+    fn type_out(&mut self, id: &str, choice: &FillChoice) {
+        let (Some(screen), MacScreen::Vault(v), Some(filler)) = (&mut self.fill, &self.screen, &self.filler) else {
+            return;
+        };
+        let Some(item) = v.vault.items.iter().find(|item| item.id == id) else { return };
+        match fill::plan_for(item, choice) {
+            Ok(plan) => {
+                let target = screen.target.clone();
+                self.hide();
+                filler.start(target, plan);
+                self.fill = None;
+            }
+            Err(why) => {
+                screen.guard = None;
+                screen.trouble = Some(why);
+            }
         }
     }
 
@@ -522,6 +617,16 @@ impl MacWindow {
                 v.trouble = Some(why);
             }
             (WorkerTold::SignedOut, _) => self.lock(Some("The server ended this session. Sign in again.")),
+            (WorkerTold::Checked { item, right }, MacScreen::Vault(_)) if self.fill.as_ref().is_some_and(|f| f.waits_for(&item)) => {
+                let Some((open, choice)) = self.fill.as_mut().and_then(|f| f.guard.as_mut()) else { return };
+                open.checking = false;
+                if right {
+                    let choice = choice.clone();
+                    self.type_out(&item, &choice);
+                } else {
+                    open.trouble = Some(deskwarden_core::i18n::t("login.err_bad_master_password").to_string());
+                }
+            }
             (WorkerTold::Checked { item, right }, MacScreen::Vault(v)) => {
                 if let Some(open) = v.open.as_mut().filter(|o| o.id == item) {
                     open.checking = false;
@@ -687,6 +792,7 @@ impl MacWindow {
         }
         select::protect_copies(ui.ctx(), clip::copy_selected);
         match &mut self.screen {
+            MacScreen::Vault(_) if self.fill.is_some() => self.draw_fill(ui),
             MacScreen::SignIn(form) => {
                 match auth_view::sign_in(ui, form) {
                     Some(SignInAsk::Submit) => self.submit_sign_in(false),
@@ -722,7 +828,7 @@ impl MacWindow {
                     (false, false) => TouchNow::Missing,
                 };
                 let before = self.settings.clone();
-                let (at_login, works) = self.desktop.as_ref().map_or((None, [true; 2]), |d| (d.at_login, d.works));
+                let (at_login, works) = self.desktop.as_ref().map_or((None, [true; AnyApp::COUNT]), |d| (d.at_login, d.works));
                 let who = Who { email, server, touch, at_login, works };
                 let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &who);
                 match asked {
@@ -1685,7 +1791,7 @@ mod tests {
         let (desktop, calls, asked) = desktop::tests::pretend();
         run.window.desktop = Some(desktop);
         run.settle();
-        assert_eq!(asked.borrow().said, ["claim CTRL+ALT+D,", "menu unlocked CTRL+ALT+D"]);
+        assert_eq!(asked.borrow().said, ["claim CTRL+ALT+D,CTRL+ALT+B,", "menu unlocked CTRL+ALT+D CTRL+ALT+B"]);
 
         let ctx = run.ctx.clone();
         let logic = |window: &mut MacWindow, closing: bool| -> Vec<ViewportCommand> {
@@ -1709,7 +1815,7 @@ mod tests {
         let asked_of_window = logic(&mut run.window, false);
         assert!(!run.window.is_unlocked());
         assert_eq!(asked_of_window, [ViewportCommand::Minimized(false), ViewportCommand::Focus]);
-        assert_eq!(asked.borrow().said, ["show", "menu locked CTRL+ALT+D"]);
+        assert_eq!(asked.borrow().said, ["show", "menu locked CTRL+ALT+D CTRL+ALT+B"]);
 
         calls.send(Call::Quit).unwrap();
         assert_eq!(logic(&mut run.window, false), [ViewportCommand::Close]);
@@ -1738,7 +1844,7 @@ mod tests {
         run.settle();
         assert!(run.window.is_unlocked() && !run.sees(t("prefs.shortcut_capturing")));
         assert_eq!(run.window.settings.shortcuts.lock.unwrap().to_string(), "CTRL+ALT+WIN+L");
-        assert_eq!(asked.borrow().said.last().unwrap(), "claim CTRL+ALT+D,CTRL+ALT+WIN+L");
+        assert_eq!(asked.borrow().said.last().unwrap(), "claim CTRL+ALT+D,CTRL+ALT+B,CTRL+ALT+WIN+L");
 
         // Esc leaves the row, not Settings.
         run.click("L");
@@ -1753,6 +1859,118 @@ mod tests {
         let right = run.place(t("settings.theme_system")).right();
         run.click_at(Pos2::new(right - 12.0, row.center().y + 8.0));
         assert_eq!(asked.borrow().at_login, Some(desktop::AtLogin::On));
+    }
+
+    /// A window over a vault, asked by its shortcut to fill in Slack.
+    fn filling(mut run: TestWindow) -> (TestWindow, std::sync::Arc<fill::tests::Pretend>, std::rc::Rc<std::cell::RefCell<desktop::tests::Asked>>) {
+        let hands = fill::tests::pretend();
+        let (desktop, calls, asked) = desktop::tests::pretend();
+        run.window.desktop = Some(desktop);
+        run.window.filler = Some(Filler::over(hands.clone(), || {}));
+        calls.send(Call::Fill).unwrap();
+        run.settle();
+        (run, hands, asked)
+    }
+
+    fn typed(run: &mut TestWindow, hands: &fill::tests::Pretend) -> Vec<String> {
+        run.until(|w| w.filler.as_ref().is_some_and(|f| !f.is_typing()));
+        hands.typed.lock().unwrap().clone()
+    }
+
+    fn named(id: &str, name: &str, reprompt: u8) -> serde_json::Value {
+        fixtures::cipher(id, name, &serde_json::json!({ "reprompt": reprompt }))
+    }
+
+    const ENTER: egui::Event = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+
+    #[test]
+    fn the_fill_shortcut_offers_the_apps_login_and_types_it_there() {
+        let run = TestWindow::unlocked(&[named("a", "Another", 0), named("s", "Slack", 0)]);
+        let (mut run, hands, asked) = filling(run);
+        assert!(run.sees("Fill in Slack") && run.sees("Looks like Slack") && !run.sees("Another"));
+        assert!(asked.borrow().said.contains(&"show".to_string()));
+        run.frame(vec![ENTER]);
+        let typed = typed(&mut run, &hands);
+        assert!(typed.len() == 1 && typed[0].starts_with("Slack: ") && typed[0].contains("<TAB>"), "{typed:?}");
+        assert_eq!(asked.borrow().said.last().unwrap(), "hide");
+        assert!(run.window.fill.is_none() && run.window.is_unlocked());
+    }
+
+    #[test]
+    fn any_login_can_be_searched_for_and_esc_types_nothing() {
+        let (mut run, hands, asked) = filling(TestWindow::unlocked(&[named("a", "Another", 0), named("b", "Bank", 0)]));
+        assert!(run.sees("Another") && run.sees("Bank"), "none looks like it, so all are there");
+        type_text(&mut run, "ban");
+        run.settle();
+        assert!(run.sees("Bank") && !run.sees("Another"));
+        run.frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert!(run.window.fill.is_none() && typed(&mut run, &hands).is_empty());
+        assert_eq!(asked.borrow().said.last().unwrap(), "hide");
+    }
+
+    #[test]
+    fn a_protected_login_is_typed_only_after_the_master_password() {
+        let (mut run, hands, _) = filling(TestWindow::unlocked(&[named("s", "Slack", 1)]));
+        run.frame(vec![ENTER]);
+        run.settle();
+        assert!(run.sees("Fill it in"));
+        run.tell(WorkerTold::Checked { item: "s".into(), right: true });
+        assert!(typed(&mut run, &hands).is_empty(), "an answer nobody asked for");
+        // The made-up server takes any password, so a wrong one is said here.
+        run.window.fill.as_mut().unwrap().guard.as_mut().unwrap().0.checking = true;
+        run.tell(WorkerTold::Checked { item: "s".into(), right: false });
+        assert!(run.sees(t("login.err_bad_master_password")) && typed(&mut run, &hands).is_empty());
+        // Its field has the keyboard already.
+        type_text(&mut run, PASSWORD);
+        run.frame(vec![ENTER]);
+        run.until(|w| w.fill.is_none());
+        assert_eq!(typed(&mut run, &hands).len(), 1);
+    }
+
+    #[test]
+    fn filling_waits_for_the_unlock_and_for_macos_to_allow_it() {
+        let (mut run, hands, _) = filling(TestWindow::locked(&[named("s", "Slack", 0)]));
+        hands.allowed.store(false, std::sync::atomic::Ordering::SeqCst);
+        run.window.fill.as_mut().unwrap().allowed = false;
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        run.settle();
+        assert!(run.sees("macOS has to allow this once"));
+        run.frame(vec![ENTER]);
+        run.click("Allow in System Settings");
+        assert!(hands.asked.load(std::sync::atomic::Ordering::SeqCst) && typed(&mut run, &hands).is_empty());
+        hands.allowed.store(true, std::sync::atomic::Ordering::SeqCst);
+        run.settle();
+        assert!(run.sees("Looks like Slack"));
+        // Locking forgets what was being filled.
+        run.window.lock(None);
+        assert!(run.window.fill.is_none());
+    }
+
+    #[test]
+    fn typing_that_stopped_is_said() {
+        let (mut run, hands, asked) = filling(TestWindow::unlocked(&[named("s", "Slack", 0)]));
+        hands.fails.store(true, std::sync::atomic::Ordering::SeqCst);
+        run.frame(vec![ENTER]);
+        typed(&mut run, &hands);
+        let said = (0..20).any(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            run.sees("Slack went away.")
+        });
+        assert!(said && asked.borrow().said.last().unwrap() == "show");
     }
 
     fn trashed() -> serde_json::Value {

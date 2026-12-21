@@ -29,6 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let window = deskwarden_mac::window::MacWindow::new(&cc.egui_ctx, store, clip, touch);
             let ctx = cc.egui_ctx.clone();
             let window = window.on_desktop(deskwarden_mac::desktop::Desktop::system(move || ctx.request_repaint()));
+            let ctx = cc.egui_ctx.clone();
+            let window = window.fill_with(deskwarden_mac::fill::Filler::system(move || ctx.request_repaint()));
             // The real lookup, named here and nowhere else in this app.
             Ok(Box::new(window.scan_with(deskwarden_ui::breach_scan::live_check())))
         }),

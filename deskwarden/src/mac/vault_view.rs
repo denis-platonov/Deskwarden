@@ -2,6 +2,7 @@
 //! with the kit's own pieces at the design's sizes.
 
 
+use deskwarden_core::fill_choice::fill_choices;
 use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::settings::Settings;
 use deskwarden_core::vault_bridge::{may_edit, reprompt_protected, ItemKind, VaultItem};
@@ -325,6 +326,16 @@ impl VaultScreen {
                 self.filter = ListFilter::All;
             }
         }
+    }
+
+    /// The logins with something to type that hold every word of `query`, by
+    /// name.
+    pub fn logins(&self, query: &str) -> Vec<(&ListEntry, &VaultItem)> {
+        items::matching(&self.entries, &ListFilter::Kind(ItemKind::Login), query)
+            .into_iter()
+            .map(|entry| (entry, &self.vault.items[entry.index]))
+            .filter(|(_, item)| !fill_choices(item).is_empty())
+            .collect()
     }
 
     fn title(&self) -> String {
@@ -865,7 +876,7 @@ fn draw_pane(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 close = header(ui, item, folder.map(|f| f.name.as_str()), picture.as_ref());
                 ui.add_space(20.0);
-                if let Some(password) = guard(ui, open) {
+                if let Some(password) = guard(ui, open, "Show this item") {
                     ask = Some(VaultAsk::Check(open.id.clone(), password));
                 }
             });
@@ -960,15 +971,20 @@ fn header(ui: &mut Ui, item: &VaultItem, folder: Option<&str>, picture: Option<&
     close.clicked()
 }
 
+/// The password field of [`guard`].
+pub fn guard_id(open: &OpenItem) -> Id {
+    Id::new(("mac-guard", &open.id))
+}
+
 /// The card that asks for the master password again. What was typed, when it
-/// was submitted.
-fn guard(ui: &mut Ui, open: &mut OpenItem) -> Option<Zeroizing<String>> {
+/// was submitted; `go_label` is what its button does then.
+pub fn guard(ui: &mut Ui, open: &mut OpenItem, go_label: &str) -> Option<Zeroizing<String>> {
     let p = palette(ui.ctx());
     let mut go = false;
     card::card(ui, tokens::R_CARD, Margin::same(20), |ui| {
         ui.label(tokens::job(tokens::ROW_TITLE, "This item asks for your vault password again", p.ink));
         ui.add_space(12.0);
-        let id = Id::new(("mac-guard", &open.id));
+        let id = guard_id(open);
         let width = ui.available_width();
         ui.add_enabled_ui(!open.checking, |ui| {
             let wrong = open.trouble.is_some();
@@ -980,7 +996,7 @@ fn guard(ui: &mut Ui, open: &mut OpenItem) -> Option<Zeroizing<String>> {
             auth::field_error(ui, trouble);
         }
         ui.add_space(12.0);
-        let label = if open.checking { t("login.checking") } else { "Show this item" };
+        let label = if open.checking { t("login.checking") } else { go_label };
         let button = controls::button(ui, controls::ButtonKind::Primary, controls::LARGE, label, None);
         let entered = ui.memory(|m| m.has_focus(id) || m.had_focus_last_frame(id)) && ui.input(|i| i.key_pressed(Key::Enter));
         go = (button.clicked() || entered) && !open.checking && !open.password.is_empty();

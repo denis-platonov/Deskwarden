@@ -71,10 +71,13 @@ pub fn press(ui: &Ui) -> Option<Press> {
     })
 }
 
+/// How a Mac writes its Control key.
+const CONTROL_SIGN: &str = "\u{2303}";
+
 /// A chord's keys as a Mac writes them, modifiers in the order its menus use.
 pub fn mac_keys(chord: Chord) -> Vec<String> {
     let signs = [
-        (Modifiers::CONTROL, "\u{2303}"),
+        (Modifiers::CONTROL, CONTROL_SIGN),
         (Modifiers::ALT, "\u{2325}"),
         (Modifiers::SHIFT, "\u{21E7}"),
         (Modifiers::SUPER, "\u{2318}"),
@@ -149,7 +152,15 @@ pub fn chord_button(ui: &mut Ui, capturing: bool, bound: Option<Chord>) -> bool 
             // outline, its word in the label grey.
             painter.rect_stroke(chip, CornerRadius::same(9), Stroke::new(1.0, p.border), StrokeKind::Inside);
         }
-        painter.galley(face.center() - galley.size() / 2.0 + text_centring(&galley), galley, ink);
+        if galley.text() == CONTROL_SIGN {
+            // Drawn: the font macOS has it in makes it a speck.
+            let at = |x: f32, y: f32| face.center() + Vec2::new(x, y);
+            let stroke = Stroke::new(1.6, ink);
+            painter.line_segment([at(-4.0, 1.5), at(0.0, -2.5)], stroke);
+            painter.line_segment([at(0.0, -2.5), at(4.0, 1.5)], stroke);
+        } else {
+            painter.galley(face.center() - galley.size() / 2.0 + text_centring(&galley), galley, ink);
+        }
         x += w + 6.0;
     }
     response.clicked()

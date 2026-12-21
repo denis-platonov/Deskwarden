@@ -33,6 +33,10 @@ name = "mac_demo"
 path = "examples/mac_demo.rs"
 
 [[example]]
+name = "type_probe"
+path = "examples/type_probe.rs"
+
+[[example]]
 name = "touch_probe"
 path = "examples/touch_probe.rs"
 
@@ -54,7 +58,15 @@ zeroize = { version = "1", features = ["serde"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "NSApplication", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace",
+    "std", "NSApplication", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow",
+    "NSWorkspace", "libc",
+] }
+# Typing into other apps.
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std", "CFDictionary", "CFNumber", "CFString",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "libc",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSDistributedNotificationCenter", "NSError",

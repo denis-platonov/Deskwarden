@@ -879,3 +879,41 @@ pub trait Keyboard {
         None
     }
 }
+
+/// How [`run`]'s abandoned-run message begins, and the one thing that tells it
+/// apart from every refusal that typed nothing: `crate::notice_card` titles
+/// the card "Typing stopped" for it rather than "Nothing was typed", because a
+/// run abandoned after its first step has already typed something.
+pub const STOPPED_PREFIX: &str = "auto-type stopped:";
+
+/// Performs `plan` against `hwnd`, abandoning it the instant `hwnd` stops
+/// being the foreground window.
+///
+/// **The check is before the step, never after**, and there is no path that
+/// performs a step it has not just re-verified. The returned `Err` names how
+/// far it got, because "your password went somewhere" and "nothing happened"
+/// are different things to a user and the message is what tells them which.
+pub fn run<K: Keyboard>(kb: &K, hwnd: isize, plan: &Plan) -> Result<(), String> {
+    let total = plan.len();
+    for (index, step) in plan.steps().iter().enumerate() {
+        if !kb.holds_foreground(hwnd) {
+            let window = kb.describe(hwnd);
+            return Err(match kb.in_front_instead(hwnd) {
+                Some(other) => format!(
+                    "{STOPPED_PREFIX} window {window} is no longer in front; {other} is (after \
+                     {index} of {total} steps). Nothing further was typed."
+                ),
+                None => format!(
+                    "{STOPPED_PREFIX} window {window} is no longer in front (after {index} of \
+                     {total} steps). Nothing further was typed."
+                ),
+            });
+        }
+        match step {
+            Step::Text { text, rate } => kb.type_text(text, *rate)?,
+            Step::Key { key, mods } => kb.press_key(key, *mods)?,
+            Step::Wait(how_long) => kb.wait(*how_long),
+        }
+    }
+    Ok(())
+}

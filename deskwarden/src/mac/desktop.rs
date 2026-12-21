@@ -16,6 +16,8 @@ use deskwarden_core::settings::Shortcuts;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     Open,
+    /// Choose a login for the app in front.
+    Fill,
     Lock,
     Sync,
     Quit,
@@ -26,15 +28,27 @@ pub enum Call {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnyApp {
     Open,
+    Fill,
     Lock,
 }
 
 impl AnyApp {
-    pub const ALL: [Self; 2] = [Self::Open, Self::Lock];
+    pub const COUNT: usize = 3;
+    pub const ALL: [Self; Self::COUNT] = [Self::Open, Self::Fill, Self::Lock];
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn call(self) -> Call {
+        match self {
+            Self::Open => Call::Open,
+            Self::Fill => Call::Fill,
+            Self::Lock => Call::Lock,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Open => "Open Deskwarden",
+            Self::Fill => "Fill a login in the app in front",
             Self::Lock => "Lock the vault",
         }
     }
@@ -42,6 +56,8 @@ impl AnyApp {
     pub fn chord(self, all: &Shortcuts) -> Option<Chord> {
         match self {
             Self::Open => all.open,
+            // Windows' own: it asks which login there, too.
+            Self::Fill => all.picker,
             Self::Lock => all.lock,
         }
     }
@@ -49,6 +65,7 @@ impl AnyApp {
     pub fn set(self, all: &mut Shortcuts, chord: Option<Chord>) {
         match self {
             Self::Open => all.open = chord,
+            Self::Fill => all.picker = chord,
             Self::Lock => all.lock = chord,
         }
     }
@@ -64,15 +81,19 @@ pub enum AtLogin {
     NotAllowed,
 }
 
+/// The shortcuts, in [`AnyApp::ALL`]'s order.
+pub type Chords = [Option<Chord>; AnyApp::COUNT];
+
 /// macOS, or a test's stand-in.
 pub trait System {
     /// Puts the app out of sight, as its Hide menu does.
     fn hide(&self);
     /// Brings the app to the front.
     fn show(&self);
-    fn show_menu(&mut self, unlocked: bool, open: Option<Chord>);
+    /// The shortcuts are the ones to show beside Open and Fill.
+    fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>);
     /// Claims these, and lets go of any others. False for one macOS refused.
-    fn claim(&mut self, chords: [Option<Chord>; 2]) -> [bool; 2];
+    fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT];
     /// `None` where macOS has nothing to say about this copy.
     fn at_login(&self) -> Option<AtLogin>;
     fn open_at_login(&self, on: bool) -> Result<(), String>;
@@ -81,11 +102,11 @@ pub trait System {
 pub struct Desktop {
     calls: Receiver<Call>,
     system: Box<dyn System>,
-    menu: Option<(bool, Option<Chord>)>,
-    claimed: Option<[Option<Chord>; 2]>,
+    menu: Option<(bool, Option<Chord>, Option<Chord>)>,
+    claimed: Option<Chords>,
     /// The shortcuts in force, in [`AnyApp::ALL`]'s order: false for one that
     /// macOS refused.
-    pub works: [bool; 2],
+    pub works: [bool; AnyApp::COUNT],
     pub at_login: Option<AtLogin>,
 }
 
@@ -103,7 +124,7 @@ impl Desktop {
 
     pub fn over(system: Box<dyn System>, calls: Receiver<Call>) -> Self {
         let at_login = system.at_login();
-        Self { calls, system, menu: None, claimed: None, works: [true; 2], at_login }
+        Self { calls, system, menu: None, claimed: None, works: [true; AnyApp::COUNT], at_login }
     }
 
     pub fn next(&self) -> Option<Call> {
@@ -125,10 +146,10 @@ impl Desktop {
             self.claimed = Some(chords);
             self.works = self.system.claim(chords);
         }
-        let menu = (unlocked, shortcuts.open);
+        let menu = (unlocked, shortcuts.open, shortcuts.picker);
         if self.menu != Some(menu) {
             self.menu = Some(menu);
-            self.system.show_menu(unlocked, shortcuts.open);
+            self.system.show_menu(unlocked, shortcuts.open, shortcuts.picker);
         }
     }
 
@@ -238,15 +259,16 @@ mod mac {
         main: MainThreadMarker,
         menu: Option<InBar>,
         keys: Option<GlobalHotKeyManager>,
-        held: [Option<HotKey>; 2],
+        held: [Option<HotKey>; AnyApp::COUNT],
         /// Which presses are whose; read by the handler.
-        ids: Arc<Mutex<[Option<u32>; 2]>>,
+        ids: Arc<Mutex<[Option<u32>; AnyApp::COUNT]>>,
         _ears: Retained<Ears>,
     }
 
     struct InBar {
         _icon: TrayIcon,
         open: MenuItem,
+        fill: MenuItem,
         lock: MenuItem,
         sync: MenuItem,
     }
@@ -254,34 +276,34 @@ mod mac {
     impl Mac {
         pub fn new(tell: Tell) -> Option<Self> {
             let main = MainThreadMarker::new()?;
-            let ids = Arc::new(Mutex::new([None; 2]));
+            let ids = Arc::new(Mutex::new([None; AnyApp::COUNT]));
             let (heard, to) = (ids.clone(), tell.clone());
             GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                 let ids = *heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if event.state == HotKeyState::Pressed {
-                    match ids.iter().position(|id| *id == Some(event.id)) {
-                        Some(0) => to(Call::Open),
-                        Some(_) => to(Call::Lock),
-                        None => {}
+                    if let Some(at) = ids.iter().position(|id| *id == Some(event.id)) {
+                        to(AnyApp::ALL[at].call());
                     }
                 }
             }));
             let keys = GlobalHotKeyManager::new().map_err(|e| log::warn!("no shortcuts in other apps: {e}")).ok();
             let menu = InBar::new(tell.clone()).map_err(|e| log::warn!("no menu-bar icon: {e}")).ok();
-            Some(Self { main, menu, keys, held: [None; 2], ids, _ears: Ears::listening(tell) })
+            Some(Self { main, menu, keys, held: [None; AnyApp::COUNT], ids, _ears: Ears::listening(tell) })
         }
     }
 
     impl InBar {
         fn new(tell: Tell) -> Result<Self, Box<dyn std::error::Error>> {
             let open = MenuItem::with_id("open", "Open Deskwarden", true, None);
+            let fill = MenuItem::with_id("fill", AnyApp::Fill.label(), true, None);
             let lock = MenuItem::with_id("lock", t("tray.lock"), false, None);
             let sync = MenuItem::with_id("sync", t("tray.sync"), false, None);
             let quit = MenuItem::with_id("quit", "Quit Deskwarden", true, None);
             let rule = PredefinedMenuItem::separator;
-            let menu = Menu::with_items(&[&open, &rule(), &lock, &sync, &rule(), &quit])?;
+            let menu = Menu::with_items(&[&open, &fill, &rule(), &lock, &sync, &rule(), &quit])?;
             MenuEvent::set_event_handler(Some(move |event: MenuEvent| match event.id.0.as_str() {
                 "open" => tell(Call::Open),
+                "fill" => tell(Call::Fill),
                 "lock" => tell(Call::Lock),
                 "sync" => tell(Call::Sync),
                 "quit" => tell(Call::Quit),
@@ -295,7 +317,7 @@ mod mac {
                 .with_tooltip("Deskwarden")
                 .with_menu(Box::new(menu))
                 .build()?;
-            Ok(Self { _icon: icon, open, lock, sync })
+            Ok(Self { _icon: icon, open, fill, lock, sync })
         }
     }
 
@@ -312,17 +334,19 @@ mod mac {
             app.activateIgnoringOtherApps(true);
         }
 
-        fn show_menu(&mut self, unlocked: bool, open: Option<Chord>) {
+        fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>) {
             let Some(menu) = &self.menu else { return };
             menu.lock.set_enabled(unlocked);
             menu.sync.set_enabled(unlocked);
-            let shown = open.map(|chord| Accelerator::new(Some(chord.mods), chord.code));
-            if let Err(e) = menu.open.set_accelerator(shown) {
-                log::warn!("the menu could not show its shortcut: {e}");
+            for (row, chord) in [(&menu.open, open), (&menu.fill, fill)] {
+                let shown = chord.map(|chord| Accelerator::new(Some(chord.mods), chord.code));
+                if let Err(e) = row.set_accelerator(shown) {
+                    log::warn!("the menu could not show its shortcut: {e}");
+                }
             }
         }
 
-        fn claim(&mut self, chords: [Option<Chord>; 2]) -> [bool; 2] {
+        fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT] {
             let Some(keys) = &self.keys else { return chords.map(|chord| chord.is_none()) };
             // All let go before any is claimed: two may have changed places.
             for old in self.held.iter_mut().filter_map(Option::take) {
@@ -330,7 +354,7 @@ mod mac {
                     log::warn!("a shortcut could not be let go: {e}");
                 }
             }
-            let mut works = [true; 2];
+            let mut works = [true; AnyApp::COUNT];
             for ((chord, held), works) in chords.iter().zip(&mut self.held).zip(&mut works) {
                 let Some(chord) = chord else { continue };
                 let key = HotKey::new(Some(chord.mods), chord.code);
@@ -487,12 +511,13 @@ pub(crate) mod tests {
             self.0.borrow_mut().said.push("show".into());
         }
 
-        fn show_menu(&mut self, unlocked: bool, open: Option<Chord>) {
-            let open = open.map(|chord| chord.to_string()).unwrap_or_default();
-            self.0.borrow_mut().said.push(format!("menu {} {open}", if unlocked { "unlocked" } else { "locked" }));
+        fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>) {
+            let [open, fill] = [open, fill].map(|chord| chord.map(|chord| chord.to_string()).unwrap_or_default());
+            let lock = if unlocked { "unlocked" } else { "locked" };
+            self.0.borrow_mut().said.push(format!("menu {lock} {open} {fill}"));
         }
 
-        fn claim(&mut self, chords: [Option<Chord>; 2]) -> [bool; 2] {
+        fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT] {
             let mut asked = self.0.borrow_mut();
             let text = chords.map(|c| c.map(|c| c.to_string()).unwrap_or_default()).join(",");
             asked.said.push(format!("claim {text}"));
@@ -527,15 +552,15 @@ pub(crate) mod tests {
         let mut keys = Shortcuts::default();
         desktop.follow(false, &keys);
         desktop.follow(false, &keys);
-        assert_eq!(asked.borrow().said, ["claim CTRL+ALT+D,", "menu locked CTRL+ALT+D"]);
+        assert_eq!(asked.borrow().said, ["claim CTRL+ALT+D,CTRL+ALT+B,", "menu locked CTRL+ALT+D CTRL+ALT+B"]);
         asked.borrow_mut().said.clear();
         desktop.follow(true, &keys);
-        assert_eq!(asked.borrow().said, ["menu unlocked CTRL+ALT+D"], "unlocking claims nothing again");
+        assert_eq!(asked.borrow().said, ["menu unlocked CTRL+ALT+D CTRL+ALT+B"], "unlocking claims nothing again");
         keys.open = None;
         keys.lock = Chord::parse("CTRL+ALT+L");
         asked.borrow_mut().refuses = true;
         desktop.follow(true, &keys);
-        assert_eq!(desktop.works, [true, false], "an unset shortcut is not a refused one");
+        assert_eq!(desktop.works, [true, false, false], "an unset shortcut is not a refused one");
     }
 
     #[test]

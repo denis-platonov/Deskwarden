@@ -5,6 +5,7 @@
 //! * [`touch`]: unlocking with Touch ID.
 //! * [`clip`]: copying, and taking it back.
 //! * [`desktop`]: the menu bar, shortcuts, sleep and login.
+//! * [`fill`] and [`fill_view`]: typing a login into another app.
 //! * [`icons`]: the websites' pictures.
 //! * [`pane`]: the open item, in the shared details and edit screens.
 //! * [`items`]: what an item looks like in the list and in the pane.
@@ -16,6 +17,8 @@ pub mod auth_view;
 pub mod clip;
 pub mod desktop;
 pub mod dialogs;
+pub mod fill;
+pub mod fill_view;
 pub mod health_view;
 pub mod icons;
 pub mod items;

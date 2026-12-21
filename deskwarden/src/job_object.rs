@@ -1390,6 +1390,7 @@ mod tests {
         ("mac/clip.rs", 1),
         // The Mac demo's watchdog over a dialog that holds its main thread.
         ("mac/examples/mac_demo.rs", 1),
+        ("mac/fill.rs", 1),
         ("mac/icons.rs", 1),
         ("mac/session.rs", 1),
         ("injector/mod.rs", 1),
@@ -3497,7 +3498,12 @@ mod tests {
             // the menu bar and the shortcuts, with the features of `objc2-foundation` that
             // hear sleep and the screen lock. Both were already in `Cargo.lock`, which gained
             // two edges and no package; before that (2168, 0xf879_8532_f910_da02).
-            (2416, 0xafd1_510a_608f_87df_u64),
+            // `objc2-core-foundation` and `objc2-core-graphics`, on macOS only, to type a
+            // login into another app, `objc2-app-kit`'s feature that names the app in front,
+            // and the example that tries it on CI. Both crates were already in `Cargo.lock`,
+            // which gained four edges and no package; before that
+            // (2416, 0xafd1_510a_608f_87df).
+            (2848, 0x71f2_ae64_f3d8_1b1c_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

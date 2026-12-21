@@ -243,7 +243,7 @@ impl<A: UiAutomationFiller, B: SendInputFiller> Injector<A, B> {
     ///
     /// # It stays synchronous, and it refuses rather than queues
     ///
-    /// Nothing here spawns a thread. A [`Plan`] built by [`default_plan`]
+    /// Nothing here spawns a thread. A [`Plan`] built by [`deskwarden_core::fill_choice::default_plan`]
     /// contains no `Wait` step -- there is no `{DELAY}` in a default fill -- so
     /// the only time it costs the UI thread is the typing itself, which is what
     /// this path has always cost it. Staying synchronous keeps this method's
@@ -411,59 +411,6 @@ fn perform<K: sequence::Keyboard, N: sequence::Notifier>(
     // nothing can vouch for.
 }
 
-/// **The sequence template the default fill is, spelled out.**
-///
-/// [`crate::key_sequence::DEFAULT_SEQUENCE`] is `{USERNAME}{TAB}{PASSWORD}`
-/// and that is what a fill with both credentials types. The two elisions are
-/// not a shortcut, they are the only way to keep the old behaviour: the old
-/// body called `type_text(user)` unconditionally, and typing an **empty**
-/// string sends no keystrokes -- whereas [`sequence::plan`] refuses a
-/// `{USERNAME}` it cannot resolve with [`sequence::Refusal::Unresolved`]. Left
-/// in, a login that stores only a password -- which the vault permits, and
-/// which filled perfectly well yesterday -- would stop filling at all.
-///
-/// **The `{TAB}` is never elided, including when both are empty.** It looks
-/// like a case worth tidying and it is not ours to tidy: `fill_via_send_input`
-/// pressed Tab between two `type_text` calls with no reference to whether
-/// either had anything to type, so a password-only item has always had a Tab
-/// pressed *before* its password. That may well be wrong, but this change is
-/// about bounding the gap between foreground checks, and quietly deleting a
-/// keystroke from every password-only fill on the way past is exactly the kind
-/// of unrelated behaviour change a security fix must not smuggle in. It is
-/// recorded, not fixed.
-///
-/// A template and not a plan: the string returned here holds placeholders and
-/// never a secret. The one copy of the password is made by [`sequence::plan`],
-/// into a [`Plan`], which wipes it.
-fn default_sequence_for(user: &str, pass: &str) -> String {
-    let mut template = String::new();
-    if !user.is_empty() {
-        template.push_str("{USERNAME}");
-    }
-    template.push_str("{TAB}");
-    if !pass.is_empty() {
-        template.push_str("{PASSWORD}");
-    }
-    template
-}
-
-/// The default fill as a [`Plan`], so it runs through the same machinery a
-/// stored sequence does.
-///
-/// Built by parsing a template and planning it rather than by assembling
-/// [`sequence::Step`]s here, so that the [`MAX_BURST`](sequence::MAX_BURST)
-/// chunking, the UTF-16 projection, the [`MIN_RATE`](sequence::MIN_RATE) floor
-/// and the [`MAX_SEQUENCE`](sequence::MAX_SEQUENCE) bound are the *same*
-/// tested code and not a second implementation of each that has to be kept in
-/// step.
-fn default_plan(user: &str, pass: &str) -> Result<Plan, String> {
-    sequence::plan(
-        &crate::key_sequence::parse(&default_sequence_for(user, pass)),
-        &sequence::Resolved { username: user, password: pass, totp: None, custom: vec![] },
-    )
-    .map_err(|refusal| refusal.message())
-}
-
 /// **The default fill's typing, as a function a test can call** -- the same
 /// move [`perform`] is, for the same reason.
 ///
@@ -482,7 +429,7 @@ fn fill_by_typing<K: sequence::Keyboard>(
     user: &str,
     pass: &str,
 ) -> Result<(), String> {
-    let plan = default_plan(user, pass)?;
+    let plan = deskwarden_core::fill_choice::default_plan(user, pass)?;
     let result = sequence::run(kb, hwnd, &plan);
     // Explicit and first, for the reason `perform` drops its plan first:
     // nothing that observes this fill's end -- the caller's `FillOutcome`, the
@@ -509,7 +456,7 @@ impl SendInputFiller for RealSendInput {
     /// burst guarantee -- corrected once for UTF-16 and once for `{DELAY=0}` --
     /// existed only on the minority one.
     ///
-    /// The fix is to stop having two implementations. [`default_plan`] turns
+    /// The fix is to stop having two implementations. [`deskwarden_core::fill_choice::default_plan`] turns
     /// the fill into the plan it always was, and [`sequence::run`] performs it,
     /// which inherits the per-step foreground re-check, the burst chop, the
     /// rate floor and the zeroizing `Drop for Plan` in a form that cannot drift
@@ -575,6 +522,7 @@ impl SendInputFiller for RealSendInput {
 
 #[cfg(test)]
 mod orchestration_tests {
+    use deskwarden_core::fill_choice::{default_plan, default_sequence_for};
     use super::*;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};

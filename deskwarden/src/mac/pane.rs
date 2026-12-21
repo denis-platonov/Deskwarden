@@ -60,6 +60,12 @@ fn not_yet() -> PaneAsk {
     PaneAsk::Note("That isn't on Mac yet.".into())
 }
 
+/// The item's one-time code now, to be typed.
+pub fn code_now(item: &VaultItem) -> Option<Zeroizing<String>> {
+    let auth = totp::read_seed(item.login.as_ref()?.totp.as_ref()?)?;
+    totp::code_at(&auth, SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
 /// The item's one-time code now, worked out here: the Mac reads every item
 /// from its own copy of the vault, so there is nothing to wait for.
 pub fn totp_state(item: &VaultItem) -> TotpState {
