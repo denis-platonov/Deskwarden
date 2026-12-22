@@ -336,6 +336,7 @@ jobs:
         run: cargo run -p deskwarden-mac --example mac_demo -- target/mac-pictures
 
       - name: Type a login into another app
+        timeout-minutes: 10
         working-directory: deskwarden
         run: |
           cargo build -p deskwarden-mac --example type_probe

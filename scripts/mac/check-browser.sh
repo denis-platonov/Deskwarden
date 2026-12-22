@@ -8,6 +8,9 @@
 # Where macOS allows no typing, it says so and passes, as check-typing.sh does.
 set -euo pipefail
 
+# Runs a command for so many seconds at most: a Mac has no `timeout`.
+limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
 probe=$1
 work=$(mktemp -d)
 mkdir "$work/site"
@@ -33,14 +36,22 @@ for browser in Safari "Google Chrome"; do
   [ -d "/Applications/$browser.app" ] || { echo "no $browser here"; continue; }
   : > "$work/asked"
   url="http://127.0.0.1:$port/"
+  opened=0
+  echo "opening $browser"
   if [ "$browser" = Safari ]; then
-    open -a "$browser" "$url"
+    limited 60 open -a "$browser" "$url" || opened=$?
   else
-    open -na "$browser" --args --no-first-run --no-default-browser-check --user-data-dir="$work/profile" "$url"
+    limited 60 open -na "$browser" --args --no-first-run --no-default-browser-check --user-data-dir="$work/profile" "$url" || opened=$?
+  fi
+  if [ "$opened" != 0 ]; then
+    echo "::error::$browser did not open ($opened)"
+    failed=1
+    continue
   fi
   sleep 12
   code=0
-  "$probe" ann@example.com 'pa55-word' > "$work/said" 2>&1 || code=$?
+  echo "asking about $browser"
+  limited 60 "$probe" ann@example.com 'pa55-word' > "$work/said" 2>&1 || code=$?
   cat "$work/said"
   if [ "$code" = 3 ]; then
     echo "::warning::macOS allows no typing on this machine, so no browser was tried"
@@ -58,6 +69,7 @@ for browser in Safari "Google Chrome"; do
   fi
   # Only on a build machine: elsewhere it may be somebody's own.
   [ -z "${CI:-}" ] || pkill -x "$browser" || true
+  echo "done with $browser"
   sleep 2
 done
 exit "$failed"

@@ -7,6 +7,9 @@
 # user's, and a build machine may not have it on.
 set -euo pipefail
 
+# Runs a command for so many seconds at most: a Mac has no `timeout`.
+limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
 probe=$1
 user='ann@example.com'
 password='Pä55 wörd 🔑 (x)'
@@ -17,12 +20,13 @@ trap 'rm -rf "$work"' EXIT
 # TextEdit's own autocorrect makes "word" of "wörd" once a space follows it. It
 # is off for this launch alone: nothing is saved, and what is read back is what
 # was typed.
-open -a TextEdit "$work/typed.txt" --args \
+echo "opening TextEdit"
+limited 60 open -a TextEdit "$work/typed.txt" --args \
   -CorrectSpellingAutomatically NO -NSAutomaticSpellingCorrectionEnabled NO \
   -NSAutomaticTextCompletionEnabled NO -NSAutomaticInlinePredictionEnabled NO
 sleep 5
 code=0
-"$probe" --read "$user" "$password" > "$work/said" || code=$?
+limited 60 "$probe" --read "$user" "$password" > "$work/said" || code=$?
 cat "$work/said"
 if [ "$code" = 3 ]; then
   echo "::warning::macOS allows no typing on this machine, so Fill was not tried"
