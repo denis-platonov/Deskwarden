@@ -6,17 +6,30 @@ use std::sync::Arc;
 use deskwarden_core::i18n::{self, Fonts};
 use deskwarden_core::look::{TextSize, ThemeChoice};
 use deskwarden_ui::kit::{tips, tokens};
-use deskwarden_ui::theme::{self, SystemFaces, SystemFonts};
+#[cfg(not(target_os = "linux"))]
+use deskwarden_ui::theme::SystemFaces;
+use deskwarden_ui::theme::{self, SystemFonts};
 use eframe::egui::{self, FontData, Rect, Sense, Ui, ViewportCommand};
 
 /// macOS's widest-covering font, for names in scripts the app's own lack.
+#[cfg(not(target_os = "linux"))]
 const FALLBACK: &str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf";
 
-const FONTS: &str = "/System/Library/Fonts";
+#[cfg(not(target_os = "linux"))]
+fn fallbacks() -> Vec<(&'static str, u32)> {
+    vec![(FALLBACK, 0)]
+}
+
+#[cfg(target_os = "linux")]
+use crate::linux::{faces, fallbacks};
+
+/// Linux names each face by its whole path.
+const FONTS: &str = if crate::ON_LINUX { "/" } else { "/System/Library/Fonts" };
 
 /// macOS's faces for each script the design's own lack, in [`FONTS`]. The
 /// members of a collection are named by number, so a test below checks on a
 /// Mac that each draws its script and that the heavier ones are heavier.
+#[cfg(not(target_os = "linux"))]
 fn faces(need: Fonts) -> Option<SystemFaces> {
     Some(match need {
         Fonts::Bundled => return None,
@@ -59,19 +72,26 @@ pub const TITLE_BAR: f32 = 30.0;
 /// The design's fonts and style, once per window.
 pub fn apply(ctx: &egui::Context) {
     theme::apply(ctx);
-    tips::use_command_key();
+    if crate::ON_LINUX {
+        // Typing into other apps is not on Linux yet.
+        deskwarden_ui::vault_window::detail::this_app_never_fills();
+    } else {
+        tips::use_command_key();
+    }
     deskwarden_ui::kit::splash::system_draws_caption();
     use_language_fonts(ctx);
 }
 
-/// The fonts of the language in force. [`FALLBACK`] draws every other script,
+/// The fonts of the language in force. [`fallbacks`] draw every other script,
 /// so the names in the language picker need no more.
 pub fn use_language_fonts(ctx: &egui::Context) {
     let mut fonts = fonts_of(i18n::current().fonts);
-    if let Ok(bytes) = std::fs::read(FALLBACK) {
-        fonts.font_data.insert("fallback".into(), Arc::new(FontData::from_owned(bytes)));
+    for (file, index) in fallbacks() {
+        let Ok(bytes) = std::fs::read(file) else { continue };
+        let name = format!("fallback {file}");
+        fonts.font_data.insert(name.clone(), Arc::new(FontData { index, ..FontData::from_owned(bytes) }));
         for faces in fonts.families.values_mut() {
-            faces.push("fallback".into());
+            faces.push(name.clone());
         }
     }
     ctx.set_fonts(fonts);
@@ -105,6 +125,10 @@ pub fn set_text_size(ctx: &egui::Context, size: TextSize) {
 /// The strip along the top that moves the window, and zooms it on a double
 /// click. Call it before whatever is drawn over it, so that keeps its clicks.
 pub fn title_bar(ui: &Ui, full: Rect) {
+    // Linux's window has a title bar of its own.
+    if crate::ON_LINUX {
+        return;
+    }
     let strip = Rect::from_min_size(full.min, egui::vec2(full.width(), TITLE_BAR));
     let response = ui.interact(strip, ui.id().with("title-bar"), Sense::click_and_drag());
     if response.double_clicked() {

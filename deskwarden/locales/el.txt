@@ -1,5 +1,6 @@
 # Deskwarden: ελληνικός κατάλογος (el). Πληθυντικός ευγενείας (σας/σας), όπως στο Bitwarden.
 auth.headline = Το θησαυροφυλάκιό σας, σε κάθε εφαρμογή.
+auth.headline_vault = Το θησαυροφυλάκιό σας, στον υπολογιστή σας.
 auth.brand_sub = Συνδεθείτε μία φορά. Το Deskwarden συμπληρώνει εφαρμογές επιφάνειας εργασίας και ιστότοπους για εσάς.
 auth.brand_foot = Λειτουργεί με τον λογαριασμό σας στο Bitwarden. Δεν σχετίζεται με την Bitwarden, Inc.
 auth.hello_label = Ξεκλείδωμα με Windows Hello

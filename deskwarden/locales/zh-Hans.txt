@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = 您的密码库，适用于每个应用。
+auth.headline_vault = 您的密码库，就在您的电脑上。
 auth.brand_sub = 一次登录，桌面应用和网站都由 Deskwarden 代填。
 auth.brand_foot = 适用于您的 Bitwarden 账户。与 Bitwarden, Inc. 无关联。
 auth.hello_label = 使用 Windows Hello 解锁

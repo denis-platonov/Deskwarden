@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use serde::{Deserialize, Serialize};
 
 /// The file in the app's folder that [`Remembered`] is kept in.

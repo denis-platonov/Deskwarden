@@ -1,5 +1,6 @@
 # Deskwarden: српски каталог (sr), ћирилица. Учтива форма (ви/ваш).
 auth.headline = Ваш сеф, у свакој апликацији.
+auth.headline_vault = Ваш сеф, на вашем рачунару.
 auth.brand_sub = Пријавите се једном. Deskwarden попуњава десктоп програме и веб-сајтове уместо вас.
 auth.brand_foot = Ради са вашим Bitwarden налогом. Није повезано са компанијом Bitwarden, Inc.
 auth.hello_label = Откључај помоћу Windows Hello

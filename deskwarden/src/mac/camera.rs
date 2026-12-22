@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
 use zeroize::Zeroizing;
 
@@ -203,7 +203,8 @@ pub mod mac {
 
 #[cfg(test)]
 mod tests {
-    use deskwarden_core::i18n::{available, t, with_language};
+    use crate::words::t;
+    use deskwarden_core::i18n::{available, with_language};
 
     /// Under the hardened runtime macOS otherwise refuses it without a word.
     #[test]

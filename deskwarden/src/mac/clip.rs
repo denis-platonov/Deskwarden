@@ -147,9 +147,14 @@ fn system_board() -> impl Board {
     General
 }
 
+#[cfg(target_os = "linux")]
+fn system_board() -> impl Board {
+    crate::linux::Desk::new()
+}
+
 /// Anywhere else this crate is only built to be tested, and leaves the real
 /// clipboard alone.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn system_board() -> impl Board {
     struct Nowhere;
     impl Board for Nowhere {

@@ -1,4 +1,5 @@
 auth.headline = Peti besi anda, dalam setiap apl.
+auth.headline_vault = Peti besi anda, pada komputer anda.
 auth.brand_sub = Log masuk sekali sahaja. Deskwarden mengisi aplikasi desktop dan laman web untuk anda.
 auth.brand_foot = Berfungsi dengan akaun Bitwarden anda. Tidak bergabung dengan Bitwarden, Inc.
 auth.hello_label = Buka kunci dengan Windows Hello

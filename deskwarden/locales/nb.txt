@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = Hvelvet ditt, i alle apper.
+auth.headline_vault = Hvelvet ditt, på datamaskinen din.
 auth.brand_sub = Logg inn én gang. Deskwarden fyller ut skrivebordsapper og nettsteder for deg.
 auth.brand_foot = Fungerer med Bitwarden-kontoen din. Ikke tilknyttet Bitwarden, Inc.
 auth.hello_label = Lås opp med Windows Hello

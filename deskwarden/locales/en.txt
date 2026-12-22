@@ -4,6 +4,7 @@
 
 # ---- kit/auth.rs (sign-in and lock screens) ----
 auth.headline = Your vault, in every app.
+auth.headline_vault = Your vault, on your computer.
 auth.brand_sub = Sign in once. Deskwarden fills desktop apps and websites for you.
 auth.brand_foot = Works with your Bitwarden account. Not affiliated with Bitwarden, Inc.
 auth.hello_label = Unlock with Windows Hello

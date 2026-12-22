@@ -1563,9 +1563,10 @@ pub(crate) mod tests {
             false,
         );
         let probe = listen_to(&base);
+        let mut asked = 0;
         eventually("the listener gave up", || {
-            let asks: Vec<bool> = probe.asks.try_iter().collect();
-            !asks.is_empty() && !probe.listener.is_live()
+            asked += probe.asks.try_iter().count();
+            asked > 0 && !probe.listener.is_live()
         });
         std::thread::sleep(Duration::from_millis(300));
         assert!(!probe.listener.is_live());

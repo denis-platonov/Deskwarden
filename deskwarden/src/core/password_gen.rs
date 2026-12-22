@@ -697,7 +697,12 @@ pub fn wordlist_paths() -> Vec<PathBuf> {
     else {
         return Vec::new();
     };
-    vec![dir.join(WORDLIST_FILE), dir.join("assets").join(WORDLIST_FILE)]
+    // Then where a package keeps what is not a program: a Mac's bundle, and
+    // Linux's `share` beside its `bin`.
+    let beside = dir.parent().map(|up| [up.join("Resources"), up.join("share").join("deskwarden")]);
+    let mut paths = vec![dir.join(WORDLIST_FILE), dir.join("assets").join(WORDLIST_FILE)];
+    paths.extend(beside.into_iter().flatten().map(|folder| folder.join(WORDLIST_FILE)));
+    paths
 }
 
 /// One passphrase, from the OS CSPRNG and the installed word list.

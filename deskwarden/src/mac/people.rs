@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use deskwarden_core::rest::backend::RestBackend;
 use deskwarden_core::rest::eff_wordlist::{eff_wordlist_paths, EFF_WORDLIST_FILE};
 use deskwarden_core::rest::organizations::normalise_email;
@@ -35,9 +35,10 @@ use crate::language::on_mac;
 /// Where the engine keeps its files: beside `store`, the file the server and
 /// email are remembered in. Without one it keeps none.
 pub fn setup(store: Option<&Path>) -> SharingSetup {
-    // In the bundle the words are a resource; what is not code has no place
-    // beside the program there.
-    let resource = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Resources").join(EFF_WORDLIST_FILE)));
+    // In the bundle the words are a resource, and on Linux they are in `share`;
+    // what is not code has no place beside the program there.
+    let folder = if crate::ON_LINUX { "share/deskwarden" } else { "Resources" };
+    let resource = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join(folder).join(EFF_WORDLIST_FILE)));
     SharingSetup {
         state_path: store.map(|p| p.with_file_name(SHARING_STATE_FILE_NAME)),
         sent_path: store.map(|p| p.with_file_name(SENT_HISTORY_FILE_NAME)),

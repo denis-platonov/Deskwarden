@@ -2701,6 +2701,19 @@ pub fn esc_closes_pane(ctx: &egui::Context) -> bool {
         && !super::item_list::a_modal_is_up(ctx)
 }
 
+/// Set by an app that cannot type into others; see [`this_app_never_fills`].
+static NEVER_FILLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here on this process offers no Fill button.
+pub fn this_app_never_fills() {
+    NEVER_FILLS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`this_app_never_fills`] was said.
+pub fn never_fills() -> bool {
+    NEVER_FILLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Fill's toast (spec decision 3): the app the login fills, or its own name.
 pub fn fill_toast(item: &VaultItem) -> String {
     let target = crate::vault_bridge::extract_app_match(item)
@@ -3306,7 +3319,7 @@ pub fn draw_detail_read(
                 use crate::kit::{self, controls};
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let p = kit::tokens::palette(ui.ctx());
-                let fills = writable && kind == ItemKind::Login;
+                let fills = writable && kind == ItemKind::Login && !never_fills();
                 let edits = writable && kind_offers_edit(kind);
                 // Whether the words fit: Fill, Share and Edit as buttons plus
                 // the two squares. When they do not, Fill and Edit become

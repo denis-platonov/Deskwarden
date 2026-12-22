@@ -10,13 +10,17 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use deskwarden_ui::totp_form::{read_field, refusal_sentence, Reading, TotpForm, DEFAULT_DIGITS, DEFAULT_PERIOD};
 use eframe::egui::Context;
 use zeroize::Zeroizing;
 
 use crate::camera::{self, Camera, CameraFeed, Open};
 use crate::dialogs::{Dialogs, Pick};
+
+/// The ways to look that this system has.
+pub const WAYS: &[Look] =
+    if crate::ON_LINUX { &[Look::Screens, Look::Picture] } else { &[Look::Screens, Look::Picture, Look::Camera] };
 
 /// How often the camera is asked for a new picture.
 const EACH_PICTURE: Duration = Duration::from_millis(33);
@@ -279,8 +283,11 @@ pub mod mac {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::linux as mac;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub mod mac {
     use super::{Codes, Miss};
 

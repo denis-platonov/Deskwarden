@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = Ditt valv, i varje app.
+auth.headline_vault = Ditt valv, på din dator.
 auth.brand_sub = Logga in en gång. Deskwarden fyller i skrivbordsappar och webbplatser åt dig.
 auth.brand_foot = Fungerar med ditt Bitwarden-konto. Inte anknutet till Bitwarden, Inc.
 auth.hello_label = Lås upp med Windows Hello

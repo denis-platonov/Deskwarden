@@ -3,7 +3,7 @@
 
 
 use deskwarden_core::fill_choice::fill_choices;
-use deskwarden_core::i18n::{t, tf};
+use crate::words::{t, tf};
 use deskwarden_core::record::import::{self, Collision};
 use deskwarden_core::send_model::SystemClock;
 use deskwarden_core::settings::Settings;
@@ -44,7 +44,7 @@ use crate::rehearsal::TryOut;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
-use crate::qr::{Look, Scan};
+use crate::qr::{Look, Scan, WAYS};
 use crate::session::{SendStep, TrashStep};
 use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
 use crate::transfer::Transfer;
@@ -55,7 +55,7 @@ const TOP_BAR: f32 = 72.0;
 const LIST_WIDTH: f32 = 380.0;
 const SEARCH: Vec2 = vec2(460.0, 46.0);
 /// Room for the window's own buttons above the rail's wordmark.
-const ABOVE_WORDMARK: f32 = 20.0;
+const ABOVE_WORDMARK: f32 = if crate::ON_LINUX { 0.0 } else { 20.0 };
 const LIST_PAD: f32 = 14.0;
 const LIST_GAP: f32 = 4.0;
 /// Around the open item.
@@ -818,13 +818,15 @@ fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
     let mut look = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        let each = (ui.available_width() - 20.0) / 3.0;
+        let gaps = WAYS.len().saturating_sub(1) as f32;
+        let each = (ui.available_width() - 10.0 * gaps) / WAYS.len() as f32;
         ui.add_enabled_ui(!scan.busy(), |ui| {
-            for (words, way) in [
-                (t("mac.scan_screen"), Look::Screens),
-                (t("mac.scan_picture"), Look::Picture),
-                (t("mac.scan_camera"), Look::Camera),
-            ] {
+            for &way in WAYS {
+                let words = match way {
+                    Look::Screens => t("mac.scan_screen"),
+                    Look::Picture => t("mac.scan_picture"),
+                    Look::Camera | Look::NextCamera => t("mac.scan_camera"),
+                };
                 ui.allocate_ui(vec2(each, controls::ROW.height), |ui| {
                     if controls::button_filling(ui, controls::ButtonKind::Outline, controls::ROW, words).clicked() {
                         look = Some(way);

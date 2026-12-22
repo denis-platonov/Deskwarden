@@ -2,7 +2,7 @@
 //! vault locked, and the code of a second factor. They draw and say what was
 //! asked; [`crate::window`] does it.
 
-use deskwarden_core::i18n::{t, tf};
+use crate::words::{t, tf};
 use deskwarden_core::rest::api::{preferred_second_factor, SecondFactor};
 use deskwarden_ui::kit::auth::{self, AccountChip, FIELD_LABEL_GAP, FORM_GAP};
 use deskwarden_ui::kit::icon::glyph;

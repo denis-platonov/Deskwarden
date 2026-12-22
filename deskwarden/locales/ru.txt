@@ -1,5 +1,6 @@
 # Deskwarden: русский каталог (ru). Обращение на «вы», как в Bitwarden.
 auth.headline = Ваше хранилище — в каждом приложении.
+auth.headline_vault = Ваше хранилище — на вашем компьютере.
 auth.brand_sub = Войдите один раз. Deskwarden заполнит настольные программы и сайты за вас.
 auth.brand_foot = Работает с вашей учётной записью Bitwarden. Не связано с Bitwarden, Inc.
 auth.hello_label = Разблокировать с Windows Hello

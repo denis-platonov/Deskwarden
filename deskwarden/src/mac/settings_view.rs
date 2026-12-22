@@ -3,7 +3,8 @@
 //! one that changes nothing.
 
 use deskwarden_core::chord::{Chord, Modifiers};
-use deskwarden_core::i18n::{self, t, tf, Fonts};
+use crate::words::{t, tf};
+use deskwarden_core::i18n::{self, Fonts};
 use deskwarden_core::look::{SidebarStyle, TextSize, ThemeChoice};
 use deskwarden_core::settings::{clamp_sync_poll_minutes, Settings};
 use deskwarden_core::vault_bridge::VaultItem;
@@ -27,8 +28,12 @@ use crate::transfer::Transfer;
 use crate::update::Stage;
 
 /// The pages with something on them here.
-pub const PAGES: [Page; 7] =
-    [Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Shortcuts, Page::Account, Page::About];
+pub const PAGES: &[Page] = if crate::ON_LINUX {
+    // No shortcut works in every app there yet.
+    &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Account, Page::About]
+} else {
+    &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Shortcuts, Page::Account, Page::About]
+};
 
 const HELP_URL: &str = "https://github.com/denis-platonov/deskwarden#readme";
 const FEEDBACK_URL: &str = "https://github.com/denis-platonov/deskwarden/issues/new";
@@ -126,7 +131,7 @@ pub fn draw(
     settings_screen::draw(
         ui,
         screen,
-        &PAGES,
+        PAGES,
         &mut page,
         None,
         |_, answer| back = answer == NavAnswer::Back,
@@ -188,7 +193,7 @@ fn general(ui: &mut Ui, s: &mut Settings, who: &Who<'_>) -> Option<SettingsAsk> 
                 i18n::init(saved, who.languages);
             };
             // Every translation names Windows by its name.
-            let system = t("settings.language_system").replace("Windows", "macOS");
+            let system = t("settings.language_system").replace("Windows", crate::language::SYSTEM);
             let fonts = |ctx: &Context, _: &[Fonts]| look::use_language_fonts(ctx);
             let follow = Follow { system: &system, init: &init, fonts: &fonts };
             language::language_row(ui, s, t("settings.language_label"), &follow);
@@ -508,6 +513,8 @@ mod tests {
         assert!(APP_MANIFEST.contains(&format!("version = \"{version}\"")));
     }
 
+    // One with Linux on it is one.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn no_row_calls_this_computer_a_pc() {
         for words in [t("prefs.fetch_icons_tip"), t("prefs.direct_icons_tip"), t("prefs.breach_tip"), scan::scan_idle_tip()] {

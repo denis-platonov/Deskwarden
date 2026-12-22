@@ -1,4 +1,5 @@
 auth.headline = Tu caja fuerte, en todas tus apps.
+auth.headline_vault = Tu caja fuerte, en tu ordenador.
 auth.brand_sub = Inicia sesión una vez. Deskwarden rellena aplicaciones de escritorio y sitios web por ti.
 auth.brand_foot = Funciona con tu cuenta de Bitwarden. Sin relación con Bitwarden, Inc.
 auth.hello_label = Desbloquear con Windows Hello

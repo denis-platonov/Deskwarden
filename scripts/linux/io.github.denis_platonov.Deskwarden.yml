@@ -1,0 +1,29 @@
+# The Flatpak, around the program bundle.sh built: every library it uses is in
+# the runtime. Flathub builds from source instead and needs a manifest of its
+# own for that.
+id: io.github.denis_platonov.Deskwarden
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: deskwarden
+finish-args:
+  # A password copied on GNOME's Wayland goes through X11, the only clipboard
+  # there that an app may take back while it is not in front.
+  - --socket=wayland
+  - --socket=x11
+  - --share=ipc
+  - --device=dri
+  # The server your vault is on.
+  - --share=network
+  # Locking the vault when the computer sleeps or its screen is locked.
+  - --system-talk-name=org.freedesktop.login1
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --talk-name=org.gnome.ScreenSaver
+modules:
+  - name: deskwarden
+    buildsystem: simple
+    build-commands:
+      - cp -r usr/bin usr/share /app/
+    sources:
+      - type: dir
+        path: tree

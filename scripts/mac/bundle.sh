@@ -33,8 +33,8 @@ target=${CARGO_TARGET_DIR:-$root/deskwarden/target}
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target/release/deskwarden-mac" "$app/Contents/MacOS/Deskwarden"
-# The words a person's fingerprint is read out in.
-cp "$root/deskwarden/assets/eff_large_wordlist.txt" "$app/Contents/Resources/"
+# The words a person's fingerprint is read out in, and a passphrase's.
+cp "$root/deskwarden/assets/eff_large_wordlist.txt" "$root/deskwarden/assets/wordlist.txt" "$app/Contents/Resources/"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

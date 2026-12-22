@@ -1,4 +1,8 @@
-//! Deskwarden for macOS.
+//! Deskwarden for macOS, and for Linux.
+//!
+//! It was written for macOS and still says so in most places. What Linux does
+//! instead is in `linux`, and nothing but the switches that choose it is
+//! anywhere else.
 //!
 //! * [`sign_in`]: which server, and what is remembered between launches.
 //! * [`session`]: the worker that talks to the server and holds the keys.
@@ -13,6 +17,13 @@
 //! * [`auth_view`], [`vault_view`] and [`settings_view`]: the screens.
 //! * [`window`]: the egui window over all of them.
 
+/// Whether this is the Linux app, for the switches whose two sides both
+/// compile everywhere.
+#[cfg(target_os = "linux")]
+pub const ON_LINUX: bool = true;
+#[cfg(not(target_os = "linux"))]
+pub const ON_LINUX: bool = false;
+
 pub mod auth_view;
 pub mod boxes;
 pub mod camera;
@@ -26,6 +37,8 @@ pub mod icon_pick;
 pub mod icons;
 pub mod items;
 pub mod language;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod look;
 pub mod pane;
 pub mod panel;
@@ -41,3 +54,4 @@ pub mod transfer;
 pub mod update;
 pub mod vault_view;
 pub mod window;
+pub mod words;

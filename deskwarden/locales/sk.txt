@@ -1,5 +1,6 @@
 # Deskwarden: slovenský katalóg (sk). Vykanie, ako v Bitwardene.
 auth.headline = Váš trezor v každej aplikácii.
+auth.headline_vault = Váš trezor vo vašom počítači.
 auth.brand_sub = Prihláste sa raz. Deskwarden vyplní desktopové programy aj webové stránky za vás.
 auth.brand_foot = Funguje s vaším účtom Bitwarden. Nie je prepojené so spoločnosťou Bitwarden, Inc.
 auth.hello_label = Odomknúť pomocou Windows Hello

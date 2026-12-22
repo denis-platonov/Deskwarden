@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = Sinu hoidla igas rakenduses.
+auth.headline_vault = Sinu hoidla sinu arvutis.
 auth.brand_sub = Logi sisse üks kord. Deskwarden täidab töölauarakendused ja veebisaidid sinu eest.
 auth.brand_foot = Töötab sinu Bitwardeni kontoga. Pole seotud ettevõttega Bitwarden, Inc.
 auth.hello_label = Ava Windows Hello'ga

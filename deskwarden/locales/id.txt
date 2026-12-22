@@ -1,4 +1,5 @@
 auth.headline = Brankas Anda, di setiap aplikasi.
+auth.headline_vault = Brankas Anda, di komputer Anda.
 auth.brand_sub = Masuk sekali saja. Deskwarden mengisi aplikasi desktop dan situs web untuk Anda.
 auth.brand_foot = Bekerja dengan akun Bitwarden Anda. Tidak berafiliasi dengan Bitwarden, Inc.
 auth.hello_label = Buka kunci dengan Windows Hello

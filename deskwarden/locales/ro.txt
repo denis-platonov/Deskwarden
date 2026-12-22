@@ -1,4 +1,5 @@
 auth.headline = Seiful tău, în fiecare aplicație.
+auth.headline_vault = Seiful tău, pe computerul tău.
 auth.brand_sub = Autentifică-te o singură dată. Deskwarden completează aplicațiile desktop și site-urile pentru tine.
 auth.brand_foot = Funcționează cu contul tău Bitwarden. Nu este afiliat cu Bitwarden, Inc.
 auth.hello_label = Deblochează cu Windows Hello

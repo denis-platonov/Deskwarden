@@ -1,4 +1,5 @@
 auth.headline = Dein Tresor, in jeder App.
+auth.headline_vault = Dein Tresor, auf deinem Computer.
 auth.brand_sub = Einmal anmelden. Deskwarden füllt Desktop-Apps und Websites für dich aus.
 auth.brand_foot = Funktioniert mit deinem Bitwarden-Konto. Nicht mit Bitwarden, Inc. verbunden.
 auth.hello_label = Mit Windows Hello entsperren

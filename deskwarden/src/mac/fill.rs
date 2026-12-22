@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deskwarden_core::i18n::tf;
+use crate::words::tf;
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
 use deskwarden_core::key_plan::{self, run, Keyboard, Plan};
 use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
@@ -344,7 +344,7 @@ mod mac {
     use objc2_core_foundation::{
         CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
     };
-    use deskwarden_core::i18n::t;
+    use crate::words::t;
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID};
 
     use super::*;

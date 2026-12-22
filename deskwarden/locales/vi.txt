@@ -1,4 +1,5 @@
 auth.headline = Kho của bạn, trong mọi ứng dụng.
+auth.headline_vault = Kho của bạn, trên máy tính của bạn.
 auth.brand_sub = Đăng nhập một lần. Deskwarden điền ứng dụng máy tính và trang web giúp bạn.
 auth.brand_foot = Hoạt động với tài khoản Bitwarden của bạn. Không liên kết với Bitwarden, Inc.
 auth.hello_label = Mở khóa bằng Windows Hello

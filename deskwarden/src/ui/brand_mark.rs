@@ -729,7 +729,7 @@ pub(crate) mod tests {
         let dirs = search_dirs_in(Some(&app_dirs), Some(exe.clone()));
         assert_eq!(
             dirs,
-            vec![config.join(r"profiles\rc\brand-marks"), exe.join("brand-marks")],
+            vec![config.join("profiles").join("rc").join("brand-marks"), exe.join("brand-marks")],
             "a profiled copy read logos from outside its own folders"
         );
         assert!(

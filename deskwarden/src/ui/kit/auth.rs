@@ -18,11 +18,15 @@ use crate::theme::{self, BOLD, EXTRABOLD, SEMIBOLD};
 
 /// The brand half's headline (spec C 5.2, verbatim).
 pub fn headline() -> &'static str {
-    i18n::t("auth.headline")
+    if fills_apps() { i18n::t("auth.headline") } else { i18n::t("auth.headline_vault") }
 }
 /// Under the headline.
 pub fn brand_sub() -> &'static str {
-    i18n::t("auth.brand_sub")
+    if fills_apps() { i18n::t("auth.brand_sub") } else { "" }
+}
+/// Whether the brand half may promise to fill apps.
+fn fills_apps() -> bool {
+    !crate::vault_window::detail::never_fills()
 }
 /// Pinned to the brand half's foot.
 pub fn brand_foot() -> &'static str {

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.denis_platonov.Deskwarden</id>
+  <name>Deskwarden</name>
+  <summary>Your Bitwarden-compatible vault on your desktop</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="io.github.denis_platonov">
+    <name>Denis Platonov</name>
+  </developer>
+  <description>
+    <p>Deskwarden opens the vault on a Bitwarden-compatible server that you host yourself, such as Vaultwarden.</p>
+    <ul>
+      <li>Logins, cards, identities and notes, with folders and a trash</li>
+      <li>One-time codes, added from a QR code on the screen or in a picture</li>
+      <li>Links that share an item for a limited time</li>
+      <li>Weak, reused and leaked passwords found for you</li>
+      <li>Locks itself when the computer sleeps or its screen is locked</li>
+    </ul>
+    <p>It is an independent app and is not made by Bitwarden, Inc. Accounts on bitwarden.com do not work yet, and neither does typing logins into other apps.</p>
+  </description>
+  <launchable type="desktop-id">io.github.denis_platonov.Deskwarden.desktop</launchable>
+  <url type="homepage">https://github.com/denis-platonov/deskwarden</url>
+  <url type="bugtracker">https://github.com/denis-platonov/deskwarden/issues</url>
+  <provides>
+    <binary>deskwarden</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deskwarden_core::chord::Chord;
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::settings::Shortcuts;
 use eframe::egui::{Event, RawInput};
@@ -104,6 +104,10 @@ pub trait System {
     /// Whether they are taken now.
     fn has_keys(&self) -> bool;
     fn is_in_front(&self) -> bool;
+    /// Whether closing the window leaves the app running, out of sight.
+    fn stays(&self) -> bool {
+        true
+    }
     /// Whether the window may come up over an app that has the screen to
     /// itself. While it may, the app is not in the Dock: macOS allows it to no
     /// app that is.
@@ -141,6 +145,17 @@ impl Desktop {
             wake();
         };
         Some(Self::over(system(Arc::new(tell))?, heard))
+    }
+
+    /// Linux's, for the one copy that is open.
+    #[cfg(target_os = "linux")]
+    pub fn on_linux(only: &crate::linux::OnlyCopy, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        let (calls, heard) = std::sync::mpsc::channel();
+        let tell = move |call| {
+            let _ = Sender::send(&calls, call);
+            wake();
+        };
+        Self::over(Box::new(crate::linux::Linux::new(Arc::new(tell), only)), heard)
     }
 
     pub fn over(system: Box<dyn System>, calls: Receiver<Call>) -> Self {
@@ -241,6 +256,11 @@ impl Desktop {
         }
     }
 
+    /// See [`System::stays`].
+    pub fn stays(&self) -> bool {
+        self.system.stays()
+    }
+
     pub fn look_at_login(&mut self) {
         self.at_login = self.system.at_login();
     }
@@ -262,7 +282,7 @@ impl Desktop {
     }
 }
 
-type Tell = Arc<dyn Fn(Call) + Send + Sync>;
+pub type Tell = Arc<dyn Fn(Call) + Send + Sync>;
 
 /// The app's shield for the menu bar, `size` pixels square: black where it is
 /// drawn, since macOS colours it to suit the bar.
@@ -325,7 +345,7 @@ mod mac {
     use std::cell::OnceCell;
     use std::sync::Mutex;
 
-    use deskwarden_core::i18n::t;
+    use crate::words::t;
     use global_hotkey::hotkey::HotKey;
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
     use objc2::rc::Retained;

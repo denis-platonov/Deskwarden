@@ -15,6 +15,13 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Added
+
+- A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
+  the rest: the vault, one-time codes, sharing links, password health and
+  settings, on X11 and Wayland. It does not type into other apps yet, and
+  its updates come as new packages.
+
 ### Changed
 
 - Settings' rows and frame are shared with the Mac app. Nothing on the

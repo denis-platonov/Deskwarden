@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = Jūsu glabātuve katrā lietotnē.
+auth.headline_vault = Jūsu glabātuve jūsu datorā.
 auth.brand_sub = Pierakstieties vienreiz. Deskwarden aizpilda darbvirsmas lietotnes un vietnes jūsu vietā.
 auth.brand_foot = Darbojas ar jūsu Bitwarden kontu. Nav saistīta ar Bitwarden, Inc.
 auth.hello_label = Atbloķēt ar Windows Hello

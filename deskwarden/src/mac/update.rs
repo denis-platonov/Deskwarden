@@ -15,7 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use deskwarden_core::i18n::{t, tf};
+use crate::words::{t, tf};
 use deskwarden_core::download::{copy_reporting, file_sha256, parse_asset_digest, Sha256Digest};
 use deskwarden_core::http_agent::{bounded_stall, bounded_total};
 
@@ -317,7 +317,7 @@ pub mod mac {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
-    use deskwarden_core::i18n::t;
+    use crate::words::t;
 
     // In the same library as Touch ID's half.
     #[link(name = "deskwarden_touch_id", kind = "static")]

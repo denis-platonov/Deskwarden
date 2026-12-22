@@ -1,4 +1,5 @@
 auth.headline = Je kluis, in elke app.
+auth.headline_vault = Je kluis, op je computer.
 auth.brand_sub = Eén keer inloggen. Deskwarden vult desktopapps en websites voor je in.
 auth.brand_foot = Werkt met je Bitwarden-account. Niet verbonden aan Bitwarden, Inc.
 auth.hello_label = Ontgrendelen met Windows Hello

@@ -1,5 +1,6 @@
 # Deskwarden: Türkçe katalog (tr). "Siz" hitabı, Bitwarden'daki gibi.
 auth.headline = Kasanız, her uygulamada.
+auth.headline_vault = Kasanız, bilgisayarınızda.
 auth.brand_sub = Bir kez giriş yapın. Deskwarden masaüstü uygulamalarını ve web sitelerini sizin yerinize doldurur.
 auth.brand_foot = Bitwarden hesabınızla çalışır. Bitwarden, Inc. ile bağlantılı değildir.
 auth.hello_label = Windows Hello ile kilidi aç

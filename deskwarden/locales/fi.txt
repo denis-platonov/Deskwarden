@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = Holvisi, kaikissa sovelluksissa.
+auth.headline_vault = Holvisi, omalla tietokoneellasi.
 auth.brand_sub = Kirjaudu kerran. Deskwarden täyttää työpöytäsovellukset ja verkkosivustot puolestasi.
 auth.brand_foot = Toimii Bitwarden-tilisi kanssa. Ei yhteydessä Bitwarden, Inc:iin.
 auth.hello_label = Avaa Windows Hellolla

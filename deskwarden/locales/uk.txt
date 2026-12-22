@@ -1,5 +1,6 @@
 # Deskwarden: український каталог (uk). Звертання на «ви», як у Bitwarden.
 auth.headline = Ваше сховище — у кожній програмі.
+auth.headline_vault = Ваше сховище — на вашому комп’ютері.
 auth.brand_sub = Увійдіть один раз. Deskwarden заповнить настільні програми й сайти за вас.
 auth.brand_foot = Працює з вашим обліковим записом Bitwarden. Не пов’язано з Bitwarden, Inc.
 auth.hello_label = Розблокувати через Windows Hello

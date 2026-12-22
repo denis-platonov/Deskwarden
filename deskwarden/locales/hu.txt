@@ -1,5 +1,6 @@
 # Deskwarden: magyar katalógus (hu). Önözés / személytelen megfogalmazás, mint a Bitwardenben.
 auth.headline = A széfje minden alkalmazásban.
+auth.headline_vault = A széfje a saját számítógépén.
 auth.brand_sub = Jelentkezzen be egyszer. A Deskwarden kitölti az asztali alkalmazásokat és a webhelyeket.
 auth.brand_foot = A Bitwarden-fiókjával működik. Nem áll kapcsolatban a Bitwarden, Inc. céggel.
 auth.hello_label = Feloldás Windows Hello-val

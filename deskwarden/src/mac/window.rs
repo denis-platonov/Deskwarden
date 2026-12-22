@@ -8,7 +8,8 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use deskwarden_core::i18n::{self, t, tf};
+use crate::words::{t, tf};
+use deskwarden_core::i18n;
 use deskwarden_core::favicon;
 use deskwarden_core::fill_choice::FillChoice;
 use deskwarden_core::lock_reason::AwayEvent;
@@ -416,7 +417,11 @@ impl MacWindow {
 
     /// Types `sequence` with made-up words into a dialog, to show what it does.
     pub fn try_out(&mut self, ctx: &egui::Context, sequence: &str) {
-        let (Some(filler), MacScreen::Vault(v)) = (&self.filler, &mut self.screen) else { return };
+        let MacScreen::Vault(v) = &mut self.screen else { return };
+        let Some(filler) = &self.filler else {
+            toast::show(ctx, t("mac.not_yet"));
+            return;
+        };
         if !filler.hands.allowed() {
             filler.hands.ask_to_be_allowed();
             toast::show(ctx, t("mac.fill_not_allowed"));
@@ -718,7 +723,7 @@ impl MacWindow {
     /// The window's own close button, and Cmd+W: out of sight, and still in
     /// the menu bar and the Dock. Quit is in both menus.
     fn close_to_the_menu_bar(&mut self, ctx: &egui::Context) {
-        if self.desktop.is_none() {
+        if !self.desktop.as_ref().is_some_and(Desktop::stays) {
             return;
         }
         let choosing = matches!(&self.screen, MacScreen::Vault(v) if v.settings.as_ref().is_some_and(SettingsScreen::is_choosing_keys));
@@ -1298,7 +1303,7 @@ mod tests {
     use crate::session::tests::{vault_server, PASSWORD};
     use deskwarden_core::at_rest::TEST_AT_REST;
     use deskwarden_core::test_scratch::ScratchDir;
-    use deskwarden_core::i18n::t;
+    use crate::words::t;
     use deskwarden_core::rest::api::SecondFactor;
     use deskwarden_core::rest::backend::fixtures;
     use deskwarden_core::rest::notifications;
@@ -1311,6 +1316,7 @@ mod tests {
     use crate::icon_pick::IconPick;
     use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
+    #[cfg(not(target_os = "linux"))]
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
 
@@ -1601,7 +1607,7 @@ mod tests {
     #[test]
     fn the_sign_in_screen_is_the_designs_and_a_cloud_account_is_told_why_not() {
         let mut run = TestWindow::locked(&[]);
-        for words in [t("auth.headline"), t("auth.brand_foot"), t("login.email_label"), t("login.server_self_hosted")] {
+        for words in [deskwarden_ui::kit::auth::headline(), t("auth.brand_foot"), t("login.email_label"), t("login.server_self_hosted")] {
             assert!(run.sees(words), "{words}");
         }
         run.click("bitwarden.com");
@@ -1775,7 +1781,7 @@ mod tests {
         assert!(run.sees("Ordinary"));
         run.click(t("sidebar.settings"));
         assert!(run.sees(t("settings.theme_label")) && !run.sees("Ordinary"));
-        for page in crate::settings_view::PAGES {
+        for &page in crate::settings_view::PAGES {
             run.window.open_settings(page);
             run.settle();
             let titles = run.frame(vec![]).iter().filter(|(text, _)| text == page.label()).count();
@@ -1849,8 +1855,8 @@ mod tests {
             run.window.open_settings(Page::General);
             run.settle();
 
-            let system = t("settings.language_system").replace("Windows", "macOS");
-            assert!(system.contains("macOS"), "{system}");
+            let system = t("settings.language_system").replace("Windows", crate::language::SYSTEM);
+            assert!(system.contains(crate::language::SYSTEM), "{system}");
             run.click(&system);
             run.settle();
             asked.borrow_mut().said.clear();
@@ -1864,7 +1870,7 @@ mod tests {
 
             run.click("Dansk");
             run.settle();
-            run.click(&t("settings.language_system").replace("Windows", "macOS"));
+            run.click(&t("settings.language_system").replace("Windows", crate::language::SYSTEM));
             run.settle();
             assert_eq!((deskwarden_core::i18n::current().tag, run.window.settings.language.clone()), ("de", None));
         });
@@ -2106,7 +2112,8 @@ mod tests {
         for language in deskwarden_core::i18n::available() {
             deskwarden_core::i18n::with_language(language.tag, || {
                 run.settle();
-                let places = ["mac.scan_screen", "mac.scan_picture", "mac.scan_camera"].map(|key| run.place(deskwarden_core::i18n::t(key)));
+                let keys = ["mac.scan_screen", "mac.scan_picture", "mac.scan_camera"];
+                let places = keys[..crate::qr::WAYS.len()].iter().map(|key| run.place(t(key))).collect::<Vec<_>>();
                 // The words are centred in equal buttons 10 apart.
                 let each = places[1].center().x - places[0].center().x - 10.0;
                 for at in places {
@@ -2146,18 +2153,21 @@ mod tests {
         assert!(!run.open_of().saving);
     }
 
+    #[cfg(not(target_os = "linux"))]
     /// A camera that shows these one after another, and how many are on.
     struct TestCamera {
         shows: std::vec::IntoIter<Result<CameraNews, Refusal>>,
         on: std::sync::Arc<std::sync::atomic::AtomicIsize>,
     }
 
+    #[cfg(not(target_os = "linux"))]
     impl Drop for TestCamera {
         fn drop(&mut self) {
             self.on.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     impl CameraFeed for TestCamera {
         fn take(&mut self) -> Result<CameraNews, Refusal> {
             self.shows.next().unwrap_or(Ok(CameraNews::Nothing))
@@ -2166,6 +2176,7 @@ mod tests {
 
     /// The form with the camera on, which shows `shows`; which cameras were
     /// turned on, and how many are on now.
+    #[cfg(not(target_os = "linux"))]
     #[allow(clippy::type_complexity)]
     fn watching(
         shows: impl Fn(usize) -> Vec<Result<CameraNews, Refusal>> + Send + std::marker::Sync + 'static,
@@ -2184,14 +2195,18 @@ mod tests {
         (run, asked, move || on.load(std::sync::atomic::Ordering::SeqCst))
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn view(cameras: usize) -> Result<CameraNews, Refusal> {
         Ok(CameraNews::Picture(CameraPicture { size: [4, 3], pixels: Zeroizing::new(vec![90; 36]), cameras }))
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn holding(code: &str) -> Result<CameraNews, Refusal> {
         Ok(CameraNews::Code(Zeroizing::new(code.into())))
     }
 
+    // There is no way to the camera on Linux.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_code_held_up_to_the_camera_is_read_and_the_camera_goes_off() {
         // A poster comes by first.
@@ -2203,6 +2218,8 @@ mod tests {
         assert_eq!(on(), 0);
     }
 
+    // There is no way to the camera on Linux.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_camera_is_on_only_while_it_is_in_sight() {
         let (mut run, asked, on) = watching(|_| vec![view(2)]);
@@ -2226,6 +2243,8 @@ mod tests {
         assert_eq!(on(), 0, "it watches with the window hidden");
     }
 
+    // There is no way to the camera on Linux.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_camera_that_cannot_be_used_says_why_on_the_form() {
         for why in [Refusal::NotAllowed, Refusal::NoCamera, Refusal::Lost, Refusal::Unwatched] {
@@ -2521,7 +2540,7 @@ mod tests {
     #[test]
     fn leaving_the_mac_locks_the_vault_by_its_own_switch() {
         let (sleep, screen) = (AwayEvent::Suspending, AwayEvent::WorkstationLocked);
-        for (event, words) in [(sleep, "Locked when your Mac went to sleep"), (screen, "Locked when you locked your Mac")] {
+        for (event, words) in [(sleep, t("mac.locked_sleep")), (screen, t("mac.locked_screen"))] {
             let mut run = TestWindow::unlocked(&[open_one()]);
             let (desktop, calls, _) = desktop::tests::pretend();
             run.window.desktop = Some(desktop);
@@ -2902,7 +2921,7 @@ mod tests {
         run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
         run.until(|w| w.is_unlocked());
         run.settle();
-        assert!(run.sees("macOS has to allow this once"));
+        assert!(run.sees(t("mac.allow_once")));
         run.frame(vec![ENTER]);
         run.click("Allow in System Settings");
         assert!(hands.asked.load(std::sync::atomic::Ordering::SeqCst) && typed(&mut run, &hands).is_empty());
@@ -3393,9 +3412,13 @@ mod tests {
     fn a_copy_of_an_item_opens_as_a_new_one_and_a_folder_chip_lists_the_folder() {
         let mut run = TestWindow::unlocked(&[named("s", "Slack", 0)]);
         run.click("Slack");
-        run.click(t("detail.fill"));
         let item = vault_mut(&mut run).vault.items[0].clone();
-        assert!(run.sees(&deskwarden_ui::vault_window::detail::fill_toast(&item)));
+        if crate::ON_LINUX {
+            assert!(!run.sees(t("detail.fill")), "a button for what it cannot do");
+        } else {
+            run.click(t("detail.fill"));
+            assert!(run.sees(&deskwarden_ui::vault_window::detail::fill_toast(&item)));
+        }
         let mut mode = PaneMode::Read;
         let asked = crate::pane::read_action(DetailAction::Clone, &item, &TotpState::NoSecret, &mut mode);
         let Some(PaneAsk::Clone(draft)) = asked else { panic!("no copy") };

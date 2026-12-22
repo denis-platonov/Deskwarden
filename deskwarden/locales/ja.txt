@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = あなたの保管庫を、すべてのアプリで。
+auth.headline_vault = あなたの保管庫を、あなたのパソコンで。
 auth.brand_sub = 一度ログインするだけ。デスクトップアプリも Web サイトも Deskwarden が入力します。
 auth.brand_foot = Bitwarden アカウントで使えます。Bitwarden, Inc. とは無関係です。
 auth.hello_label = Windows Hello でロック解除

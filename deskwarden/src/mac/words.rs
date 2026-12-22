@@ -1,0 +1,70 @@
+//! This app's own words, as the computer it runs on is called.
+//!
+//! The `mac.` texts were written for a Mac. On Linux they say "PC" for the
+//! computer, as every shared text does, and "Linux" for the system.
+
+#[cfg(not(target_os = "linux"))]
+pub use deskwarden_core::i18n::{t, tf};
+
+#[cfg(target_os = "linux")]
+pub use linux::{t, tf};
+
+#[cfg(any(target_os = "linux", test))]
+mod linux {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use deskwarden_core::i18n;
+
+    /// These say where the app runs, and the app on a Windows PC does more.
+    const NAMES_THE_SYSTEM: [&str; 2] = ["mac.address_cloud", "mac.not_yet"];
+
+    /// [`i18n::t`], and for a text of this app's own its Linux wording.
+    pub fn t(key: &'static str) -> &'static str {
+        type Said = HashMap<(&'static str, &'static str), &'static str>;
+        static SAID: Mutex<Option<Said>> = Mutex::new(None);
+        let words = i18n::t(key);
+        if !key.starts_with("mac.") || !words.contains("Mac") && !words.contains("macOS") {
+            return words;
+        }
+        let mut said = SAID.lock().unwrap_or_else(|broken| broken.into_inner());
+        said.get_or_insert_default().entry((i18n::current().tag, key)).or_insert_with(|| on_linux(key, words).leak())
+    }
+
+    /// [`i18n::tf`], likewise. What is filled in is left as it is.
+    pub fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
+        i18n::fill(t(key), args)
+    }
+
+    fn on_linux(key: &str, words: &str) -> String {
+        let words = words.replace("macOS", "Linux");
+        if NAMES_THE_SYSTEM.contains(&key) {
+            return words.replace("Mac", "Linux");
+        }
+        // Korean's next letter follows the sound before it.
+        words.replace("Mac\u{c774}", "PC\u{ac00}").replace("Mac", "PC")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::linux::{t, tf};
+    use deskwarden_core::i18n;
+
+    #[test]
+    fn linux_is_never_called_a_mac() {
+        for language in i18n::available() {
+            i18n::with_language(language.tag, || {
+                for key in ["mac.locked_sleep", "mac.no_second_step", "mac.not_yet", "mac.address_cloud", "mac.scan_failed"] {
+                    let words = t(key);
+                    assert!(!words.contains("Mac") && !words.contains("macOS"), "{} {key}: {words}", language.tag);
+                }
+            });
+        }
+        i18n::with_language("en", || {
+            assert_eq!(t("mac.locked_sleep"), "Locked when your PC went to sleep");
+            assert_eq!(t("mac.not_yet"), "That isn't on Linux yet.");
+            assert_eq!(tf("mac.server_said", &[("words", "Hello from a Mac")]), "The server said: Hello from a Mac");
+        });
+    }
+}

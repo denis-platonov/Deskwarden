@@ -1,4 +1,5 @@
 auth.headline = La tua cassaforte, in ogni app.
+auth.headline_vault = La tua cassaforte, sul tuo computer.
 auth.brand_sub = Accedi una volta. Deskwarden compila app desktop e siti web al posto tuo.
 auth.brand_foot = Funziona con il tuo account Bitwarden. Non affiliato a Bitwarden, Inc.
 auth.hello_label = Sblocca con Windows Hello

@@ -68,8 +68,11 @@ fn run(pick: &Pick) -> Option<PathBuf> {
     chosen.flatten()?.path().map(|path| PathBuf::from(path.to_string()))
 }
 
+#[cfg(target_os = "linux")]
+use crate::linux::ask;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn ask(_: Pick, answer: Sender<Option<PathBuf>>, wake: Arc<dyn Fn() + Send + Sync>) {
     log::info!("the file dialogs are the Mac's");
     let _ = answer.send(None);

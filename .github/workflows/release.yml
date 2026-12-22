@@ -457,6 +457,73 @@ jobs:
           mv Deskwarden.aar "deskwarden-${TAG#v}-mac-update.aar"
           gh release upload "$TAG" "deskwarden-${TAG#v}-mac.dmg" "deskwarden-${TAG#v}-mac-update.aar" --clobber
 
+  # Both Linux packages, on the oldest Ubuntu the .deb is for.
+  linux:
+    name: Linux app
+    needs: build-and-release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The oldest Ubuntu the .deb is for: it needs at least this one's C library.
+      - name: Install what it builds and is tried with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libgl1-mesa-dri libegl1 fontconfig fonts-noto-cjk desktop-file-utils appstream \
+            xvfb openbox xdotool xclip qrencode imagemagick dbus python3-dbus python3-gi
+
+      - name: Build the .deb, install it and try it
+        run: |
+          bash scripts/linux/bundle.sh "$PWD/linux"
+          sudo apt-get install -y ./linux/*.deb
+          (cd deskwarden && cargo build -p deskwarden-mac --example linux_probe)
+          bash scripts/linux/check.sh "$PWD/deskwarden/target/debug/examples/linux_probe" "$PWD/pictures"
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mv linux/*.deb "deskwarden-${TAG#v}-linux-amd64.deb"
+          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-amd64.deb" --clobber
+          tar -C linux -cf tree.tar tree
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-tree
+          path: tree.tar
+          retention-days: 1
+
+  linux-flatpak:
+    name: Linux Flatpak
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-tree
+          path: linux
+
+      - name: Build it and add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream-compose
+          tar -C linux -xf linux/tree.tar
+          bash scripts/linux/flatpak.sh linux
+          mv linux/*.flatpak "deskwarden-${TAG#v}-linux-x86_64.flatpak"
+          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-x86_64.flatpak" --clobber
+
   # The Microsoft Store package, built as a workflow ARTIFACT and nothing
   # more. It is never uploaded to the Store, signed, or attached to the
   # release: this job proves the package still assembles (the `store` feature

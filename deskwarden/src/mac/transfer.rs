@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use deskwarden_core::i18n::{t, tf};
+use crate::words::{t, tf};
 use deskwarden_core::vault_bridge::VaultItem;
 use deskwarden_ui::vault_window::import_ui::{self, Answer, Wizard};
 use eframe::egui;

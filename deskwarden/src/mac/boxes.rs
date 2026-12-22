@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use deskwarden_core::i18n::t;
+use crate::words::t;
 use deskwarden_core::key_plan::{run, Keyboard, Plan};
 
 /// A box that takes words, as the window lists them.

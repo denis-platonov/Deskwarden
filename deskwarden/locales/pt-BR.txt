@@ -1,4 +1,5 @@
 auth.headline = Seu cofre, em todos os apps.
+auth.headline_vault = Seu cofre, no seu computador.
 auth.brand_sub = Entre uma vez. O Deskwarden preenche apps de desktop e sites para você.
 auth.brand_foot = Funciona com sua conta Bitwarden. Sem vínculo com a Bitwarden, Inc.
 auth.hello_label = Desbloquear com o Windows Hello

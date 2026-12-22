@@ -1,5 +1,6 @@
 # Deskwarden: katalog polski (pl). Forma bezosobowa i tryb rozkazujący na „Ty/Wy” bez zaimków, jak w Bitwarden.
 auth.headline = Twój sejf w każdej aplikacji.
+auth.headline_vault = Twój sejf na Twoim komputerze.
 auth.brand_sub = Zaloguj się raz. Deskwarden wypełnia programy na komputer i strony internetowe za ciebie.
 auth.brand_foot = Działa z Twoim kontem Bitwarden. Niepowiązane z Bitwarden, Inc.
 auth.hello_label = Odblokuj za pomocą Windows Hello

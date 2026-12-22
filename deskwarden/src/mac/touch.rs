@@ -132,7 +132,7 @@ pub mod enclave {
 
     pub fn unwrap(sealed: &[u8]) -> Result<Vec<u8>> {
         // Finishes macOS's own "Deskwarden is trying to ...".
-        let reason = CString::new(deskwarden_core::i18n::t("mac.touch_reason"))?;
+        let reason = CString::new(crate::words::t("mac.touch_reason"))?;
         let mut out = vec![0u8; sealed.len()];
         // SAFETY: as in `seal`, and `reason` ends in a nul.
         let wrote = unsafe {

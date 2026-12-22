@@ -1392,6 +1392,10 @@ mod tests {
         ("mac/examples/mac_demo.rs", 1),
         ("mac/fill.rs", 1),
         ("mac/icons.rs", 1),
+        // Linux's three: one site for the two that hear of sleep and of the
+        // screen's lock for as long as the app is open, one that waits for a
+        // file dialog's answer, and one that asks the desktop for the browser.
+        ("mac/linux.rs", 3),
         // Takes a picture of the screens, or waits for a file to be chosen,
         // and reads the QR codes in it. Ends with its one answer.
         ("mac/qr.rs", 1),
@@ -3518,7 +3522,11 @@ mod tests {
             // that (2891, 0x860c_18f1_3253_6913).
             // the Fill panel takes the keyboard through a panel of its own; before
             // that (2956, 0x1629_3775_da73_0028).
-            (3041, 0x7cbd_acbf_cb07_c39a_u64),
+            // Linux: the window's two display systems, D-Bus, the clipboard, pictures and QR codes; before
+            // that (3041, 0x7cbd_acbf_cb07_c39a).
+            // Linux: the desktop's fonts are looked up in the app, by fontdb and ttf-parser; before
+            // that (3783, 0xca20_962b_eabd_391c).
+            (3881, 0x033f_d1dc_0a37_57d1_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );
@@ -3869,6 +3877,10 @@ mod tests {
                 "assets/fonts/OFL-NotoSans.txt",
                 "assets/fonts/OFL.txt",
                 "assets/generate-icon.py",
+                // The Linux packages' icons, from the .ico above.
+                "assets/linux/deskwarden-128.png",
+                "assets/linux/deskwarden-256.png",
+                "assets/linux/deskwarden-48.png",
                 // The passphrase word list `password_gen` reads on demand.
                 // Data, not a module: 4,096 lowercase words one per line,
                 // pinned by SHA-256 in `password_gen`'s `WORDLIST_SHA256`,

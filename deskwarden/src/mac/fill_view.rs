@@ -3,7 +3,7 @@
 
 use deskwarden_core::app_candidates;
 use deskwarden_core::fill_choice::{fill_choices, FillChoice};
-use deskwarden_core::i18n::{t, tf};
+use crate::words::{t, tf};
 use deskwarden_core::item_facts::ItemFacts;
 use deskwarden_core::mac_apps::{is_kept_for, is_matched_by_name, with_mac_app};
 use deskwarden_core::vault_bridge::{may_edit, VaultItem};

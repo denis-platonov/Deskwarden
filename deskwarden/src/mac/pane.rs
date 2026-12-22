@@ -382,8 +382,11 @@ fn open(url: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+use crate::linux::open;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open(_: &str) {
     log::info!("opening a web address is the Mac's");
 }

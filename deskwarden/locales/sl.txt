@@ -1,5 +1,6 @@
 # Deskwarden: slovenski katalog (sl). Vikanje, kot v Bitwardnu.
 auth.headline = Vaš trezor v vsaki aplikaciji.
+auth.headline_vault = Vaš trezor v vašem računalniku.
 auth.brand_sub = Prijavite se enkrat. Deskwarden izpolni namizne programe in spletna mesta namesto vas.
 auth.brand_foot = Deluje z vašim računom Bitwarden. Ni povezano z družbo Bitwarden, Inc.
 auth.hello_label = Odkleni z Windows Hello

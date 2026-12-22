@@ -4,6 +4,7 @@
 # The format is documented at the top of src/i18n.rs.
 
 auth.headline = 모든 앱에서 내 보관함을.
+auth.headline_vault = 내 컴퓨터에서 내 보관함을.
 auth.brand_sub = 한 번만 로그인하세요. 데스크톱 앱과 웹사이트를 Deskwarden이 채워 줍니다.
 auth.brand_foot = Bitwarden 계정으로 작동합니다. Bitwarden, Inc.와는 관련이 없습니다.
 auth.hello_label = Windows Hello로 잠금 해제

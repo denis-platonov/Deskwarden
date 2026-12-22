@@ -80,6 +80,24 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 global-hotkey = "0.6"
 tray-icon = "0.19"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Both of Linux's display systems.
+eframe = { version = "0.35", default-features = false, features = ["wayland", "x11"] }
+# The title bar GNOME leaves to each app.
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+# File dialogs, the picture of the screen, sleep and the screen's lock.
+zbus = "5"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+# QR codes, out of the formats the Windows app reads.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+rqrr = { version = "0.10", default-features = false }
+libc = "0.2"
+url = "2"
+# The desktop's fonts, for the scripts the design's own lack.
+fontdb = "0.23"
+ttf-parser = "0.25"
+
 [dev-dependencies]
+env_logger = "0.11"
 deskwarden-core = { path = "../core", features = ["test-support"] }
 png = "0.17"

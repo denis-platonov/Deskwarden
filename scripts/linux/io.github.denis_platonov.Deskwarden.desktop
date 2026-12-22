@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Deskwarden
+GenericName=Password Manager
+Comment=Your Bitwarden-compatible vault on your desktop
+Exec=deskwarden
+Icon=io.github.denis_platonov.Deskwarden
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;vault;bitwarden;vaultwarden;2fa;totp;
+StartupNotify=true
+StartupWMClass=io.github.denis_platonov.Deskwarden

@@ -1,5 +1,6 @@
 # Deskwarden: български каталог (bg). Учтива форма (Вие/Ви), както в Bitwarden.
 auth.headline = Вашият трезор — във всяко приложение.
+auth.headline_vault = Вашият трезор — на вашия компютър.
 auth.brand_sub = Влезте веднъж. Deskwarden попълва настолни програми и уебсайтове вместо Вас.
 auth.brand_foot = Работи с Вашия акаунт в Bitwarden. Не е свързано с Bitwarden, Inc.
 auth.hello_label = Отключване с Windows Hello
