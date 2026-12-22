@@ -59,10 +59,7 @@ pub enum ImportRefusal {
 impl ImportRefusal {
     pub fn sentence(self) -> &'static str {
         match self {
-            Self::PassphraseRequired => {
-                "This record carries a one-time code seed, which needs the passphrase the \
-                 sender set. Nothing was imported."
-            }
+            Self::PassphraseRequired => crate::i18n::t("record.refused_no_passphrase"),
             Self::WrongPassphrase => SealFailed::WrongPassphrase.sentence(),
             Self::UnsupportedSeal => SealFailed::UnsupportedSeal.sentence(),
         }

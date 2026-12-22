@@ -105,24 +105,18 @@ pub enum RecordRefusal {
 impl RecordRefusal {
     /// A sentence naming the reason, for the import surface.
     pub fn sentence(&self) -> String {
+        use crate::i18n::{t, tf};
         match self {
-            Self::NotOurFormat => {
-                "This Send does not contain a Deskwarden record.".to_string()
+            Self::NotOurFormat => t("record.refused_format").to_string(),
+            Self::UnsupportedVersion(v) => tf("record.refused_version", &[("version", &v.to_string())]),
+            Self::UnknownField(key) => tf("record.refused_field", &[("field", key)]),
+            Self::MissingName => t("record.refused_no_name").to_string(),
+            // What is wrong with it is for whoever wrote the sender, and stays
+            // as the reader words it.
+            Self::Malformed(what) => tf("record.refused_unreadable", &[("why", what)]),
+            Self::TooLarge => {
+                tf("record.refused_too_large", &[("size", &(MAX_PAYLOAD_BYTES / 1024).to_string())])
             }
-            Self::UnsupportedVersion(v) => format!(
-                "This record was written in format version {v}, which this version of \
-                 Deskwarden cannot read."
-            ),
-            Self::UnknownField(key) => format!(
-                "This record carries a field this version does not know ({key}), so importing \
-                 it could quietly drop part of it."
-            ),
-            Self::MissingName => "This record has no name.".to_string(),
-            Self::Malformed(what) => format!("This record could not be read: {what}."),
-            Self::TooLarge => format!(
-                "This Send is larger than a record can be ({} KiB), so it was not read.",
-                MAX_PAYLOAD_BYTES / 1024
-            ),
         }
     }
 }

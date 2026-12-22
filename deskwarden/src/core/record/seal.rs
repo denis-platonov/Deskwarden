@@ -104,13 +104,8 @@ impl SealFailed {
     /// rejected seal should teach.
     pub fn sentence(self) -> &'static str {
         match self {
-            Self::WrongPassphrase => {
-                "That passphrase does not open the one-time code seed, or the payload was \
-                 altered on the way here."
-            }
-            Self::UnsupportedSeal => {
-                "This seed was sealed by a newer version of Deskwarden and cannot be opened here."
-            }
+            Self::WrongPassphrase => crate::i18n::t("record.refused_passphrase"),
+            Self::UnsupportedSeal => crate::i18n::t("record.refused_seal"),
         }
     }
 }

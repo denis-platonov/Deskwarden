@@ -248,9 +248,9 @@ fn newest(source: &Source) -> Result<Option<Release>, String> {
     let current = Version::read(&source.current).ok_or("this copy does not know its own version")?;
     let url = format!("{}/repos/denis-platonov/deskwarden/releases?per_page=30", source.api);
     let answer = bounded_total(CONNECT, LOOKS_FOR).get(&url).call().map_err(|e| tf("mac.update_unreachable", &[("error", &e.to_string())]))?;
-    let listed: serde_json::Value = answer.into_json().map_err(|e| format!("GitHub's answer could not be read: {e}"))?;
+    let listed: serde_json::Value = answer.into_json().map_err(|e| unreadable(&e.to_string()))?;
     let mut best: Option<(Version, String, &serde_json::Value)> = None;
-    for release in listed.as_array().ok_or("GitHub's answer is not a list of releases")? {
+    for release in listed.as_array().ok_or_else(|| unreadable("not a list of releases"))? {
         if release["draft"] == true || release["prerelease"] == true {
             continue;
         }
@@ -263,9 +263,18 @@ fn newest(source: &Source) -> Result<Option<Release>, String> {
         }
     }
     let Some((_, version, asset)) = best else { return Ok(None) };
-    let url = asset["browser_download_url"].as_str().ok_or("the update has no address")?.to_string();
-    let digest = parse_asset_digest(asset["digest"].as_str().ok_or("the update has no digest, so it could not be checked")?)?;
+    let url = asset["browser_download_url"].as_str().ok_or_else(|| unreadable("an update with no address"))?.to_string();
+    let digest = asset["digest"].as_str().ok_or("no digest".into()).and_then(parse_asset_digest).map_err(|why: String| {
+        log::warn!("the update cannot be checked: {why}");
+        t("mac.update_unchecked")
+    })?;
     Ok(Some(Release { version, url, digest }))
+}
+
+/// The reader is told only that it was not understood; the log says how.
+fn unreadable(why: &str) -> &'static str {
+    log::warn!("GitHub's answer could not be read: {why}");
+    t("mac.update_unreadable")
 }
 
 fn file_of(source: &Source, release: &Release) -> PathBuf {
@@ -273,7 +282,7 @@ fn file_of(source: &Source, release: &Release) -> PathBuf {
 }
 
 fn fetch(source: &Source, release: &Release, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
-    std::fs::create_dir_all(&source.folder).map_err(|e| format!("there is nowhere to put the update: {e}"))?;
+    std::fs::create_dir_all(&source.folder).map_err(|e| tf("mac.update_not_fetched", &[("error", &e.to_string())]))?;
     let answer = bounded_stall(CONNECT, STALLED).get(&release.url).call().map_err(|e| tf("mac.update_not_fetched", &[("error", &e.to_string())]))?;
     let total = answer.header("Content-Length").and_then(|length| length.parse().ok());
     let path = file_of(source, release);
@@ -321,7 +330,7 @@ pub mod mac {
         let running = std::env::current_exe().map_err(|e| e.to_string())?;
         // Deskwarden.app/Contents/MacOS/Deskwarden
         let app = running.ancestors().nth(3).filter(|app| app.extension().is_some_and(|e| e == "app"));
-        replace(archive, app.ok_or("this copy is not an app that can be replaced")?, version, true)
+        replace(archive, app.ok_or(t("mac.update_move_first"))?, version, true)
     }
 
     pub fn replace(archive: &Path, app: &Path, version: &str, open: bool) -> Result<(), String> {
@@ -504,7 +513,7 @@ pub(crate) mod tests {
         assert_eq!(look(vec![release("v1.1.4", mac, "https://example.com/x")]), Ok(None));
         let mut bare = release("v9.1.0", mac, "https://example.com/x");
         bare["assets"][0]["digest"] = serde_json::Value::Null;
-        assert!(look(vec![bare]).unwrap_err().contains("digest"));
+        assert_eq!(look(vec![bare]).unwrap_err(), t("mac.update_unchecked"));
     }
 
     #[test]
