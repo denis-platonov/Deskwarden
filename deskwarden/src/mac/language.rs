@@ -1,0 +1,24 @@
+//! The languages macOS is set to, for the app to follow until one is chosen.
+
+/// The user's own order, as macOS has it for this app: System Settings can
+/// give one app a language of its own.
+#[cfg(target_os = "macos")]
+pub fn system() -> Vec<String> {
+    objc2_foundation::NSLocale::preferredLanguages().to_vec().iter().map(|tag| tag.to_string()).collect()
+}
+
+/// Anywhere else this crate is only built to be tested.
+#[cfg(not(target_os = "macos"))]
+pub fn system() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_says_at_least_one() {
+        let said = super::system();
+        assert!(said.iter().any(|tag| deskwarden_core::i18n::match_tag(tag).is_some()), "{said:?}");
+    }
+}

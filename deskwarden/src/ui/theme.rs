@@ -215,9 +215,11 @@ fn system_monospace_bold() -> Option<Vec<u8>> {
 /// `None` is never a reason to fail startup: this is a cosmetic match, and
 /// each caller has a face to fall back to.
 fn system_font(file: &str) -> Option<Vec<u8>> {
-    let system_root = std::env::var_os("SystemRoot")?;
-    let path = std::path::Path::new(&system_root).join("Fonts").join(file);
-    match std::fs::read(&path) {
+    read_face(&windows_fonts_folder()?.join(file))
+}
+
+fn read_face(path: &std::path::Path) -> Option<Vec<u8>> {
+    match std::fs::read(path) {
         Ok(bytes) => Some(bytes),
         Err(e) => {
             log::debug!(
@@ -227,6 +229,11 @@ fn system_font(file: &str) -> Option<Vec<u8>> {
             None
         }
     }
+}
+
+/// Windows' own folder of fonts; `None` anywhere else.
+fn windows_fonts_folder() -> Option<std::path::PathBuf> {
+    Some(std::path::Path::new(&std::env::var_os("SystemRoot")?).join("Fonts"))
 }
 
 /// The four Cyrillic faces, paired with the Archivo weight each stands
@@ -352,10 +359,36 @@ fn font_definitions() -> egui::FontDefinitions {
 /// English session would hold ~40 MB for nothing. Greek gets Segoe UI
 /// because the bundled Archivo has no Greek (4 of 75 codepoints) and the
 /// bundled Noto subset is Cyrillic only.
-struct SystemFaces {
-    regular: &'static [(&'static str, u32)],
-    semibold: &'static [(&'static str, u32)],
-    bold: &'static [(&'static str, u32)],
+pub struct SystemFaces {
+    pub regular: &'static [(&'static str, u32)],
+    pub semibold: &'static [(&'static str, u32)],
+    pub bold: &'static [(&'static str, u32)],
+}
+
+/// Where a system keeps its fonts, and which of them draw each script.
+pub struct SystemFonts {
+    pub folder: Option<std::path::PathBuf>,
+    pub faces: fn(crate::i18n::Fonts) -> Option<SystemFaces>,
+}
+
+impl SystemFonts {
+    fn windows() -> Self {
+        Self { folder: windows_fonts_folder(), faces: system_faces_for }
+    }
+
+    /// The first of `candidates` that is a readable file, as egui font data.
+    fn first(&self, candidates: &[(&str, u32)]) -> Option<egui::FontData> {
+        let folder = self.folder.as_deref()?;
+        candidates.iter().find_map(|(file, index)| {
+            // egui panics over a member that is not in the file.
+            let bytes = read_face(&folder.join(file)).filter(|bytes| *index < faces_in(bytes))?;
+            let shift = baseline_shift_factor(&bytes, *index);
+            let mut data = egui::FontData::from_owned(bytes);
+            data.index = *index;
+            data.tweak.y_offset_factor = shift;
+            Some(data)
+        })
+    }
 }
 
 fn system_faces_for(need: crate::i18n::Fonts) -> Option<SystemFaces> {
@@ -494,17 +527,12 @@ fn unmap_codepoints(font: &[u8], unmap: &[u16]) -> Vec<u8> {
     out
 }
 
-/// The first of `candidates` that is a readable file, as egui font data.
-fn first_system_face(candidates: &[(&str, u32)]) -> Option<egui::FontData> {
-    candidates.iter().find_map(|(file, index)| {
-        system_font(file).map(|bytes| {
-            let shift = baseline_shift_factor(&bytes, *index);
-            let mut data = egui::FontData::from_owned(bytes);
-            data.index = *index;
-            data.tweak.y_offset_factor = shift;
-            data
-        })
-    })
+/// How many faces a font file holds: one, unless it is a `.ttc` collection.
+fn faces_in(bytes: &[u8]) -> u32 {
+    match (bytes.get(..4), bytes.get(8..12)) {
+        (Some(b"ttcf"), Some(n)) => u32::from_be_bytes([n[0], n[1], n[2], n[3]]),
+        _ => 1,
+    }
 }
 
 /// Adds the system faces for `needs` to `fonts`, behind each Archivo cut and
@@ -516,7 +544,7 @@ fn first_system_face(candidates: &[(&str, u32)]) -> Option<egui::FontData> {
 /// A face that cannot be read is skipped with a debug line; the language then
 /// draws what egui's fallbacks can, which for CJK is empty boxes -- visible,
 /// and not a reason to refuse to start.
-fn add_system_script_faces(fonts: &mut egui::FontDefinitions, needs: &[crate::i18n::Fonts]) {
+fn add_system_script_faces(fonts: &mut egui::FontDefinitions, needs: &[crate::i18n::Fonts], system: &SystemFonts) {
     let mut slot = 2;
     let mut loaded: Vec<crate::i18n::Fonts> = Vec::new();
     for need in needs {
@@ -524,10 +552,10 @@ fn add_system_script_faces(fonts: &mut egui::FontDefinitions, needs: &[crate::i1
             continue;
         }
         loaded.push(*need);
-        let Some(faces) = system_faces_for(*need) else { continue };
+        let Some(faces) = (system.faces)(*need) else { continue };
         let tag = format!("{need:?}");
         let mut register = |suffix: &str, candidates: &[(&str, u32)]| -> Option<String> {
-            let data = first_system_face(candidates)?;
+            let data = system.first(candidates)?;
             let name = format!("System-{tag}-{suffix}");
             fonts.font_data.insert(name.clone(), Arc::new(data));
             Some(name)
@@ -571,6 +599,11 @@ fn add_system_script_faces(fonts: &mut egui::FontDefinitions, needs: &[crate::i1
 /// 日本語, Greek Ελληνικά -- is drawn in its own script before that language
 /// is the one in force.
 pub fn font_definitions_for(needs: &[crate::i18n::Fonts]) -> egui::FontDefinitions {
+    font_definitions_from(needs, &SystemFonts::windows())
+}
+
+/// [`font_definitions_for`], with the scripts' faces out of `system`.
+pub fn font_definitions_from(needs: &[crate::i18n::Fonts], system: &SystemFonts) -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     let greek = needs.contains(&crate::i18n::Fonts::Greek);
     for (family, _, _, bytes) in ARCHIVO_FACES {
@@ -647,7 +680,7 @@ pub fn font_definitions_for(needs: &[crate::i18n::Fonts]) -> egui::FontDefinitio
     );
     fonts.families.insert(FontFamily::Name(MONO_BOLD.into()), bold_mono);
 
-    add_system_script_faces(&mut fonts, needs);
+    add_system_script_faces(&mut fonts, needs, system);
 
     fonts
 }
@@ -3672,8 +3705,8 @@ mod tests {
         match system_faces_for(locale.fonts) {
             None => true,
             Some(faces) => {
-                let ok = first_system_face(faces.regular).is_some()
-                    && first_system_face(faces.bold).is_some();
+                let ok = SystemFonts::windows().first(faces.regular).is_some()
+                    && SystemFonts::windows().first(faces.bold).is_some();
                 if !ok {
                     eprintln!("note: this machine has no system face for {tag}; its drawing test is not run");
                 }
@@ -3914,7 +3947,7 @@ mod tests {
         }
         let segoe_only = {
             let mut fonts = egui::FontDefinitions::default();
-            let mut data = first_system_face(&[("segoeui.ttf", 0)]).expect("Segoe UI");
+            let mut data = SystemFonts::windows().first(&[("segoeui.ttf", 0)]).expect("Segoe UI");
             data.tweak.y_offset_factor = 0.0;
             fonts.font_data.insert("S".to_owned(), Arc::new(data));
             fonts.families.insert(FontFamily::Proportional, vec!["S".to_owned()]);

@@ -3,7 +3,7 @@
 //! one that changes nothing.
 
 use deskwarden_core::chord::{Chord, Modifiers};
-use deskwarden_core::i18n::{t, tf};
+use deskwarden_core::i18n::{self, t, tf, Fonts};
 use deskwarden_core::look::{SidebarStyle, TextSize, ThemeChoice};
 use deskwarden_core::settings::{clamp_sync_poll_minutes, Settings};
 use deskwarden_core::vault_bridge::VaultItem;
@@ -11,15 +11,17 @@ use deskwarden_ui::breach_scan::{ScanPanel, ScanStage};
 use deskwarden_ui::kit::card::row_rule;
 use deskwarden_ui::kit::controls;
 use deskwarden_ui::settings_screen::chords::{self, Press};
+use deskwarden_ui::settings_screen::language::{self, Follow};
 use deskwarden_ui::settings_screen::rows::{
     self, button_row, card, control_row_tip, group, interval_row, segment_row, switch_row, value_row, IntervalEntry,
     STEPPER_STEP_WIDTH, STEPPER_VALUE_WIDTH,
 };
 use deskwarden_ui::settings_screen::{self, scan, NavAnswer, Page};
-use eframe::egui::Ui;
+use eframe::egui::{Context, Ui};
 
 use crate::desktop::{AnyApp, AtLogin};
 use crate::health_view::{now_unix_millis, Health};
+use crate::look;
 use crate::transfer::Transfer;
 use crate::update::Stage;
 
@@ -58,6 +60,8 @@ pub struct Who<'a> {
     pub works: [bool; AnyApp::COUNT],
     /// How the app's own update stands. `None` leaves it out, as above.
     pub update: Option<&'a Stage>,
+    /// macOS's own languages, first choice first.
+    pub languages: &'a [String],
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -135,7 +139,7 @@ pub fn draw(
         None,
         |_, answer| back = answer == NavAnswer::Back,
         |ui, screen, page| match *page {
-            Page::General => asked = general(ui, settings, who.at_login),
+            Page::General => asked = general(ui, settings, who),
             Page::Security => {
                 asked = security(ui, screen, settings, who.touch);
                 breaches(ui, settings, health, items);
@@ -157,9 +161,9 @@ pub fn draw(
     asked
 }
 
-fn general(ui: &mut Ui, s: &mut Settings, at_login: Option<AtLogin>) -> Option<SettingsAsk> {
+fn general(ui: &mut Ui, s: &mut Settings, who: &Who<'_>) -> Option<SettingsAsk> {
     let mut asked = None;
-    if let Some(now) = at_login {
+    if let Some(now) = who.at_login {
         group(ui, Some(t("settings.group_startup")), |ui| {
             card(ui, |ui| {
                 let sub = match now {
@@ -187,6 +191,15 @@ fn general(ui: &mut Ui, s: &mut Settings, at_login: Option<AtLogin>) -> Option<S
             let sizes = [TextSize::Default, TextSize::Large, TextSize::Larger];
             let names = [t("settings.text_default"), t("settings.text_large"), t("settings.text_larger")];
             pick(ui, t("settings.text_size_label"), &names, &sizes, &mut s.text_size);
+            row_rule(ui);
+            let init = |saved: Option<&str>| {
+                i18n::init(saved, who.languages);
+            };
+            // Every translation names Windows by its name.
+            let system = t("settings.language_system").replace("Windows", "macOS");
+            let fonts = |ctx: &Context, _: &[Fonts]| look::use_language_fonts(ctx);
+            let follow = Follow { system: &system, init: &init, fonts: &fonts };
+            language::language_row(ui, s, t("settings.language_label"), &follow);
         });
     });
     asked

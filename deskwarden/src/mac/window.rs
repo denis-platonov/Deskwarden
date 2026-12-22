@@ -66,6 +66,8 @@ pub struct MacWindow {
     /// As Settings shows them, and as `settings_file` holds them.
     settings: Settings,
     settings_file: Option<PathBuf>,
+    /// macOS's own languages. See [`Self::speaking`].
+    languages: Vec<String>,
     screen: MacScreen,
     last_active: SystemTime,
     /// When the vault was last read, or asked for.
@@ -127,6 +129,7 @@ impl MacWindow {
             store,
             settings,
             settings_file,
+            languages: Vec::new(),
             last_active: SystemTime::now(),
             last_sync: SystemTime::now(),
             had_focus: true,
@@ -146,6 +149,20 @@ impl MacWindow {
         };
         window.obey_settings(ctx);
         window
+    }
+
+    /// The language chosen in Settings, or else the first of `languages` there
+    /// is a translation for. **Only `main` says**: a window without it speaks
+    /// whatever is in force, which in a test is English.
+    pub fn speaking(mut self, ctx: &egui::Context, languages: Vec<String>) -> Self {
+        self.languages = languages;
+        self.speak(ctx);
+        self
+    }
+
+    fn speak(&self, ctx: &egui::Context) {
+        deskwarden_core::i18n::init(self.settings.language.as_deref(), &self.languages);
+        look::use_language_fonts(ctx);
     }
 
     /// What a breach scan asks. **Only `main` says**: a window without it has
@@ -214,7 +231,11 @@ impl MacWindow {
 
     /// Changes the settings as the Settings screen does.
     pub fn change_settings(&mut self, ctx: &egui::Context, change: impl FnOnce(&mut Settings)) {
+        let spoken = self.settings.language.clone();
         change(&mut self.settings);
+        if self.settings.language != spoken {
+            self.speak(ctx);
+        }
         self.settings_changed(ctx);
     }
 
@@ -905,7 +926,7 @@ impl MacWindow {
                 let before = self.settings.clone();
                 let (at_login, works) = self.desktop.as_ref().map_or((None, [true; AnyApp::COUNT]), |d| (d.at_login, d.works));
                 let update = self.updates.as_ref().map(Updates::stage);
-                let who = Who { email, server, touch, at_login, works, update };
+                let who = Who { email, server, touch, at_login, works, update, languages: &self.languages };
                 let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &who);
                 match asked {
                     Some(VaultAsk::Lock) => self.lock(None),
@@ -1475,6 +1496,46 @@ mod tests {
         let again = load_settings(Some(&store.with_file_name(SETTINGS_FILE_NAME)));
         assert_eq!(again, run.window.settings);
         assert!(again.theme == ThemeChoice::Dark && !again.auto_lock_enabled);
+    }
+
+    #[test]
+    fn it_speaks_macos_language_until_one_is_chosen_and_the_menu_bar_follows() {
+        deskwarden_core::i18n::with_language("en", || {
+            let dir = ScratchDir::new("mac-language");
+            let store = dir.path().join("remembered.json");
+            let mut run = TestWindow::locked_with(&[], TouchId::system(None), Some(store.clone()));
+            let ctx = run.ctx.clone();
+            // The first has no translation; the second is as macOS writes it.
+            run.window.languages = vec!["eo".into(), "de-DE".into(), "fr-FR".into()];
+            run.window.speak(&ctx);
+            assert_eq!(deskwarden_core::i18n::current().tag, "de");
+            let (desktop, _calls, asked) = desktop::tests::pretend();
+            run.window.desktop = Some(desktop);
+            let url = run._server.url();
+            run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+            run.until(|w| w.is_unlocked());
+            run.window.open_settings(Page::General);
+            run.settle();
+
+            let system = t("settings.language_system").replace("Windows", "macOS");
+            assert!(system.contains("macOS"), "{system}");
+            run.click(&system);
+            run.settle();
+            asked.borrow_mut().said.clear();
+            run.click("Dansk");
+            run.settle();
+            assert_eq!(deskwarden_core::i18n::current().tag, "da");
+            assert!(run.sees(t("settings.language_label")));
+            assert!(asked.borrow().said.iter().any(|said| said.starts_with("menu")), "the menu bar kept its words");
+            let kept = load_settings(Some(&store.with_file_name(SETTINGS_FILE_NAME)));
+            assert_eq!(kept.language.as_deref(), Some("da"));
+
+            run.click("Dansk");
+            run.settle();
+            run.click(&t("settings.language_system").replace("Windows", "macOS"));
+            run.settle();
+            assert_eq!((deskwarden_core::i18n::current().tag, run.window.settings.language.clone()), ("de", None));
+        });
     }
 
     #[test]

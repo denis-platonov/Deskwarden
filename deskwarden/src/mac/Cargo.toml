@@ -69,8 +69,8 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
     "std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "libc",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSDistributedNotificationCenter", "NSError",
-    "NSNotification", "NSString", "NSURL",
+    "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSDistributedNotificationCenter", "NSError",
+    "NSLocale", "NSNotification", "NSString", "NSURL",
 ] }
 # The menu bar and shortcuts that work in any app, spelled as the app spells them.
 global-hotkey = "0.6"

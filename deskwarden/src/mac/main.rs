@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |cc| {
             let clip = deskwarden_mac::clip::Clip::system();
             let window = deskwarden_mac::window::MacWindow::new(&cc.egui_ctx, store, clip, touch);
+            let window = window.speaking(&cc.egui_ctx, deskwarden_mac::language::system());
             let ctx = cc.egui_ctx.clone();
             let window = window.on_desktop(deskwarden_mac::desktop::Desktop::system(move || ctx.request_repaint()));
             let ctx = cc.egui_ctx.clone();

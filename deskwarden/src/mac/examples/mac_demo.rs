@@ -35,6 +35,8 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5b-edit", Some("GitHub")),
     ("5c-settings", None),
     ("5c2-shortcuts", None),
+    ("5c3-japanese", None),
+    ("5c4-greek", None),
     ("5d-security", None),
     ("5e-dark-vault", None),
     ("5f-add-code", Some("Почта")),
@@ -277,7 +279,18 @@ impl Demo {
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("5c-settings", _)) => self.window.open_settings(Page::General),
             Some(("5c2-shortcuts", _)) => self.window.open_settings(Page::Shortcuts),
-            Some(("5d-security", _)) => self.window.open_settings(Page::Security),
+            Some(("5c3-japanese", _)) => {
+                self.window.change_settings(ctx, |s| s.language = Some("ja".into()));
+                self.window.open_settings(Page::General);
+            }
+            Some(("5c4-greek", _)) => {
+                self.window.change_settings(ctx, |s| s.language = Some("el".into()));
+                self.window.open_settings(Page::Security);
+            }
+            Some(("5d-security", _)) => {
+                self.window.change_settings(ctx, |s| s.language = None);
+                self.window.open_settings(Page::Security);
+            }
             Some(("5e-dark-vault", _)) => {
                 self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Dark, SidebarStyle::Light));
                 self.window.open_settings(Page::Vault);

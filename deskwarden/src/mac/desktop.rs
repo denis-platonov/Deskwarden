@@ -102,7 +102,7 @@ pub trait System {
 pub struct Desktop {
     calls: Receiver<Call>,
     system: Box<dyn System>,
-    menu: Option<(bool, Option<Chord>, Option<Chord>)>,
+    menu: Option<(bool, Option<Chord>, Option<Chord>, &'static str)>,
     claimed: Option<Chords>,
     /// The shortcuts in force, in [`AnyApp::ALL`]'s order: false for one that
     /// macOS refused.
@@ -146,7 +146,7 @@ impl Desktop {
             self.claimed = Some(chords);
             self.works = self.system.claim(chords);
         }
-        let menu = (unlocked, shortcuts.open, shortcuts.picker);
+        let menu = (unlocked, shortcuts.open, shortcuts.picker, deskwarden_core::i18n::current().tag);
         if self.menu != Some(menu) {
             self.menu = Some(menu);
             self.system.show_menu(unlocked, shortcuts.open, shortcuts.picker);
@@ -336,6 +336,9 @@ mod mac {
 
         fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>) {
             let Some(menu) = &self.menu else { return };
+            // The language may have changed.
+            menu.lock.set_text(t("tray.lock"));
+            menu.sync.set_text(t("tray.sync"));
             menu.lock.set_enabled(unlocked);
             menu.sync.set_enabled(unlocked);
             for (row, chord) in [(&menu.open, open), (&menu.fill, fill)] {

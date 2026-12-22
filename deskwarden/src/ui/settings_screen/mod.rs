@@ -10,6 +10,7 @@ use crate::kit::tokens::{self, palette, Role};
 use crate::theme;
 
 pub mod chords;
+pub mod language;
 pub mod rows;
 pub mod scan;
 

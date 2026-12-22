@@ -3510,7 +3510,9 @@ mod tests {
             // (2416, 0xafd1_510a_608f_87df).
             // Two features of `objc2-core-foundation`, for the list of a window's parts and
             // a page's address; before that (2848, 0x71f2_ae64_f3d8_1b1c).
-            (2868, 0xa6e2_5a09_1a68_c186_u64),
+            // Two features of `objc2-foundation`, for the languages macOS is set to; before
+            // that (2868, 0xa6e2_5a09_1a68_c186).
+            (2891, 0x860c_18f1_3253_6913_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );
