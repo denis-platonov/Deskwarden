@@ -340,9 +340,10 @@ jobs:
         working-directory: deskwarden
         run: |
           cargo build -p deskwarden-mac --example type_probe
-          # Both are tried, whichever fails.
+          # All are tried, whichever fails.
           failed=0
           bash ../scripts/mac/check-typing.sh target/debug/examples/type_probe || failed=1
+          bash ../scripts/mac/check-boxes.sh target/debug/examples/type_probe || failed=1
           bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe || failed=1
           exit "$failed"
 

@@ -126,7 +126,11 @@ Each is one Windows module today; each gets a macOS twin.
   - **A field of its own, `deskwarden:mac-apps`, not a key in `deskwarden:app-match`:** a released Windows build would drop an unknown key when it saved the match, and a login kept only for a Mac app has no executable to name. Every build hides `deskwarden:` fields and writes them back.
 - **M5d, 2026-12-21: Fill is a small panel over the app.** The one window there is becomes 600 by 680 over the other app's window, on that app's screen, and gets its size and place back once it is out of sight. Closing it chooses nothing. While locked the window stays large, for the password. CI's pictures fail if the panel is not small or the size does not come back.
   - Not changed: over a full-screen app, macOS still switches to the Space this window is on.
-  - **Next in M5:** filling fields without typing, and saying so when an app's secure input refuses the keys.
+- **M5e, 2026-12-21: in an app, each half of a login goes to its own box.** For "Username + Tab + Password" the window is gone through for its one password box and the name before it (or the one the user is in). Each is given the keyboard, looked at again, and typed into, so it no longer matters where the keyboard was. The password is typed only once its box has the keyboard.
+  - **Not by setting the box's value,** as Windows does: AppKit tells an app nothing of a value set that way, so its Sign in button may stay off.
+  - Typed as before from where the keyboard is: in a browser or any window with a page in it, with no password box or more than one, and where the window could not be gone through in 0.6 s.
+  - CI fills in a made-up window (`sign_in_form.swift`) whose keyboard starts in the wrong box.
+  - **Next in M5:** saying so when an app's secure input refuses the keys.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 

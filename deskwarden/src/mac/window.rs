@@ -490,10 +490,10 @@ impl MacWindow {
         };
         let Some(item) = v.vault.items.iter().find(|item| item.id == id) else { return };
         match fill::plan_for(item, choice) {
-            Ok(plan) => {
+            Ok(job) => {
                 let target = screen.target.clone();
                 self.hide();
-                filler.start(target, plan);
+                filler.start(target, job);
                 self.fill = None;
             }
             Err(why) => {

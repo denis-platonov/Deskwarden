@@ -14,11 +14,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
-use deskwarden_core::key_plan::{run, Keyboard, Plan};
+use deskwarden_core::key_plan::{self, run, Keyboard, Plan};
 use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
 use deskwarden_core::mac_apps::MacApp;
 use deskwarden_core::vault_bridge::VaultItem;
 
+use crate::boxes::{type_into_boxes, Form};
 use crate::panel::Place;
 
 /// How long the app has to come back to the front once this one is hidden.
@@ -107,6 +108,28 @@ impl Seen {
     }
 }
 
+/// What to type.
+pub struct Job {
+    /// All of it, from wherever the keyboard is.
+    pub whole: Plan,
+    /// A username and its password apart, for a window whose boxes for them
+    /// can be told.
+    pub halves: Option<(Plan, Plan)>,
+}
+
+impl Job {
+    /// The username, Tab and the password.
+    pub fn login(username: &str, password: &str) -> Result<Self, String> {
+        let half = |words: &str| {
+            let values = key_plan::Resolved { username, password, totp: None, custom: vec![] };
+            key_plan::plan(&deskwarden_core::key_sequence::parse(words), &values).map_err(|refusal| refusal.message())
+        };
+        let whole = fill_choice::default_plan(username, password)?;
+        let halves = if username.is_empty() || password.is_empty() { None } else { Some((half("{USERNAME}")?, half("{PASSWORD}")?)) };
+        Ok(Self { whole, halves })
+    }
+}
+
 /// macOS, or a test's stand-in.
 pub trait Hands: Send + Sync {
     /// The app in front, unless it is this one. On the main thread.
@@ -116,7 +139,7 @@ pub trait Hands: Send + Sync {
     /// Has macOS show the user where to allow it.
     fn ask_to_be_allowed(&self);
     /// Types into the target, once it is in front.
-    fn type_into(&self, target: &Target, plan: &Plan) -> Result<(), String>;
+    fn type_into(&self, target: &Target, job: &Job) -> Result<(), String>;
 }
 
 /// Types one login at a time, away from the window.
@@ -148,16 +171,16 @@ impl Filler {
         self.told.try_recv().ok()
     }
 
-    /// Types `plan`. Nothing happens while another is being typed.
-    pub fn start(&self, target: Target, plan: Plan) {
+    /// Types `job`. Nothing happens while another is being typed.
+    pub fn start(&self, target: Target, job: Job) {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
         let (hands, busy, tell, wake) = (self.hands.clone(), self.busy.clone(), self.tell.clone(), self.wake.clone());
         std::thread::spawn(move || {
-            let went = hands.type_into(&target, &plan);
+            let went = hands.type_into(&target, &job);
             // Wiped before anyone hears that it is over.
-            drop(plan);
+            drop(job);
             busy.store(false, Ordering::SeqCst);
             let _ = tell.send(went);
             wake();
@@ -166,24 +189,31 @@ impl Filler {
 }
 
 /// What typing `choice` out of `item` takes, or why it cannot be.
-pub fn plan_for(item: &VaultItem, choice: &FillChoice) -> Result<Plan, String> {
+pub fn plan_for(item: &VaultItem, choice: &FillChoice) -> Result<Job, String> {
     let code = fill_choice::needs_a_one_time_code(item, choice).then(|| crate::pane::code_now(item)).flatten();
     match fill_choice::fill_action(item, code.as_ref().map(|code| code.as_str()), choice) {
-        Ok(FillAction::Sequence(plan)) => Ok(plan),
+        Ok(FillAction::Sequence(whole)) => Ok(Job { whole, halves: None }),
         Ok(FillAction::Default) => {
             let login = item.login.as_ref();
             let user = login.and_then(|l| l.username.as_deref()).unwrap_or("");
             let password = login.and_then(|l| l.password.as_deref()).map_or("", |p| p.as_str());
-            fill_choice::default_plan(user, password)
+            Job::login(user, password)
         }
         Err(refusal) => Err(refusal.message()),
     }
 }
 
-/// Runs `plan` once `keys` says the target is in front, and not at all if that
-/// never happens.
+/// Types `job` once `keys` says the target is in front, and not at all if that
+/// never happens. Into its boxes where `form` can tell which; a browser has
+/// none, for a page could name its own as it likes.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn type_when_in_front<K: Keyboard>(keys: &K, target: &Target, plan: &Plan, patience: Duration) -> Result<(), String> {
+fn type_when_in_front<K: Keyboard>(
+    keys: &K,
+    form: Option<&dyn Form>,
+    target: &Target,
+    job: &Job,
+    patience: Duration,
+) -> Result<(), String> {
     let hwnd = target.pid as isize;
     let until = Instant::now() + patience;
     while !keys.holds_foreground(hwnd) {
@@ -193,7 +223,12 @@ fn type_when_in_front<K: Keyboard>(keys: &K, target: &Target, plan: &Plan, patie
         keys.wait(Duration::from_millis(30));
     }
     keys.wait(SETTLES);
-    run(keys, hwnd, plan)
+    if let (Some(form), Some((username, password))) = (form.filter(|_| !target.browser), &job.halves) {
+        if let Some(went) = type_into_boxes(keys, form, hwnd, username, password) {
+            return went;
+        }
+    }
+    run(keys, hwnd, &job.whole)
 }
 
 /// A web browser's bundle, by how its identifier begins.
@@ -280,14 +315,16 @@ fn system() -> Option<Arc<dyn Hands>> {
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use std::cell::OnceCell;
     use std::ptr::NonNull;
 
+    use crate::boxes::TextBox;
     use deskwarden_core::key_plan::ModSet;
     use deskwarden_core::key_sequence::KeyDef;
     use objc2_app_kit::NSWorkspace;
     use eframe::egui::{pos2, vec2, Rect};
     use objc2_core_foundation::{
-        CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
+        CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
     };
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID};
 
@@ -300,6 +337,8 @@ mod mac {
         fn AXUIElementCreateApplication(pid: i32) -> Option<NonNull<CFType>>;
         fn AXUIElementSetMessagingTimeout(element: &CFType, seconds: f32) -> i32;
         fn AXUIElementCopyAttributeValue(element: &CFType, name: &CFString, value: *mut *mut CFType) -> i32;
+        fn AXUIElementSetAttributeValue(element: &CFType, name: &CFString, value: &CFType) -> i32;
+        fn AXValueCreate(kind: u32, from: *const std::ffi::c_void) -> Option<NonNull<CFType>>;
         fn AXValueGetTypeID() -> usize;
         fn AXValueGetValue(value: &CFType, kind: u32, into: *mut std::ffi::c_void) -> u8;
         fn CGGetDisplaysWithPoint(point: CGPoint, most: u32, displays: *mut u32, found: *mut u32) -> i32;
@@ -384,6 +423,8 @@ mod mac {
 
     /// How long a browser may be looked at. The window waits for it.
     const LOOKS_FOR: Duration = Duration::from_millis(600);
+    /// How many letters an element holds; only one that is typed in, or read, says.
+    const LETTERS: &str = "AXNumberOfCharacters";
     /// What a page is to macOS.
     const WEB_AREA: &str = "AXWebArea";
 
@@ -491,13 +532,95 @@ mod mac {
             unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) };
         }
 
-        fn type_into(&self, target: &Target, plan: &Plan) -> Result<(), String> {
+        fn type_into(&self, target: &Target, job: &Job) -> Result<(), String> {
             if !self.allowed() {
                 return Err("macOS doesn\u{2019}t let Deskwarden type into other apps yet.".into());
             }
             let keys = Keys::new(target).ok_or("macOS couldn\u{2019}t make the key presses.")?;
-            type_when_in_front(&keys, target, plan, COMES_BACK)
+            let form = target.window.as_ref().map(|window| Boxes { window, found: OnceCell::new() });
+            type_when_in_front(&keys, form.as_ref().map(|form| form as &dyn Form), target, job, COMES_BACK)
         }
+    }
+
+    /// The boxes of one window, once they were looked for.
+    struct Boxes<'a> {
+        window: &'a Window,
+        found: OnceCell<Vec<CFRetained<CFType>>>,
+    }
+
+    impl Boxes<'_> {
+        fn at(&self, at: usize) -> Option<&CFRetained<CFType>> {
+            self.found.get()?.get(at)
+        }
+    }
+
+    impl Form for Boxes<'_> {
+        fn boxes(&self) -> Option<Vec<TextBox>> {
+            let until = Instant::now() + LOOKS_FOR;
+            let (mut boxes, mut found) = (Vec::new(), Vec::new());
+            // In the order they are listed: the next one is on top.
+            let mut next = vec![self.window.0.clone()];
+            while let Some(element) = next.pop() {
+                if Instant::now() >= until {
+                    return None;
+                }
+                match text(&element, "AXRole").as_deref() {
+                    // A page writes what is in it, and may not say all of it.
+                    Some(WEB_AREA) => return None,
+                    Some("AXButton" | "AXStaticText" | "AXImage" | "AXTextArea" | "AXMenuButton" | "AXPopUpButton") => {}
+                    // One with a list under it is a box too: it holds letters.
+                    role if role == Some("AXTextField") || attribute(&element, LETTERS).is_some() => {
+                        let subrole = text(&element, "AXSubrole");
+                        if is(&element, "AXEnabled") != Some(false) {
+                            boxes.push(TextBox {
+                                secret: subrole.as_deref() == Some("AXSecureTextField"),
+                                focused: is(&element, "AXFocused") == Some(true),
+                                search: subrole.as_deref() == Some("AXSearchField"),
+                            });
+                            found.push(element);
+                        }
+                    }
+                    _ => next.extend(children(&element).into_iter().rev()),
+                }
+            }
+            let _ = self.found.set(found);
+            Some(boxes)
+        }
+
+        fn aim(&self, at: usize) {
+            if let Some(element) = self.at(at) {
+                set(element, "AXFocused", CFBoolean::new(true));
+            }
+        }
+
+        fn select(&self, at: usize) {
+            let Some(element) = self.at(at) else { return };
+            let long = attribute(element, LETTERS);
+            let long = long.and_then(|long| long.downcast_ref::<CFNumber>().and_then(CFNumber::as_isize)).unwrap_or(0);
+            if long > 0 {
+                let all = CFRange { location: 0, length: long };
+                // SAFETY: 4 is macOS's number for a range, and `all` is one. It
+                // is copied, and what comes back is ours to release.
+                let all = unsafe { AXValueCreate(4, (&raw const all).cast()).map(|all| CFRetained::from_raw(all)) };
+                if let Some(all) = all {
+                    set(element, "AXSelectedTextRange", &all);
+                }
+            }
+        }
+
+        fn has_keyboard(&self, at: usize) -> bool {
+            self.at(at).is_some_and(|element| is(element, "AXFocused") == Some(true))
+        }
+    }
+
+    fn is(element: &CFType, name: &'static str) -> Option<bool> {
+        attribute(element, name)?.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool)
+    }
+
+    /// An app that refuses is found out by looking again.
+    fn set(element: &CFType, name: &'static str, value: &CFType) {
+        // SAFETY: `element` is an `AXUIElement`; both others are only read.
+        unsafe { AXUIElementSetAttributeValue(element, &CFString::from_static_str(name), value) };
     }
 
     struct Keys<'a> {
@@ -626,20 +749,30 @@ pub(crate) mod tests {
             self.asked.store(true, Ordering::SeqCst);
         }
 
-        fn type_into(&self, target: &Target, plan: &Plan) -> Result<(), String> {
+        fn type_into(&self, target: &Target, job: &Job) -> Result<(), String> {
             if self.fails.load(Ordering::SeqCst) {
                 return Err("Slack went away.".into());
             }
-            self.typed.lock().unwrap().push(format!("{}: {}", target.app, words(plan)));
+            self.typed.lock().unwrap().push(format!("{}: {}", target.app, words(&job.whole)));
             Ok(())
         }
     }
 
     /// In front only from one look to another.
-    struct Keys {
+    pub(crate) struct Keys {
         looks: Cell<usize>,
         front: std::ops::Range<usize>,
         typed: RefCell<String>,
+    }
+
+    impl Keys {
+        pub fn seen(front: std::ops::Range<usize>) -> Self {
+            Self { looks: Cell::new(0), front, typed: RefCell::default() }
+        }
+
+        pub fn typed(self) -> String {
+            self.typed.into_inner()
+        }
     }
 
     impl Keyboard for Keys {
@@ -662,10 +795,9 @@ pub(crate) mod tests {
     }
 
     fn typed(front: std::ops::Range<usize>, patience: Duration) -> (Result<(), String>, String) {
-        let keys = Keys { looks: Cell::new(0), front, typed: RefCell::default() };
-        let plan = fill_choice::default_plan("ann", "secret").unwrap();
-        let went = type_when_in_front(&keys, &slack(), &plan, patience);
-        (went, keys.typed.into_inner())
+        let keys = Keys::seen(front);
+        let went = type_when_in_front(&keys, None, &slack(), &Job::login("ann", "secret").unwrap(), patience);
+        (went, keys.typed())
     }
 
     #[test]
@@ -678,6 +810,36 @@ pub(crate) mod tests {
         let (went, text) = typed(1..4, long);
         assert!(went.is_err());
         assert_eq!(text, "annTAB", "the password went to a window that had gone");
+    }
+
+    /// A window with a password box and nothing else, already in it.
+    struct OnlyAPassword;
+
+    impl Form for OnlyAPassword {
+        fn boxes(&self) -> Option<Vec<crate::boxes::TextBox>> {
+            Some(vec![crate::boxes::TextBox { secret: true, focused: true, search: false }])
+        }
+
+        fn aim(&self, _: usize) {}
+
+        fn select(&self, _: usize) {}
+
+        fn has_keyboard(&self, _: usize) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_pages_boxes_are_not_looked_for_and_a_sequence_is_typed_as_it_is() {
+        let typed = |target: &Target, job: &Job| {
+            let keys = Keys::seen(0..99);
+            type_when_in_front(&keys, Some(&OnlyAPassword), target, job, Duration::ZERO).unwrap();
+            keys.typed()
+        };
+        let login = Job::login("ann", "secret").unwrap();
+        assert_eq!(typed(&slack(), &login), "secret");
+        assert_eq!(typed(&Target { browser: true, ..slack() }, &login), "annTABsecret");
+        assert_eq!(typed(&slack(), &Job { halves: None, ..login }), "annTABsecret");
     }
 
     #[test]

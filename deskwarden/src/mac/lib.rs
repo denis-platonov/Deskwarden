@@ -14,6 +14,7 @@
 //! * [`window`]: the egui window over all of them.
 
 pub mod auth_view;
+pub mod boxes;
 pub mod clip;
 pub mod desktop;
 pub mod dialogs;

@@ -1,6 +1,6 @@
 //! Types a made-up login into whatever app is in front, as Fill does. CI runs
 //! it over TextEdit, Safari and Chrome, on a made-up page: see
-//! scripts/mac/check-typing.sh and check-browser.sh.
+//! scripts/mac/check-typing.sh, check-boxes.sh and check-browser.sh.
 //!
 //! With `--read` it then prints what the field with the keyboard holds. That
 //! is asked with the same permission as the typing; AppleScript would need
@@ -11,8 +11,7 @@
 //!
 //! Ends with 3 where macOS does not let this program type into others.
 
-use deskwarden_core::fill_choice::default_plan;
-use deskwarden_mac::fill::Filler;
+use deskwarden_mac::fill::{Filler, Job};
 
 fn main() {
     let Some(filler) = Filler::system(|| {}) else {
@@ -44,8 +43,8 @@ fn main() {
     let read = std::env::args().any(|word| word == "--read");
     let mut words = std::env::args().skip(1).filter(|word| !word.starts_with("--"));
     let (user, password) = (words.next().expect("a username"), words.next().expect("a password"));
-    let plan = default_plan(&user, &password).expect("a plan");
-    filler.hands.type_into(&target, &plan).expect("typed");
+    let job = Job::login(&user, &password).expect("a plan");
+    filler.hands.type_into(&target, &job).expect("typed");
     if read {
         std::thread::sleep(std::time::Duration::from_secs(1));
         println!("holds: {}", held(target.pid).expect("a field with the keyboard"));
