@@ -287,7 +287,8 @@ impl Demo {
             Some(("5m-import", _)) => self.window.open_import(),
             Some(("5n-fill", _)) => {
                 let (app, title) = ("GitHub Desktop".into(), "Sign in to GitHub".into());
-                self.window.start_filling(Target { pid: 0, app, browser: false, title, page: None, window: None }, true);
+                let bundle = Some("com.github.GitHubClient".into());
+                self.window.start_filling(Target { pid: 0, app, bundle, browser: false, title, page: None, window: None }, true);
             }
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),

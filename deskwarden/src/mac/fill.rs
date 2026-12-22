@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
 use deskwarden_core::key_plan::{run, Keyboard, Plan};
 use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
+use deskwarden_core::mac_apps::MacApp;
 use deskwarden_core::vault_bridge::VaultItem;
 
 /// How long the app has to come back to the front once this one is hidden.
@@ -30,6 +31,8 @@ pub struct Target {
     pub pid: i32,
     /// As the Dock names it.
     pub app: String,
+    /// The identifier its maker gave it, where it has one.
+    pub bundle: Option<String>,
     /// It shows websites, so its own name says nothing about the login.
     pub browser: bool,
     /// Its window's title, where macOS may be asked for it.
@@ -45,6 +48,13 @@ impl Target {
     pub fn place(&self) -> &str {
         let host = self.page.as_ref().and_then(|page| page.url.host_str());
         host.map_or(&self.app, |host| host.strip_prefix("www.").unwrap_or(host))
+    }
+
+    /// What a login can be kept for. Not a browser: every website is one app
+    /// there, and a login has its own list of those.
+    pub fn keeps(&self) -> Option<MacApp> {
+        let bundle = self.bundle.as_ref().filter(|bundle| !self.browser && !bundle.is_empty())?;
+        Some(MacApp { bundle: bundle.clone(), name: self.app.clone() })
     }
 }
 
@@ -405,11 +415,13 @@ mod mac {
             let app = App::new(pid);
             let window = app.as_ref().and_then(App::window);
             let title = window.as_ref().and_then(|window| text(&window.0, "AXTitle")).unwrap_or_default();
-            let browser = front.bundleIdentifier().is_some_and(|bundle| is_browser(&bundle.to_string()));
+            let bundle = front.bundleIdentifier().map(|bundle| bundle.to_string());
+            let browser = bundle.as_deref().is_some_and(is_browser);
             let page = app.zip(window.as_ref()).filter(|_| browser).and_then(|(app, window)| app.seen(window).page());
             Some(Target {
                 pid,
                 app: front.localizedName().map(|name| name.to_string()).unwrap_or_default(),
+                bundle,
                 browser,
                 title,
                 page,
@@ -527,7 +539,8 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn slack() -> Target {
-        Target { pid: 7, app: "Slack".into(), browser: false, title: "Sign in".into(), page: None, window: None }
+        let bundle = Some("com.example.slack".into());
+        Target { pid: 7, app: "Slack".into(), bundle, browser: false, title: "Sign in".into(), page: None, window: None }
     }
 
     pub(crate) fn pretend() -> Arc<Pretend> {

@@ -50,6 +50,7 @@ pub mod local_time;
 pub mod lock_reason;
 pub mod logging;
 pub mod look;
+pub mod mac_apps;
 pub mod multi_account;
 pub mod otpauth;
 pub mod page_address;

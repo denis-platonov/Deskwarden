@@ -5,7 +5,8 @@ use deskwarden_core::app_candidates;
 use deskwarden_core::fill_choice::{fill_choices, FillChoice};
 use deskwarden_core::i18n::t;
 use deskwarden_core::item_facts::ItemFacts;
-use deskwarden_core::vault_bridge::VaultItem;
+use deskwarden_core::mac_apps::{is_kept_for, is_matched_by_name, with_mac_app};
+use deskwarden_core::vault_bridge::{may_edit, VaultItem};
 use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::kit::tokens::{self, palette, Role};
 use deskwarden_ui::kit::{auth, card, controls, item_row, motion};
@@ -16,6 +17,7 @@ use zeroize::Zeroizing;
 use crate::fill::Target;
 use crate::icons::SiteIcons;
 use crate::items::ListEntry;
+use crate::pane::PaneMode;
 use crate::vault_view::{self, OpenItem, VaultScreen};
 
 const WIDTH: f32 = 560.0;
@@ -33,6 +35,8 @@ pub struct FillScreen {
     /// The ids of the logins that look like this app's, best first, once the
     /// vault has been gone through.
     likely: Option<Vec<String>>,
+    /// The login being kept for this app, or let go, until the server answers.
+    pub keeping: Option<(String, bool)>,
     /// A chosen login that asks for the master password first.
     pub guard: Option<(OpenItem, FillChoice)>,
 }
@@ -44,13 +48,15 @@ pub enum FillAsk {
     Allow,
     /// Is this the master password? For the login with this id.
     Check(String, Zeroizing<String>),
+    /// Write this login, which is now kept for the app or no longer is.
+    Keep(Box<VaultItem>),
     /// Type this out of the login with this id.
     Type(String, FillChoice),
 }
 
 impl FillScreen {
     pub fn over(target: Target, allowed: bool) -> Self {
-        Self { target, allowed, trouble: None, query: String::new(), at: 0, likely: None, guard: None }
+        Self { target, allowed, trouble: None, query: String::new(), at: 0, likely: None, keeping: None, guard: None }
     }
 
     /// Whether `id` is the login whose password question is being answered.
@@ -68,7 +74,18 @@ impl FillScreen {
         let likely = self.likely.get_or_insert_with(|| {
             let facts: Vec<ItemFacts> = all.iter().map(|(_, item)| ItemFacts::of(item)).collect();
             let found = app_candidates::candidates(&target.app, target.browser, &target.title, &facts, target.page.as_ref());
-            found.into_iter().map(|found| found.id).collect()
+            // The user's own word first, then what they said on Windows, then
+            // the guesses.
+            let kept = |item: &VaultItem| target.keeps().is_some_and(|app| is_kept_for(item, &app.bundle));
+            let matched = |item: &VaultItem| !target.browser && is_matched_by_name(item, &target.app);
+            let mut ids: Vec<String> = all.iter().filter(|(_, item)| kept(item)).map(|(_, item)| item.id.clone()).collect();
+            let known = all.iter().filter(|(_, item)| matched(item)).map(|(_, item)| item.id.clone());
+            for id in known.chain(found.into_iter().map(|found| found.id)) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            ids
         });
         let found: Vec<_> = likely.iter().filter_map(|id| all.iter().find(|(entry, _)| entry.id == *id).copied()).collect();
         if found.is_empty() {
@@ -225,5 +242,41 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
             }
         }
     });
-    chosen.and_then(|choice| screen.choose(item, choice))
+    let kept = keep(ui, screen, v, item);
+    match chosen {
+        Some(choice) => screen.choose(item, choice),
+        None => kept,
+    }
+}
+
+/// The switch that has this login offered first in this app from now on. Not
+/// there for one this account may only read, nor for one whose edit form is
+/// open: that form would put back what it was opened with.
+fn keep(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, item: &VaultItem) -> Option<FillAsk> {
+    let app = screen.target.keeps()?;
+    let being_edited = v.open.as_ref().is_some_and(|open| open.id == item.id && matches!(open.mode, PaneMode::Edit(_)));
+    if being_edited || !may_edit(item) {
+        return None;
+    }
+    let asked = screen.keeping.as_ref().filter(|(id, _)| *id == item.id).map(|(_, keep)| *keep);
+    let mut on = asked.unwrap_or_else(|| is_kept_for(item, &app.bundle));
+    let words = format!("Offer this login first in {}", app.name);
+    ui.add_space(16.0);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.add_enabled_ui(screen.keeping.is_none(), |ui| {
+            let switch = controls::switch(ui, &mut on);
+            switch.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &words));
+            changed = switch.changed();
+        });
+        let mut job = tokens::job(tokens::SUBTITLE, &words, palette(ui.ctx()).text_muted);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width());
+        ui.label(job);
+    });
+    changed.then(|| {
+        screen.trouble = None;
+        screen.keeping = Some((item.id.clone(), on));
+        FillAsk::Keep(Box::new(with_mac_app(item, &app, on)))
+    })
 }

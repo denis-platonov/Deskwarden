@@ -463,6 +463,7 @@ impl MacWindow {
                 }
             }
             Some(FillAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
+            Some(FillAsk::Keep(item)) => self.worker.ask(WorkerAsk::Keep(*item)),
             Some(FillAsk::Type(id, choice)) => self.type_out(&id, &choice),
             None => {}
         }
@@ -670,6 +671,20 @@ impl MacWindow {
                 }
                 self.say = Some(why);
             }
+            (WorkerTold::Kept(vault), MacScreen::Vault(v)) => {
+                v.replace(vault);
+                if let Some(fill) = &mut self.fill {
+                    fill.keeping = None;
+                }
+            }
+            (WorkerTold::KeepFailed(why), MacScreen::Vault(_)) => match &mut self.fill {
+                Some(fill) => {
+                    fill.keeping = None;
+                    fill.trouble = Some(why);
+                }
+                // The login was typed meanwhile, and the window is gone.
+                None => self.say = Some(why),
+            },
             (WorkerTold::TrashRead { vault, trash, after }, MacScreen::Vault(v)) => {
                 v.sync = Sync::Done;
                 v.replace(vault);
@@ -1900,6 +1915,66 @@ mod tests {
         assert!(typed.len() == 1 && typed[0].starts_with("Slack: ") && typed[0].contains("<TAB>"), "{typed:?}");
         assert_eq!(asked.borrow().said.last().unwrap(), "hide");
         assert!(run.window.fill.is_none() && run.window.is_unlocked());
+    }
+
+    /// Presses the switch that keeps the chosen login for Slack.
+    fn press_keep(run: &mut TestWindow) {
+        let words = run.place("Offer this login first in Slack");
+        run.click_at(Pos2::new(words.left() - 30.0, words.center().y));
+    }
+
+    fn kept_for_slack(id: &str, name: &str) -> serde_json::Value {
+        let value = r#"[{"bundle":"com.example.slack","name":"Slack"}]"#;
+        let field = serde_json::json!({
+            "name": fixtures::enc(deskwarden_core::mac_apps::MAC_APPS_FIELD), "value": fixtures::enc(value), "type": 0
+        });
+        fixtures::cipher(id, name, &serde_json::json!({ "reprompt": 0, "fields": [field] }))
+    }
+
+    #[test]
+    fn a_login_kept_for_the_app_comes_before_the_ones_that_look_like_it() {
+        let vault = [named("s", "Slack", 0), kept_for_slack("w", "Work account"), named("a", "Another", 0)];
+        let (mut run, ..) = filling(TestWindow::unlocked(&vault));
+        assert!(run.sees("Looks like Slack") && !run.sees("Another"));
+        let kept = run.place("Work account");
+        let guess = run.frame(vec![]).into_iter().find(|(t, _)| t == "Slack").expect("the guess is gone").1;
+        assert!(kept.top() < guess.top(), "a guess came before the user's own choice");
+    }
+
+    #[test]
+    fn a_login_is_kept_for_an_app_and_nothing_is_typed_by_it() {
+        let (mut run, hands, _) = filling(TestWindow::unlocked(&[named("a", "Another", 0)]));
+        run._server.mock("GET", "/api/ciphers/a").with_body(named("a", "Another", 0).to_string()).expect_at_least(0).create();
+        let put = run._server.mock("PUT", "/api/ciphers/a").with_body(named("a", "Another", 0).to_string()).create();
+        press_keep(&mut run);
+        assert_eq!(run.window.fill.as_ref().unwrap().keeping, Some(("a".to_string(), true)));
+        run.until(|w| w.fill.as_ref().is_some_and(|f| f.keeping.is_none()));
+        put.assert();
+        assert!(run.window.fill.as_ref().unwrap().trouble.is_none() && typed(&mut run, &hands).is_empty());
+        assert!(run.sees("Fill in Slack"), "keeping it closed the screen");
+    }
+
+    #[test]
+    fn a_refused_keep_is_said_and_the_switch_goes_back() {
+        let (mut run, ..) = filling(TestWindow::unlocked(&[named("a", "Another", 0)]));
+        run._server.mock("GET", "/api/ciphers/a").with_body(named("a", "Another", 0).to_string()).expect_at_least(0).create();
+        run._server.mock("PUT", "/api/ciphers/a").with_status(400).create();
+        press_keep(&mut run);
+        run.until(|w| w.fill.as_ref().is_some_and(|f| f.keeping.is_none()));
+        let said = run.window.fill.as_ref().unwrap().trouble.clone().expect("the refusal was not said");
+        assert!(run.sees(&said) && run.sees("Fill in Slack"), "{said}");
+    }
+
+    #[test]
+    fn there_is_no_switch_in_a_browser_or_for_a_login_that_may_only_be_read() {
+        let read_only = fixtures::cipher("a", "Another", &serde_json::json!({ "reprompt": 0, "edit": false }));
+        let (mut run, ..) = filling(TestWindow::unlocked(&[read_only]));
+        assert!(run.sees("Another") && !run.sees("Offer this login first in Slack"));
+        let (mut run, ..) = filling(TestWindow::unlocked(&[named("a", "Another", 0)]));
+        assert!(run.sees("Offer this login first in Slack"));
+        run.window.fill.as_mut().unwrap().target.browser = true;
+        run.settle();
+        assert!(!run.sees("Offer this login first in Slack"));
     }
 
     #[test]

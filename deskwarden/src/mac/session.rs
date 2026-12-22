@@ -43,6 +43,9 @@ pub enum WorkerAsk {
     Check { item: String, password: Zeroizing<String> },
     /// Write this version of an item, then read the vault again.
     Save(VaultItem),
+    /// Write which apps an item is kept for. Its answer is its own, so that no
+    /// form open meanwhile takes it for the answer to its Save.
+    Keep(VaultItem),
     /// File an item in this folder, or in none, then read the vault again.
     Move(VaultItem, Option<String>),
     /// Read what is in the Trash, or do this to an item and read it again.
@@ -82,6 +85,9 @@ pub enum WorkerTold {
     /// The write was taken; this is the vault after it.
     Saved(VaultSnapshot),
     SaveFailed(String),
+    /// The answers to `Keep`.
+    Kept(VaultSnapshot),
+    KeepFailed(String),
     /// The vault and the Trash after `TrashStep`.
     TrashRead { vault: VaultSnapshot, trash: Vec<VaultItem>, after: TrashStep },
     /// `TrashStep` did not happen, and why.
@@ -327,6 +333,14 @@ impl WorkerState {
             WorkerAsk::Save(item) => {
                 let backend = self.backend.as_ref()?;
                 self.written(backend.update_item(&item).map(drop))
+            }
+            WorkerAsk::Keep(item) => {
+                let backend = self.backend.as_ref()?;
+                match self.written(backend.update_item(&item).map(drop)) {
+                    WorkerTold::Saved(vault) => WorkerTold::Kept(vault),
+                    WorkerTold::SaveFailed(why) => WorkerTold::KeepFailed(why),
+                    other => other,
+                }
             }
             WorkerAsk::Move(item, folder) => {
                 let backend = self.backend.as_ref()?;
