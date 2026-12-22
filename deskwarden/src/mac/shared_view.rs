@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use deskwarden_core::i18n::t;
 use deskwarden_core::send_model::{CreatedSend, SendClock, SendError, SendPlan, SendSummary, SystemClock};
 use deskwarden_core::sent_history::{self, SentHistory, SentKind, SentRecord};
 use deskwarden_core::vault_bridge::{may_edit, Folder, VaultItem};
@@ -177,7 +178,7 @@ pub fn draw_page(ui: &mut Ui, sends: &mut SharedSends, items: &[VaultItem]) -> O
             Some(SharedAsk::Extend(id))
         }
         SendUiAction::OpenRecord(id) => Some(SharedAsk::OpenRecord(id)),
-        SendUiAction::ChangePassword(_) => Some(SharedAsk::Note("That isn't on Mac yet.".into())),
+        SendUiAction::ChangePassword(_) => Some(SharedAsk::Note(t("mac.not_yet").into())),
         SendUiAction::ConfirmDelete { .. } | SendUiAction::Extend { .. } => None,
     }
 }

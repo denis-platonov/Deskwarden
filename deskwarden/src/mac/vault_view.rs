@@ -26,6 +26,7 @@ use eframe::egui::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::language::on_mac;
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
@@ -36,11 +37,6 @@ use crate::session::{SendStep, TrashStep};
 use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
 use crate::transfer::Transfer;
 use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
-
-/// The two ways to give a one-time code without typing it.
-pub const SCAN_SCREEN: &str = "Scan the screen";
-pub const SCAN_PICTURE: &str = "Open a picture";
-pub const SCAN_CAMERA: &str = "Use the camera";
 
 const RAIL_WIDTH: f32 = 252.0;
 const TOP_BAR: f32 = 72.0;
@@ -574,7 +570,11 @@ fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
         ui.spacing_mut().item_spacing.x = 10.0;
         let each = (ui.available_width() - 20.0) / 3.0;
         ui.add_enabled_ui(!scan.busy(), |ui| {
-            for (words, way) in [(SCAN_SCREEN, Look::Screens), (SCAN_PICTURE, Look::Picture), (SCAN_CAMERA, Look::Camera)] {
+            for (words, way) in [
+                (t("mac.scan_screen"), Look::Screens),
+                (t("mac.scan_picture"), Look::Picture),
+                (t("mac.scan_camera"), Look::Camera),
+            ] {
                 ui.allocate_ui(vec2(each, controls::ROW.height), |ui| {
                     if controls::button_filling(ui, controls::ButtonKind::Outline, controls::ROW, words).clicked() {
                         look = Some(way);
@@ -615,7 +615,7 @@ fn draw_camera(ctx: &egui::Context, scan: &mut Scan) -> Option<Look> {
             auth::field_error(ui, trouble);
         }
         let role = Role { size: 14.0, face: theme::REGULAR, tracking_em: 0.0 };
-        let private = t("totp.webcam_privacy").replace("this PC", "this Mac");
+        let private = on_mac(t("totp.webcam_privacy"));
         ui.label(tokens::job(role, &private, palette(ui.ctx()).text_faint));
         let (mut next, mut back) = (false, false);
         ui.horizontal(|ui| {
@@ -796,7 +796,7 @@ fn draw_bar(ui: &mut Ui, v: &mut VaultScreen, email: &str) -> bool {
 
     let (words, bg, ink, dot) = match v.sync {
         Sync::Done => (t("topbar.pill_synced"), p.done_wash, p.done_ink, p.done_mark),
-        Sync::Busy => ("Syncing\u{2026}", p.field_bg, p.text_muted, p.text_ghost),
+        Sync::Busy => (t("mac.syncing"), p.field_bg, p.text_muted, p.text_ghost),
         Sync::Failed => (t("topbar.pill_offline"), p.caution_wash, p.caution_mark, p.caution_dot),
     };
     let label = ui.painter().layout_job(tokens::job(tokens::PILL, words, ink));
@@ -938,7 +938,7 @@ fn draw_pane(
 ) -> Option<VaultAsk> {
     let p = palette(ui.ctx());
     let Some(open) = v.open.as_mut() else {
-        ui.centered_and_justified(|ui| ui.label(theme::regular("Pick an item to see it", 15.0).color(p.text_label)));
+        ui.centered_and_justified(|ui| ui.label(theme::regular(t("mac.pick_item"), 15.0).color(p.text_label)));
         return None;
     };
     let (item, trashed) = {
@@ -974,7 +974,7 @@ fn draw_pane(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 close = header(ui, item, folder.map(|f| f.name.as_str()), picture.as_ref());
                 ui.add_space(20.0);
-                if let Some(password) = guard(ui, open, "Show this item") {
+                if let Some(password) = guard(ui, open, t("mac.show_item")) {
                     ask = Some(VaultAsk::Check(open.id.clone(), password));
                 }
             });
@@ -1080,7 +1080,7 @@ pub fn guard(ui: &mut Ui, open: &mut OpenItem, go_label: &str) -> Option<Zeroizi
     let p = palette(ui.ctx());
     let mut go = false;
     card::card(ui, tokens::R_CARD, Margin::same(20), |ui| {
-        ui.label(tokens::job(tokens::ROW_TITLE, "This item asks for your vault password again", p.ink));
+        ui.label(tokens::job(tokens::ROW_TITLE, t("mac.asks_again"), p.ink));
         ui.add_space(12.0);
         let id = guard_id(open);
         let width = ui.available_width();

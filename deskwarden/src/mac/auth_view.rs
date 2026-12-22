@@ -185,7 +185,7 @@ fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     let mut ask = submit(ui, form, t("login.log_in")).then_some(SignInAsk::Submit);
     if form.touch != TouchOffer::No {
         ui.add_space(FORM_GAP);
-        if touch_button(ui, form, "Log in and set up Touch ID") {
+        if touch_button(ui, form, t("mac.touch_log_in")) {
             ask = Some(SignInAsk::SubmitAndSetUpTouch);
         }
     }
@@ -276,7 +276,7 @@ fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     let chip = AccountChip {
         initials: &theme::initials(&form.email),
         email: &form.email,
-        status: "Locked",
+        status: t("locked_card.pill"),
         host: &host,
         host_hint: t("auth.host_own"),
     };
@@ -294,8 +294,8 @@ fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     ui.add_space(STAGE_GAP);
     let mut ask = submit(ui, form, t("login.unlock")).then_some(SignInAsk::Submit);
     let (label, asks) = match form.touch {
-        TouchOffer::Unlock => ("Unlock with Touch ID", SignInAsk::Touch),
-        _ => ("Unlock and set up Touch ID", SignInAsk::SubmitAndSetUpTouch),
+        TouchOffer::Unlock => (t("mac.touch_unlock"), SignInAsk::Touch),
+        _ => (t("mac.touch_unlock_setup"), SignInAsk::SubmitAndSetUpTouch),
     };
     if form.touch != TouchOffer::No {
         ui.add_space(STAGE_GAP);
@@ -306,7 +306,7 @@ fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     ui.add_space(STAGE_GAP);
     let mut links = vec![t("auth.not_you")];
     if form.touch == TouchOffer::Unlock {
-        links.push("Stop using Touch ID");
+        links.push(t("mac.touch_stop"));
     }
     let link = auth::link_row(ui, &links).filter(|_| !form.busy);
     if link == Some(1) {
@@ -390,8 +390,7 @@ fn code_stage(ui: &mut Ui, form: &mut CodeForm) -> Option<CodeAsk> {
         ui.add_space(6.0);
         auth::subtitle(
             ui,
-            "This account uses Duo or a security key, which doesn't work here yet. Add an authenticator app in \
-             your web vault to sign in on this Mac.",
+            t("mac.no_second_step"),
         );
         ui.add_space(STAGE_GAP);
         return auth::link_big(ui, t("second_factor.back")).clicked().then_some(CodeAsk::Back);

@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use deskwarden_core::i18n::tf;
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
 use deskwarden_core::key_plan::{self, run, Keyboard, Plan};
 use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
@@ -218,7 +219,7 @@ fn type_when_in_front<K: Keyboard>(
     let until = Instant::now() + patience;
     while !keys.holds_foreground(hwnd) {
         if Instant::now() >= until {
-            return Err(format!("{} didn\u{2019}t come back to the front, so nothing was typed.", target.app));
+            return Err(tf("mac.fill_not_back", &[("app", &target.app)]));
         }
         keys.wait(Duration::from_millis(30));
     }
@@ -326,6 +327,7 @@ mod mac {
     use objc2_core_foundation::{
         CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
     };
+    use deskwarden_core::i18n::t;
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID};
 
     use super::*;
@@ -534,9 +536,9 @@ mod mac {
 
         fn type_into(&self, target: &Target, job: &Job) -> Result<(), String> {
             if !self.allowed() {
-                return Err("macOS doesn\u{2019}t let Deskwarden type into other apps yet.".into());
+                return Err(t("mac.fill_not_allowed").into());
             }
-            let keys = Keys::new(target).ok_or("macOS couldn\u{2019}t make the key presses.")?;
+            let keys = Keys::new(target).ok_or(t("mac.fill_no_key"))?;
             let form = target.window.as_ref().map(|window| Boxes { window, found: OnceCell::new() });
             type_when_in_front(&keys, form.as_ref().map(|form| form as &dyn Form), target, job, COMES_BACK)
         }
@@ -640,7 +642,7 @@ mod mac {
         fn press(&self, code: u16, change: impl Fn(&CGEvent)) -> Result<(), String> {
             for down in [true, false] {
                 let event = CGEvent::new_keyboard_event(Some(&self.source), code, down)
-                    .ok_or("macOS couldn\u{2019}t make a key press.")?;
+                    .ok_or(t("mac.fill_no_key"))?;
                 change(&event);
                 CGEvent::post_to_pid(self.target.pid, Some(&event));
             }
@@ -668,7 +670,7 @@ mod mac {
         }
 
         fn press_key(&self, key: &'static KeyDef, mods: ModSet) -> Result<(), String> {
-            let code = key_code(key.token).ok_or_else(|| format!("A Mac has no {} key.", key.label))?;
+            let code = key_code(key.token).ok_or_else(|| tf("mac.fill_key_missing", &[("key", key.label)]))?;
             let held = [
                 (mods.shift, CGEventFlags::MaskShift),
                 (mods.ctrl, CGEventFlags::MaskControl),

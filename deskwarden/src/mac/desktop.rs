@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 
 use deskwarden_core::chord::Chord;
+use deskwarden_core::i18n::t;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::settings::Shortcuts;
 
@@ -47,9 +48,9 @@ impl AnyApp {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Open => "Open Deskwarden",
-            Self::Fill => "Fill a login in the app in front",
-            Self::Lock => "Lock the vault",
+            Self::Open => t("mac.open_app"),
+            Self::Fill => t("mac.fill_front"),
+            Self::Lock => t("mac.lock_vault"),
         }
     }
 
@@ -163,12 +164,12 @@ impl Desktop {
         self.look_at_login();
         match (went, self.at_login) {
             (_, Some(AtLogin::NotAllowed)) if on => {
-                Some("Allow Deskwarden in System Settings > General > Login Items")
+                Some(t("mac.login_items_ask"))
             }
             (Ok(()), _) => None,
             (Err(why), _) => {
                 log::warn!("opening at login could not be changed: {why}");
-                Some("macOS didn't change that. Move Deskwarden to Applications and try again.")
+                Some(t("mac.login_items_failed"))
             }
         }
     }
@@ -294,7 +295,7 @@ mod mac {
 
     impl InBar {
         fn new(tell: Tell) -> Result<Self, Box<dyn std::error::Error>> {
-            let open = MenuItem::with_id("open", "Open Deskwarden", true, None);
+            let open = MenuItem::with_id("open", t("mac.open_app"), true, None);
             let fill = MenuItem::with_id("fill", AnyApp::Fill.label(), true, None);
             let lock = MenuItem::with_id("lock", t("tray.lock"), false, None);
             let sync = MenuItem::with_id("sync", t("tray.sync"), false, None);

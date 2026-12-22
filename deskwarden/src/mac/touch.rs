@@ -76,11 +76,9 @@ impl TouchId {
 #[cfg(target_os = "macos")]
 pub mod enclave {
     use super::{TouchEnd, ENDED};
-    use std::ffi::{c_char, CStr};
+    use std::ffi::{c_char, CString};
     use std::io::{Error, Result};
 
-    /// Finishes macOS's own "Deskwarden is trying to ...".
-    const REASON: &CStr = c"unlock your vault";
     const CANCELLED: isize = -2;
     /// More than the enclave's copy of its key and the seal add to a secret.
     const ROOM: usize = 4096;
@@ -133,13 +131,15 @@ pub mod enclave {
     }
 
     pub fn unwrap(sealed: &[u8]) -> Result<Vec<u8>> {
+        // Finishes macOS's own "Deskwarden is trying to ...".
+        let reason = CString::new(deskwarden_core::i18n::t("mac.touch_reason"))?;
         let mut out = vec![0u8; sealed.len()];
-        // SAFETY: as in `seal`, and `REASON` ends in a nul.
+        // SAFETY: as in `seal`, and `reason` ends in a nul.
         let wrote = unsafe {
             deskwarden_touch_unwrap(
                 sealed.as_ptr(),
                 sealed.len() as isize,
-                REASON.as_ptr(),
+                reason.as_ptr(),
                 out.as_mut_ptr(),
                 out.len() as isize,
             )

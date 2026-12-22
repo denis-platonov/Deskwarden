@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use deskwarden_core::i18n::t;
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
 use zeroize::Zeroizing;
 
@@ -29,14 +30,13 @@ impl Refusal {
     pub fn sentence(self) -> &'static str {
         match self {
             Self::NotAllowed => {
-                "macOS has to allow this once. Switch Deskwarden on in System Settings > Privacy & Security > Camera, \
-                 then try again."
+                t("mac.camera_allow")
             }
-            Self::NoCamera => "This Mac has no camera that can be used now. Scan the screen or open a picture instead.",
-            Self::Lost => "The camera stopped. It was unplugged, or another app took it.",
-            Self::Silent => "The camera sent no picture. Check that nothing covers it, and try again.",
-            Self::Unwatched => "The camera was turned off while Deskwarden was out of sight.",
-            Self::Failed => "macOS could not start the camera. Try again.",
+            Self::NoCamera => t("mac.camera_none"),
+            Self::Lost => t("mac.camera_lost"),
+            Self::Silent => t("mac.camera_silent"),
+            Self::Unwatched => t("mac.camera_unwatched"),
+            Self::Failed => t("mac.camera_failed"),
         }
     }
 }

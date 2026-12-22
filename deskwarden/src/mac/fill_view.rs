@@ -3,7 +3,7 @@
 
 use deskwarden_core::app_candidates;
 use deskwarden_core::fill_choice::{fill_choices, FillChoice};
-use deskwarden_core::i18n::t;
+use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::item_facts::ItemFacts;
 use deskwarden_core::mac_apps::{is_kept_for, is_matched_by_name, with_mac_app};
 use deskwarden_core::vault_bridge::{may_edit, VaultItem};
@@ -142,7 +142,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
     let mut asked = None;
     let drawn = ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let title = format!("Fill in {}", screen.target.place());
+        let title = tf("mac.fill_title", &[("app", screen.target.place())]);
         let mut job = tokens::job(Role { size: 24.0, face: theme::BOLD, tracking_em: 0.0 }, &title, p.ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         ui.label(job);
@@ -158,7 +158,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
             if ui.memory(|m| m.focused().is_none()) {
                 ui.memory_mut(|m| m.request_focus(vault_view::guard_id(open)));
             }
-            vault_view::guard(ui, open, "Fill it in").map(|password| {
+            vault_view::guard(ui, open, t("mac.fill_it_in")).map(|password| {
                 log::debug!("checking the password before typing {}", choice.label());
                 FillAsk::Check(open.id.clone(), password)
             })
@@ -180,13 +180,12 @@ fn not_allowed(ui: &mut Ui) -> Option<FillAsk> {
     let p = palette(ui.ctx());
     ui.add_space(12.0);
     card::card(ui, tokens::R_CARD, Margin::same(20), |ui| {
-        ui.label(tokens::job(tokens::ROW_TITLE, "macOS has to allow this once", p.ink));
+        ui.label(tokens::job(tokens::ROW_TITLE, t("mac.allow_once"), p.ink));
         ui.add_space(6.0);
-        let words = "Deskwarden types a login for you, as a keyboard would. Switch Deskwarden on in System Settings > \
-                     Privacy & Security > Accessibility, then come back here.";
+        let words = t("mac.allow_typing");
         ui.label(tokens::job(tokens::SUBTITLE, words, p.text_muted));
         ui.add_space(14.0);
-        controls::button(ui, controls::ButtonKind::Primary, controls::LARGE, "Allow in System Settings", None)
+        controls::button(ui, controls::ButtonKind::Primary, controls::LARGE, t("mac.allow_button"), None)
             .clicked()
             .then_some(FillAsk::Allow)
     })
@@ -198,7 +197,7 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
     let before = screen.query.clone();
     ui.add_space(10.0);
     let width = ui.available_width();
-    auth::field_text(ui, id, &mut screen.query, "Search your logins", width, false, None);
+    auth::field_text(ui, id, &mut screen.query, t("mac.fill_search"), width, false, None);
     ui.memory_mut(|m| m.request_focus(id));
     if screen.query != before {
         screen.at = 0;
@@ -206,8 +205,8 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
     let (rows, likely) = screen.rows(v);
     let over = match (likely, screen.query.trim().is_empty(), rows.is_empty()) {
         (_, _, true) => t("list.nothing_matches").to_string(),
-        (true, ..) => format!("Looks like {}", screen.target.place()),
-        (false, true, _) => format!("None looks like {}. All your logins:", screen.target.place()),
+        (true, ..) => tf("mac.fill_likely", &[("app", screen.target.place())]),
+        (false, true, _) => tf("mac.fill_unlikely", &[("app", screen.target.place())]),
         (false, false, _) => t("list.results").to_string(),
     };
     ui.add_space(16.0);
@@ -282,7 +281,7 @@ fn keep(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, item: &VaultItem)
     }
     let asked = screen.keeping.as_ref().filter(|(id, _)| *id == item.id).map(|(_, keep)| *keep);
     let mut on = asked.unwrap_or_else(|| is_kept_for(item, &app.bundle));
-    let words = format!("Offer this login first in {}", app.name);
+    let words = tf("mac.fill_first", &[("app", &app.name)]);
     ui.add_space(16.0);
     let mut changed = false;
     ui.horizontal(|ui| {

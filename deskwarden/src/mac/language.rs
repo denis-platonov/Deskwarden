@@ -13,6 +13,12 @@ pub fn system() -> Vec<String> {
     Vec::new()
 }
 
+/// Shared words for this computer, as a Mac says them. Every translation that
+/// does not say "computer" writes "PC"; Korean's next letter follows its sound.
+pub fn on_mac(words: &str) -> String {
+    words.replace("PC\u{ac00}", "Mac\u{c774}").replace("PC", "Mac")
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "macos")]

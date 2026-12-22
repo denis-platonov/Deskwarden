@@ -19,6 +19,7 @@ use deskwarden_ui::settings_screen::rows::{
 use deskwarden_ui::settings_screen::{self, scan, NavAnswer, Page};
 use eframe::egui::{Context, Ui};
 
+use crate::language::on_mac;
 use crate::desktop::{AnyApp, AtLogin};
 use crate::health_view::{now_unix_millis, Health};
 use crate::look;
@@ -35,10 +36,6 @@ const PRIVACY_URL: &str = "https://github.com/denis-platonov/deskwarden/blob/mai
 
 /// The app's manifest, for its version: this crate's own is not the app's.
 const APP_MANIFEST: &str = include_str!("../../Cargo.toml");
-
-const EXPORT_SUB: &str = "An encrypted file only this account can open";
-const EXPORT_TIP: &str = "Bitwarden's own encrypted export. Import it into this same account to get your items back. \
-    Another account can't open it, and it leaves out the Trash and attachments.";
 
 /// Whether Touch ID opens this account.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,11 +109,6 @@ pub fn app_version() -> &'static str {
         .unwrap_or_default()
 }
 
-/// Windows' words for this computer, as a Mac says them.
-fn on_mac(words: &str) -> String {
-    words.replace("your PC", "your Mac")
-}
-
 /// Draws the screen over `ui`'s rect. Switches write into `settings` at once.
 /// The breach scan runs in `health`, over `items`.
 pub fn draw(
@@ -167,11 +159,11 @@ fn general(ui: &mut Ui, s: &mut Settings, who: &Who<'_>) -> Option<SettingsAsk> 
         group(ui, Some(t("settings.group_startup")), |ui| {
             card(ui, |ui| {
                 let sub = match now {
-                    AtLogin::NotAllowed => "Turned off in System Settings > General > Login Items",
-                    AtLogin::Off | AtLogin::On => "Starts in the menu bar, with no window",
+                    AtLogin::NotAllowed => t("mac.login_items_off"),
+                    AtLogin::Off | AtLogin::On => t("mac.at_login_sub"),
                 };
                 let mut on = now == AtLogin::On;
-                switch_row(ui, "Open when you log in", sub, "", &mut on, true);
+                switch_row(ui, t("mac.at_login"), sub, "", &mut on, true);
                 if on != (now == AtLogin::On) {
                     asked = Some(SettingsAsk::AtLogin(on));
                 }
@@ -228,25 +220,25 @@ fn security(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, touch: T
             });
             row_rule(ui);
             // The idle switch turns every automatic lock off, as on Windows.
-            let title = "Lock when your Mac goes to sleep";
+            let title = t("mac.lock_on_sleep");
             switch_row(ui, title, "", "", &mut s.lock_on_sleep, on);
             row_rule(ui);
-            let tip = "Also when someone else logs in to this Mac without you logging out.";
+            let tip = t("mac.lock_on_screen_tip");
             switch_row(ui, t("settings.lock_on_screen_lock_label"), "", tip, &mut s.lock_on_screen_lock, on);
-            let title = "Unlock with Touch ID";
+            let title = t("mac.touch_unlock");
             match touch {
                 TouchNow::Missing => {}
                 TouchNow::On => {
                     row_rule(ui);
-                    let tip = "Turning it off deletes the login this Mac keeps for it. Your vault password still works.";
-                    if button_row(ui, title, "", tip, "Turn off", false) {
+                    let tip = t("mac.touch_off_tip");
+                    if button_row(ui, title, "", tip, t("mac.touch_off"), false) {
                         asked = Some(SettingsAsk::TouchOff);
                     }
                 }
                 TouchNow::Off => {
                     row_rule(ui);
-                    let tip = "Lock the vault, type your vault password, then choose Unlock and set up Touch ID.";
-                    value_row(ui, title, "Set up from the lock screen", tip, "Off");
+                    let tip = t("mac.touch_set_up_tip");
+                    value_row(ui, title, t("mac.touch_set_up"), tip, t("sidebar.lock_off"));
                 }
             }
         });
@@ -296,7 +288,7 @@ fn import_export(ui: &mut Ui, transfer: &Transfer) -> Option<SettingsAsk> {
             }
             row_rule(ui);
             let button = if transfer.is_exporting() { t("vault.exporting") } else { t("vault.export_vault") };
-            if button_row(ui, t("vault.export_title"), EXPORT_SUB, EXPORT_TIP, button, false) && !transfer.is_exporting() {
+            if button_row(ui, t("vault.export_title"), t("mac.export_sub"), t("mac.export_tip"), button, false) && !transfer.is_exporting() {
                 asked = Some(SettingsAsk::Export);
             }
             if let Some((well, words)) = &transfer.said {
@@ -334,9 +326,6 @@ fn vault(ui: &mut Ui, s: &mut Settings) {
     });
 }
 
-const CHOOSE_KEYS: &str = "Hold \u{2303}, \u{2325} or \u{2318} and press a key. Esc leaves it as it was; Backspace turns it off.";
-const NEEDS_A_MODIFIER: &str = "Hold \u{2303}, \u{2325} or \u{2318} as well, or no app could type that key.";
-
 /// The shortcuts that work in any app.
 fn shortcuts(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, works: [bool; AnyApp::COUNT]) {
     card(ui, |ui| {
@@ -354,9 +343,9 @@ fn shortcut(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, which: A
     let choosing = refused.is_some();
     let bound = which.chord(&s.shortcuts);
     let sub = match (refused, works) {
-        (Some(why), _) => why.unwrap_or_else(|| CHOOSE_KEYS.into()),
-        (None, false) => "macOS didn't allow these keys. Choose others.".into(),
-        (None, true) => "Works in any app".into(),
+        (Some(why), _) => why.unwrap_or_else(|| t("mac.choose_keys").into()),
+        (None, false) => t("mac.keys_refused").into(),
+        (None, true) => t("mac.keys_work").into(),
     };
     let (mut pressed, mut cleared) = (false, false);
     let width = chords::controls_width(ui, choosing, bound);
@@ -399,10 +388,10 @@ fn shortcut(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, which: A
 fn refusal(which: AnyApp, chord: Chord, s: &Settings) -> Option<String> {
     // Shift alone still types a letter.
     if (chord.mods - Modifiers::SHIFT).is_empty() {
-        return Some(NEEDS_A_MODIFIER.into());
+        return Some(t("mac.keys_need_more").into());
     }
     let other = AnyApp::ALL.into_iter().find(|other| *other != which && other.chord(&s.shortcuts) == Some(chord))?;
-    Some(format!("Those keys are already \u{201C}{}\u{201D}. Choose others.", other.label()))
+    Some(tf("mac.keys_taken", &[("name", other.label())]))
 }
 
 fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who<'_>) {
@@ -411,9 +400,7 @@ fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who
     });
     group(ui, Some(t("settings.group_sync")), |ui| {
         card(ui, |ui| {
-            let tip = "Checks for changes made in other Bitwarden apps while the vault is open, when you switch back \
-                       to it and on the interval below. Off, the vault still updates when it opens and when you press \
-                       Sync.";
+            let tip = t("mac.sync_tip");
             let (title, sub) = (t("prefs.sync_poll_enabled_label"), t("prefs.sync_poll_enabled_sub"));
             switch_row(ui, title, sub, tip, &mut s.sync_polling, true);
             row_rule(ui);
@@ -439,7 +426,7 @@ fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<Setting
         Stage::Available(release) => (at("prefs.update_available_status", release), t("prefs.update_download_button"), false),
         Stage::Downloading { release, .. } => (at("prefs.update_downloading_status", release), t("prefs.update_downloading_button"), true),
         Stage::Ready(release) => (at("prefs.update_ready_version", release), t("prefs.update_restart_button"), false),
-        Stage::Installing(release) => (format!("Installing version {}.", release.version), "Installing...", true),
+        Stage::Installing(release) => (at("mac.update_installing", release), t("mac.update_installing_button"), true),
         Stage::Failed { why, .. } => (tf("prefs.update_failed", &[("message", why)]), t("prefs.update_retry_button"), false),
     };
     let release = match stage {
@@ -463,7 +450,7 @@ fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<Setting
             }
             if let Some(release) = release {
                 row_rule(ui);
-                if button_row(ui, "What is new", "", "", t("settings.button_open"), false) {
+                if button_row(ui, t("mac.update_news"), "", "", t("settings.button_open"), false) {
                     asked = Some(SettingsAsk::Open(release.page()));
                 }
             }

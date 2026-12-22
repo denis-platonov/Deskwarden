@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use deskwarden_core::i18n::t;
 use serde::{Deserialize, Serialize};
 
 /// The file in the app's folder that [`Remembered`] is kept in.
@@ -88,11 +89,11 @@ pub enum AddressRefusal {
 impl AddressRefusal {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Empty => "Enter your server's address, like vault.example.com.",
-            Self::NotAnAddress => "That doesn't look like a server address. Try one like vault.example.com.",
-            Self::NotHttps => "The address has to start with https://, so your password is never sent unprotected.",
+            Self::Empty => t("mac.address_empty"),
+            Self::NotAnAddress => t("mac.address_wrong"),
+            Self::NotHttps => t("mac.address_not_https"),
             Self::BitwardenCloud => {
-                "bitwarden.com and bitwarden.eu accounts don't work on Mac yet. Servers you host yourself do."
+                t("mac.address_cloud")
             }
         }
     }

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
+use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::rest::api::{
     Authenticated, Challenge, Device, LoginOutcome, RestClient, RestError, SecondFactor,
     SecondFactorAnswer,
@@ -23,6 +24,7 @@ use deskwarden_core::rest::export::ExportProblem;
 use deskwarden_ui::vault_window::import_formats::{self, Plan, Report, Sinks};
 use zeroize::Zeroizing;
 
+use crate::language::on_mac;
 use crate::touch::{TouchEnd, TouchId};
 
 /// What the user's device list calls this app, as on Windows.
@@ -290,7 +292,7 @@ impl WorkerState {
                         self.touch_off();
                         now(WorkerTold::TouchKept(false));
                         WorkerTold::SignInFailed(
-                            "The server ended this session. Use your vault password, and set up Touch ID again.".into(),
+                            t("mac.touch_ended").into(),
                         )
                     }
                     Err(e) => WorkerTold::SignInFailed(vault_message(&e)),
@@ -319,7 +321,7 @@ impl WorkerState {
                         | RestError::InvalidCredentials
                         | RestError::Unauthorized
                         | RestError::Rejected { .. },
-                    ) => WorkerTold::CodeFailed("That code wasn't accepted. Try again.".into()),
+                    ) => WorkerTold::CodeFailed(t("mac.code_refused").into()),
                     Err(e) => WorkerTold::CodeFailed(rest_message(&e)),
                 }
             }
@@ -414,7 +416,7 @@ impl WorkerState {
                 }
                 // The core speaks of the computer it was written for.
                 Err(ExportProblem::Failed(why)) => {
-                    WorkerTold::Exported(to, Err(why.replace("This PC", "This Mac").replace("this PC", "this Mac")))
+                    WorkerTold::Exported(to, Err(on_mac(&why)))
                 }
             },
             WorkerAsk::Sends(step) => {
@@ -522,26 +524,26 @@ fn rest_message(error: &RestError) -> String {
     log::warn!("the server refused or did not answer: {error}");
     match error {
         RestError::Transport(_) => {
-            "The server couldn't be reached. Check the address and your connection.".into()
+            t("mac.server_unreachable").into()
         }
-        RestError::Status(404 | 405) => "There's no Bitwarden-compatible server at that address.".into(),
-        RestError::Status(429) => "Too many tries. Wait a minute, then try again.".into(),
+        RestError::Status(404 | 405) => t("mac.server_not_bitwarden").into(),
+        RestError::Status(429) => t("mac.server_too_many").into(),
         RestError::Status(code) if *code >= 500 => {
-            format!("The server has a problem right now ({code}). Try again later.")
+            tf("mac.server_trouble", &[("code", &code.to_string())])
         }
-        RestError::CodeNotSent(_) => "The server couldn't email a code. Try again, or use another method.".into(),
+        RestError::CodeNotSent(_) => t("mac.server_no_email").into(),
         RestError::Rejected { description, .. } if !description.trim().is_empty() => {
-            format!("The server said: {}", description.trim())
+            tf("mac.server_said", &[("words", description.trim())])
         }
-        _ => "The server's answer wasn't understood.".into(),
+        _ => t("mac.server_unclear").into(),
     }
 }
 
 fn save_message(error: &VaultError) -> String {
     log::warn!("a change could not be saved: {error:?}");
     match error {
-        VaultError::Unreachable(_) => "The server couldn't be reached, so nothing was saved. Try again.".into(),
-        _ => "The server didn't take the change, so nothing was saved.".into(),
+        VaultError::Unreachable(_) => t("mac.save_unreachable").into(),
+        _ => t("mac.save_refused").into(),
     }
 }
 
@@ -549,10 +551,10 @@ fn trash_message(step: &TrashStep, error: &VaultError) -> String {
     log::warn!("the Trash could not be changed or read: {error:?}");
     let unreachable = matches!(error, VaultError::Unreachable(_));
     match (step, unreachable) {
-        (TrashStep::Read, true) => "The server couldn't be reached, so the Trash couldn't be read. Try again.".into(),
-        (TrashStep::Read, false) => "The Trash couldn't be read from this server.".into(),
-        (_, true) => "The server couldn't be reached, so nothing changed. Try again.".into(),
-        (_, false) => "The server didn't take the change, so nothing changed.".into(),
+        (TrashStep::Read, true) => t("mac.trash_unreachable").into(),
+        (TrashStep::Read, false) => t("mac.trash_unread").into(),
+        (_, true) => t("mac.change_unreachable").into(),
+        (_, false) => t("mac.change_refused").into(),
     }
 }
 
@@ -560,10 +562,10 @@ fn vault_message(error: &VaultError) -> String {
     log::warn!("the vault could not be read: {error:?}");
     match error {
         VaultError::Unreachable(_) => {
-            "The server couldn't be reached, so your vault couldn't be read. Try again.".into()
+            t("mac.vault_unreachable").into()
         }
-        VaultError::Unauthorized => "The server signed this session out. Sign in again.".into(),
-        _ => "Your vault couldn't be read from this server.".into(),
+        VaultError::Unauthorized => t("mac.signed_out").into(),
+        _ => t("mac.vault_unread").into(),
     }
 }
 

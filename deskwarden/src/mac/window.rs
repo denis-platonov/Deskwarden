@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use deskwarden_core::i18n::{self, t, tf};
 use deskwarden_core::favicon;
 use deskwarden_core::fill_choice::FillChoice;
 use deskwarden_core::lock_reason::AwayEvent;
@@ -111,7 +112,7 @@ impl MacWindow {
     pub fn new(ctx: &egui::Context, store: Option<PathBuf>, clip: Clip, touch: TouchId) -> Self {
         look::apply(ctx);
         // The form here takes a pasted key; there is no screen scan yet.
-        deskwarden_ui::vault_window::detail::install_add_2fa_detail(ctx, ADD_CODE_DETAIL);
+        deskwarden_ui::vault_window::detail::install_add_2fa_detail(ctx, t("mac.add_code"));
         let settings_file = store.as_ref().map(|path| path.with_file_name(SETTINGS_FILE_NAME));
         let settings = load_settings(settings_file.as_deref());
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
@@ -163,6 +164,7 @@ impl MacWindow {
     fn speak(&self, ctx: &egui::Context) {
         deskwarden_core::i18n::init(self.settings.language.as_deref(), &self.languages);
         look::use_language_fonts(ctx);
+        deskwarden_ui::vault_window::detail::install_add_2fa_detail(ctx, t("mac.add_code"));
     }
 
     /// What a breach scan asks. **Only `main` says**: a window without it has
@@ -246,7 +248,7 @@ impl MacWindow {
         let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
         if let Err(e) = folder.and_then(|()| self.settings.persist_preferences(path)) {
             log::warn!("the settings could not be saved: {e}");
-            self.say = Some("Your settings couldn't be saved, so they last until you quit.".into());
+            self.say = Some(t("mac.settings_unsaved").into());
         }
     }
 
@@ -375,7 +377,7 @@ impl MacWindow {
     /// Has a login chosen for `target`, after unlocking if need be.
     pub fn start_filling(&mut self, target: Target, allowed: bool) {
         if let MacScreen::SignIn(form) = &mut self.screen {
-            form.why = Some(format!("Unlock to fill in {}", target.place()));
+            form.why = Some(tf("mac.fill_unlock", &[("app", target.place())]));
         }
         self.fill = Some(FillScreen::over(target, allowed));
     }
@@ -481,7 +483,7 @@ impl MacWindow {
                         self.start_filling(target, allowed);
                     }
                     None if self.fill.is_some() => return,
-                    None => self.say = Some("Go to the app you want to fill in first".into()),
+                    None => self.say = Some(t("mac.fill_no_app").into()),
                 }
                 self.come_forward(ctx, now);
             }
@@ -571,8 +573,8 @@ impl MacWindow {
     /// own switch, and neither locks a vault told never to lock itself.
     fn user_left(&mut self, event: AwayEvent) {
         let (wanted, why) = match event {
-            AwayEvent::Suspending => (self.settings.lock_on_sleep, "Locked when your Mac went to sleep"),
-            AwayEvent::WorkstationLocked => (self.settings.lock_on_screen_lock, "Locked when you locked your Mac"),
+            AwayEvent::Suspending => (self.settings.lock_on_sleep, t("mac.locked_sleep")),
+            AwayEvent::WorkstationLocked => (self.settings.lock_on_screen_lock, t("mac.locked_screen")),
         };
         // One still being opened counts: it would finish opening unattended.
         if wanted && self.settings.auto_lock() != AutoLock::Never && (self.is_unlocked() || self.opening) {
@@ -639,7 +641,7 @@ impl MacWindow {
             (WorkerTold::Opening, _) => self.opening = true,
             (WorkerTold::TouchKept(kept), _) => {
                 if std::mem::take(&mut self.setting_up_touch) && !kept {
-                    self.say = Some("Touch ID couldn't be set up on this Mac".into());
+                    self.say = Some(t("mac.touch_not_set_up").into());
                 }
                 self.remembered.touch = kept;
                 self.remember();
@@ -649,7 +651,7 @@ impl MacWindow {
             }
             (WorkerTold::TouchEnded(TouchEnd::Cancelled), MacScreen::SignIn(form)) => form.rest(),
             (WorkerTold::TouchEnded(TouchEnd::Failed), MacScreen::SignIn(form)) => {
-                form.fail(Spot::Anywhere, "Touch ID didn't unlock your vault. Try again, or use your vault password.");
+                form.fail(Spot::Anywhere, t("mac.touch_refused"));
             }
             (WorkerTold::Unlocked(vault), _) => {
                 self.opening = false;
@@ -664,7 +666,7 @@ impl MacWindow {
             }
             (WorkerTold::WrongPassword, MacScreen::SignIn(form)) => {
                 let key = if form.locked { "login.err_bad_master_password" } else { "login.err_bad_credentials" };
-                form.fail(Spot::Password, deskwarden_core::i18n::t(key));
+                form.fail(Spot::Password, t(key));
             }
             (WorkerTold::SignInFailed(why), MacScreen::SignIn(form)) => {
                 self.opening = false;
@@ -698,7 +700,7 @@ impl MacWindow {
                 v.sync = Sync::Failed;
                 v.trouble = Some(why);
             }
-            (WorkerTold::SignedOut, _) => self.lock(Some("The server ended this session. Sign in again.")),
+            (WorkerTold::SignedOut, _) => self.lock(Some(t("mac.signed_out"))),
             (WorkerTold::Checked { item, right }, MacScreen::Vault(_)) if self.fill.as_ref().is_some_and(|f| f.waits_for(&item)) => {
                 let Some((open, choice)) = self.fill.as_mut().and_then(|f| f.guard.as_mut()) else { return };
                 open.checking = false;
@@ -706,7 +708,7 @@ impl MacWindow {
                     let choice = choice.clone();
                     self.type_out(&item, &choice);
                 } else {
-                    open.trouble = Some(deskwarden_core::i18n::t("login.err_bad_master_password").to_string());
+                    open.trouble = Some(t("login.err_bad_master_password").to_string());
                 }
             }
             (WorkerTold::Checked { item, right }, MacScreen::Vault(v)) => {
@@ -714,7 +716,7 @@ impl MacWindow {
                     open.checking = false;
                     open.guarded = !right;
                     open.trouble =
-                        (!right).then(|| deskwarden_core::i18n::t("login.err_bad_master_password").to_string());
+                        (!right).then(|| t("login.err_bad_master_password").to_string());
                     if right && open.then_edit {
                         if let Some(item) = v.vault.items.iter().find(|i| i.id == open.id) {
                             open.edit(item);
@@ -723,7 +725,7 @@ impl MacWindow {
                 }
             }
             (WorkerTold::Saved(vault), MacScreen::Vault(v)) => {
-                self.say = Some("Saved".into());
+                self.say = Some(t("mac.saved").into());
                 if let Some(open) = &mut v.open {
                     open.saving = false;
                     if std::mem::take(&mut open.code_write) {
@@ -781,9 +783,9 @@ impl MacWindow {
                 }
                 self.say = match after {
                     TrashStep::Read => None,
-                    TrashStep::Delete(_) => Some("Moved to the Trash".into()),
-                    TrashStep::Restore(_) => Some("Put back in your vault".into()),
-                    TrashStep::Purge(_) => Some("Deleted for good".into()),
+                    TrashStep::Delete(_) => Some(t("mac.trash_moved").into()),
+                    TrashStep::Restore(_) => Some(t("mac.trash_restored").into()),
+                    TrashStep::Purge(_) => Some(t("mac.trash_purged").into()),
                 };
             }
             (WorkerTold::Exported(to, went), MacScreen::Vault(v)) => v.transfer.exported(&to, went),
@@ -800,7 +802,7 @@ impl MacWindow {
                         v.sends.created(&made);
                     }
                     SendDone::Revoked(id) => v.sends.revoked(&id),
-                    SendDone::Extended(_) => self.say = Some("The link lasts a week longer".into()),
+                    SendDone::Extended(_) => self.say = Some(t("mac.send_extended").into()),
                 }
             }
             (WorkerTold::SendFailed { step, error }, MacScreen::Vault(v)) => {
@@ -860,10 +862,10 @@ impl MacWindow {
         }
         let email = form.email.trim().to_string();
         if email.is_empty() {
-            return form.fail(Spot::Email, deskwarden_core::i18n::t("login.enter_email"));
+            return form.fail(Spot::Email, t("login.enter_email"));
         }
         if form.password.is_empty() {
-            return form.fail(Spot::Password, deskwarden_core::i18n::t("login.enter_password"));
+            return form.fail(Spot::Password, t("login.enter_password"));
         }
         let server = match server_address(form.address()) {
             Ok(server) => server,
@@ -996,9 +998,6 @@ impl MacWindow {
     }
 }
 
-/// What the details screen's Add 2FA row says under its title on the Mac.
-const ADD_CODE_DETAIL: &str = "Scan the QR code a site shows, or paste its key";
-
 /// What `file` holds. Where nothing has been chosen yet, the theme is macOS's
 /// own.
 fn load_settings(file: Option<&Path>) -> Settings {
@@ -1009,10 +1008,7 @@ fn load_settings(file: Option<&Path>) -> Settings {
 }
 
 fn locked_after(time: Duration) -> String {
-    match time.as_secs() / 60 {
-        1 => "Locked after a minute of no activity".into(),
-        minutes => format!("Locked after {minutes} minutes of no activity"),
-    }
+    i18n::tn("auth.locked_idle", time.as_secs() / 60, &[])
 }
 
 /// Unlocking with Touch ID needs a finger to ask for, an account it was set up
@@ -1636,8 +1632,8 @@ mod tests {
             .with_body(no_code().to_string())
             .create();
         run.click("No code yet");
-        assert!(run.sees(ADD_CODE_DETAIL), "the row still offers a screen scan");
-        run.click(ADD_CODE_DETAIL);
+        assert!(run.sees(t("mac.add_code")), "the row still offers a screen scan");
+        run.click(t("mac.add_code"));
         assert!(run.open_of().totp.is_some(), "the form did not open");
         assert!(run.sees(t("totp.cancel")));
         let field = run.place("JBSW Y3DP EHPK 3PXP").center();
@@ -1702,8 +1698,28 @@ mod tests {
         let mut run = TestWindow::unlocked(&[no_code()]);
         run.window.codes = Reader::answered_by(move || screens.clone(), move |_| picture.clone());
         run.click("No code yet");
-        run.click(ADD_CODE_DETAIL);
+        run.click(t("mac.add_code"));
         run
+    }
+
+    #[test]
+    fn the_scan_buttons_fit_in_every_language() {
+        let mut run = adding(Ok(vec![]), Ok(vec![]));
+        let mut tight = Vec::new();
+        for language in deskwarden_core::i18n::available() {
+            deskwarden_core::i18n::with_language(language.tag, || {
+                run.settle();
+                let places = ["mac.scan_screen", "mac.scan_picture", "mac.scan_camera"].map(|key| run.place(deskwarden_core::i18n::t(key)));
+                // The words are centred in equal buttons 10 apart.
+                let each = places[1].center().x - places[0].center().x - 10.0;
+                for at in places {
+                    if at.width() > each - 16.0 {
+                        tight.push((language.tag, at.width(), each));
+                    }
+                }
+            });
+        }
+        assert!(tight.is_empty(), "wider than their buttons: {tight:?}");
     }
 
     /// Until the looking has ended.
@@ -1715,7 +1731,7 @@ mod tests {
     #[test]
     fn a_code_on_the_screen_is_read_into_the_form_and_not_yet_saved() {
         let mut run = adding(Ok(vec![Zeroizing::new(SCANNED.into())]), Ok(vec![]));
-        run.click(vault_view::SCAN_SCREEN);
+        run.click(t("mac.scan_screen"));
         looked(&mut run);
         let form = run.open_of().totp.as_ref().expect("the form closed");
         assert!(form.scanned && *form.typed == SCANNED);
@@ -1756,7 +1772,7 @@ mod tests {
             lit.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Box::new(TestCamera { shows: shows(which).into_iter(), on: lit.clone() })
         });
-        run.click(vault_view::SCAN_CAMERA);
+        run.click(t("mac.scan_camera"));
         run.settle();
         (run, asked, move || on.load(std::sync::atomic::Ordering::SeqCst))
     }
@@ -1789,8 +1805,8 @@ mod tests {
         assert_eq!((on(), asked.lock().unwrap().clone()), (1, vec![0, 1]));
         run.click(t("totp.other_ways"));
         assert_eq!(on(), 0);
-        assert!(run.sees(vault_view::SCAN_CAMERA), "the form did not come back");
-        run.click(vault_view::SCAN_CAMERA);
+        assert!(run.sees(t("mac.scan_camera")), "the form did not come back");
+        run.click(t("mac.scan_camera"));
         assert_eq!(on(), 1);
         run.window.lock(None);
         assert_eq!(on(), 0, "it outlived the lock");
@@ -1809,7 +1825,7 @@ mod tests {
             let (mut run, _, on) = watching(move |_| vec![Ok(CameraNews::Starting), Err(why)]);
             assert_eq!(on(), 0);
             assert_eq!(run.open_of().scan.trouble.as_deref(), Some(why.sentence()));
-            assert!(run.sees(vault_view::SCAN_SCREEN));
+            assert!(run.sees(t("mac.scan_screen")));
         }
     }
 
@@ -1819,18 +1835,18 @@ mod tests {
         let field = run.place("JBSW Y3DP EHPK 3PXP").center();
         run.click_at(field);
         type_text(&mut run, "JBSW Y3DP EHPK 3PXP");
-        run.click(vault_view::SCAN_SCREEN);
+        run.click(t("mac.scan_screen"));
         looked(&mut run);
         let open = run.open_of();
         assert!(open.scan.trouble.as_ref().is_some_and(|why| why.contains("System Settings")));
         assert_eq!(open.totp.as_ref().unwrap().typed.as_str(), "JBSW Y3DP EHPK 3PXP");
         // No file chosen is not a fault.
         run.window.dialogs = Dialogs::answered_by(|_| None);
-        run.click(vault_view::SCAN_PICTURE);
+        run.click(t("mac.scan_picture"));
         looked(&mut run);
         assert!(run.open_of().scan.trouble.is_none());
         run.window.dialogs = Dialogs::answered_by(|_| Some("code.png".into()));
-        run.click(vault_view::SCAN_PICTURE);
+        run.click(t("mac.scan_picture"));
         looked(&mut run);
         assert!(run.open_of().scan.trouble.as_ref().is_some_and(|why| why.contains("No QR code in that picture")));
     }
@@ -1839,10 +1855,10 @@ mod tests {
     fn cancel_and_esc_close_the_form_with_nothing_written() {
         let mut run = TestWindow::unlocked(&[no_code()]);
         run.click("No code yet");
-        run.click(ADD_CODE_DETAIL);
+        run.click(t("mac.add_code"));
         run.click(t("totp.cancel"));
         assert!(run.open_of().totp.is_none(), "Cancel left the form open");
-        run.click(ADD_CODE_DETAIL);
+        run.click(t("mac.add_code"));
         let esc = egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,

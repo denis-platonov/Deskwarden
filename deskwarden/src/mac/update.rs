@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::download::{copy_reporting, file_sha256, parse_asset_digest, Sha256Digest};
 use deskwarden_core::http_agent::{bounded_stall, bounded_total};
 
@@ -246,7 +247,7 @@ impl Updates {
 fn newest(source: &Source) -> Result<Option<Release>, String> {
     let current = Version::read(&source.current).ok_or("this copy does not know its own version")?;
     let url = format!("{}/repos/denis-platonov/deskwarden/releases?per_page=30", source.api);
-    let answer = bounded_total(CONNECT, LOOKS_FOR).get(&url).call().map_err(|e| format!("GitHub could not be reached: {e}"))?;
+    let answer = bounded_total(CONNECT, LOOKS_FOR).get(&url).call().map_err(|e| tf("mac.update_unreachable", &[("error", &e.to_string())]))?;
     let listed: serde_json::Value = answer.into_json().map_err(|e| format!("GitHub's answer could not be read: {e}"))?;
     let mut best: Option<(Version, String, &serde_json::Value)> = None;
     for release in listed.as_array().ok_or("GitHub's answer is not a list of releases")? {
@@ -273,14 +274,14 @@ fn file_of(source: &Source, release: &Release) -> PathBuf {
 
 fn fetch(source: &Source, release: &Release, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
     std::fs::create_dir_all(&source.folder).map_err(|e| format!("there is nowhere to put the update: {e}"))?;
-    let answer = bounded_stall(CONNECT, STALLED).get(&release.url).call().map_err(|e| format!("the update could not be fetched: {e}"))?;
+    let answer = bounded_stall(CONNECT, STALLED).get(&release.url).call().map_err(|e| tf("mac.update_not_fetched", &[("error", &e.to_string())]))?;
     let total = answer.header("Content-Length").and_then(|length| length.parse().ok());
     let path = file_of(source, release);
     let copied = std::fs::File::create(&path)
         .and_then(|mut file| copy_reporting(&mut answer.into_reader(), &mut file, total, progress));
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&path);
-        return Err(format!("the update could not be fetched: {e}"));
+        return Err(tf("mac.update_not_fetched", &[("error", &e.to_string())]));
     }
     verify(&path, release)
 }
@@ -293,7 +294,10 @@ fn verify(path: &Path, release: &Release) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(path);
     Err(match found {
-        Ok(found) => format!("what was fetched is not what GitHub published: {found}, not {}", release.digest),
+        Ok(found) => {
+            log::warn!("what was fetched is not what GitHub published: {found}, not {}", release.digest);
+            t("mac.update_unchecked").into()
+        }
         Err(why) => why,
     })
 }
@@ -303,6 +307,8 @@ pub mod mac {
     use std::ffi::{c_char, CString};
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
+
+    use deskwarden_core::i18n::t;
 
     // In the same library as Touch ID's half.
     #[link(name = "deskwarden_touch_id", kind = "static")]
@@ -326,11 +332,11 @@ pub mod mac {
         // SAFETY: each ends in a zero and outlives the call.
         match unsafe { deskwarden_replace_app(archive.as_ptr(), app.as_ptr(), version.as_ptr(), i32::from(open)) } {
             0 => Ok(()),
-            -2 => Err("the update is not a Deskwarden this Mac can trust, so nothing was changed".into()),
-            -3 => Err("move Deskwarden to the Applications folder, open it from there and try again".into()),
-            -4 => Err("macOS did not let Deskwarden replace itself. Allow it in System Settings > Privacy & Security > App Management".into()),
-            -5 => Err("it is installed, but did not open. Quit Deskwarden and open it again".into()),
-            _ => Err("the update could not be unpacked, so nothing was changed".into()),
+            -2 => Err(t("mac.update_not_trusted").into()),
+            -3 => Err(t("mac.update_move_first").into()),
+            -4 => Err(t("mac.update_not_allowed").into()),
+            -5 => Err(t("mac.update_not_opened").into()),
+            _ => Err(t("mac.update_not_unpacked").into()),
         }
     }
 }

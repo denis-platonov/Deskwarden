@@ -57,7 +57,7 @@ pub fn edit_draft(item: &VaultItem) -> EditDraft {
 
 /// What the Mac cannot do yet, said the same way for each of them.
 fn not_yet() -> PaneAsk {
-    PaneAsk::Note("That isn't on Mac yet.".into())
+    PaneAsk::Note(t("mac.not_yet").into())
 }
 
 /// The item's one-time code now, to be typed.
@@ -166,7 +166,7 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
                     }
                     Err(e) => {
                         log::warn!("could not generate a password: {e:?}");
-                        Some(PaneAsk::Note("A password couldn't be made. Try again.".into()))
+                        Some(PaneAsk::Note(t("mac.no_password_made").into()))
                     }
                 },
                 EditAction::CopyUsername => copy(t("field.username"), &draft.username),
@@ -207,17 +207,17 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
             _ => None,
         },
         DetailAction::CopyTotpSecret => {
-            detail::totp_secret_clipboard_text(item).map(|key| PaneAsk::Copy("Key".into(), Zeroizing::new(key.to_string())))
+            detail::totp_secret_clipboard_text(item).map(|key| PaneAsk::Copy(t("edit.sec_key").into(), Zeroizing::new(key.to_string())))
         }
         DetailAction::CopyCardNumber => secret(t("detail.card_number"), card.and_then(|c| c.number.as_ref())),
         DetailAction::CopyCardCode => secret(t("detail.card_code"), card.and_then(|c| c.code.as_ref())),
         DetailAction::CopySshPrivateKey => {
-            secret("Private key", item.ssh_key.as_ref().and_then(|k| k.private_key.as_ref()))
+            secret(t("detail.private_key"), item.ssh_key.as_ref().and_then(|k| k.private_key.as_ref()))
         }
-        DetailAction::CopyValue(value) => copy("Value", &value),
+        DetailAction::CopyValue(value) => copy(t("edit.field_value_label"), &value),
         DetailAction::CopyField(index) => {
             let field = item.fields.get(index)?;
-            secret(field.name.as_deref().unwrap_or("Field"), field.value.as_ref())
+            secret(field.name.as_deref().unwrap_or(t("edit.field_value_label")), field.value.as_ref())
         }
         DetailAction::CopyPasswordHistory(index) => history(item, index),
         DetailAction::OpenWebsite(url) => Some(PaneAsk::Open(url)),

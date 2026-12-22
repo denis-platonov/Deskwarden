@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use deskwarden_core::i18n::t;
 use deskwarden_core::key_plan::{run, Keyboard, Plan};
 
 /// A box that takes words, as the window lists them.
@@ -88,8 +89,7 @@ pub fn type_into_boxes<K: Keyboard>(
     if !moved(keys, form, picked.password) {
         // The password is typed nowhere but in its own box.
         return picked.username.map(|_| {
-            Err("The username is filled in, but the password box didn\u{2019}t take the keyboard. Click it, then fill in the \
-                 password alone."
+            Err(t("mac.fill_half")
                 .into())
         });
     }

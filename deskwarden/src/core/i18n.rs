@@ -958,6 +958,18 @@ mod tests {
         assert!(orphans.is_empty(), "keys in en.txt that no source file mentions:\n{orphans:#?}");
     }
 
+    /// Text only the Mac app shows is easy to forget: nobody sees it on
+    /// Windows.
+    #[test]
+    fn every_language_says_what_only_the_mac_app_says() {
+        let ours: Vec<_> = english().entries().filter(|(entry, _)| entry.key.starts_with("mac.")).map(|(entry, _)| entry.key).collect();
+        assert!(ours.len() > 100, "control: {}", ours.len());
+        for l in available() {
+            let missing: Vec<_> = ours.iter().filter(|key| catalog_for(l).get(key, None).is_none()).collect();
+            assert!(missing.is_empty(), "{}: {missing:?}", l.tag);
+        }
+    }
+
     /// A translation may have fewer keys than English -- those read as
     /// English -- and may never have more, or different placeholders, or a
     /// plural form its language's rule never answers.

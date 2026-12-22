@@ -10,6 +10,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use deskwarden_core::i18n::t;
 use deskwarden_ui::totp_form::{read_field, refusal_sentence, Reading, TotpForm, DEFAULT_DIGITS, DEFAULT_PERIOD};
 use eframe::egui::Context;
 use zeroize::Zeroizing;
@@ -194,31 +195,30 @@ fn choose(codes: Codes, look: Look) -> Result<Zeroizing<String>, String> {
                 }
             }
             Reading::Refused(why) => refusal = Some(refusal_sentence(&why)),
-            _ => refusal = refusal.or(Some("That QR code is not for one-time codes.".to_string())),
+            _ => refusal = refusal.or(Some(t("mac.scan_other_code").to_string())),
         }
     }
     match (good.len(), refusal) {
         (1, _) => Ok(good.remove(0)),
         (0, Some(refusal)) => Err(refusal),
         (0, None) => Err(match look {
-            Look::Screens => "No QR code on any screen. Bring it into sight, make it larger, and try again.",
-            Look::Picture => "No QR code in that picture.",
-            Look::Camera | Look::NextCamera => "No QR code in front of the camera.",
+            Look::Screens => t("mac.scan_none_screen"),
+            Look::Picture => t("mac.scan_none_picture"),
+            Look::Camera | Look::NextCamera => t("mac.scan_none_camera"),
         }
         .to_string()),
-        _ => Err("There is more than one QR code for one-time codes. Leave only the one you want in sight.".to_string()),
+        _ => Err(t("mac.scan_several").to_string()),
     }
 }
 
 fn sentence(miss: Miss) -> &'static str {
     match miss {
         Miss::NotAllowed => {
-            "macOS has to allow this once. Switch Deskwarden on in System Settings > Privacy & Security > Screen & \
-             System Audio Recording, then quit Deskwarden and open it again."
+            t("mac.scan_allow")
         }
-        Miss::TooOld => "Scanning the screen needs macOS 14. A picture of the code works on this one.",
-        Miss::NotAPicture => "That file is not a picture Deskwarden can read.",
-        Miss::Failed => "macOS did not let the screen be read. Try again.",
+        Miss::TooOld => t("mac.scan_too_old"),
+        Miss::NotAPicture => t("mac.scan_not_picture"),
+        Miss::Failed => t("mac.scan_failed"),
     }
 }
 
