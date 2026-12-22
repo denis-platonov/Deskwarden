@@ -35,9 +35,24 @@ let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as?
 let names = all.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowOwnerName as String] as? String }
 print("front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")", names.joined(separator: ","))
 SWIFT
-limited 120 xcrun swiftc -o "$work/seen" "$work/seen.swift"
+# The Fill shortcut, Control-Option-B, as the keyboard sends it.
+cat > "$work/press.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let source = CGEventSource(stateID: .hidSystemState)
+for down in [true, false] {
+    let event = CGEvent(keyboardEventSource: source, virtualKey: 11, keyDown: down)!
+    event.flags = [.maskControl, .maskAlternate]
+    event.post(tap: .cghidEventTap)
+    usleep(50_000)
+}
+SWIFT
+limited 120 xcrun swiftc -o "$work/seen" "$work/seen.swift" &
+seen=$!
+limited 120 xcrun swiftc -o "$work/press" "$work/press.swift"
+wait "$seen"
 
-"$over" "$work" &
+"$over" "$work" > "$work/said" &
 probe=$!
 sleep 4
 touch "$work/away"
@@ -47,7 +62,7 @@ limited 60 open -a "$app" --args "$work/holds" full
 sleep 6
 alone=$("$work/seen")
 echo "alone: $alone"
-touch "$work/over"
+"$work/press"
 sleep 4
 both=$("$work/seen")
 echo "with the window over it: $both"
@@ -62,6 +77,7 @@ echo "after: $after"
 
 failed=0
 has() { case "$1" in *"$2"*) ;; *) echo "::error::$3"; failed=1 ;; esac; }
+has "$(cat "$work/said")" "the shortcut was heard" "the Fill shortcut did not reach the window's app"
 has "$alone" "front=SignInForm" "the made-up app did not come up"
 has "$both" "front=over_probe" "the window did not come to the front"
 has "$both" ",SignInForm" "the full-screen app went out of sight"
@@ -76,9 +92,17 @@ else
   got=$(cat "$work/holds")
   has "$got" "|$user|$password|on" "the login did not reach the full-screen app: $got"
 fi
-# For comparison: what macOS does without being asked to float.
+# For comparison: what macOS does for an app that nobody called, and without
+# being asked to float.
+touch "$work/over"
+sleep 4
+echo "with nobody calling it: $("$work/seen")"
+touch "$work/away"
+sleep 3
 touch "$work/plain"
 sleep 4
 echo "not floating: $("$work/seen")"
 touch "$work/quit"
+echo "the probe said:"
+cat "$work/said"
 exit "$failed"

@@ -2,12 +2,14 @@
 //! panel does. CI runs it over a made-up full-screen app: see
 //! scripts/mac/check-full-screen.sh, which leaves it one-word files in the
 //! folder it is given. `over` and `plain` bring it up, `away` puts it out of
-//! sight, `quit` ends it.
+//! sight, `quit` ends it. The Fill shortcut brings it up as `over` does; macOS
+//! gives the keyboard more readily to an app that a person has just called.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use deskwarden_mac::desktop::Desktop;
+use deskwarden_core::settings::Shortcuts;
+use deskwarden_mac::desktop::{Call, Desktop};
 use deskwarden_mac::panel::HIDES_IN;
 use eframe::egui;
 
@@ -27,8 +29,13 @@ impl eframe::App for Probe {
             self.lands = None;
             self.desktop.float(false);
         }
+        self.desktop.follow(false, &Shortcuts::default());
+        let pressed = std::iter::from_fn(|| self.desktop.next()).any(|call| call == Call::Fill);
+        if pressed {
+            println!("the shortcut was heard");
+        }
         let asked = ["over", "plain", "away", "quit"].into_iter().find(|w| std::fs::remove_file(self.asks.join(w)).is_ok());
-        let Some(word) = asked else { return };
+        let Some(word) = asked.or(pressed.then_some("over")) else { return };
         println!("asked: {word}");
         match word {
             "away" => {
