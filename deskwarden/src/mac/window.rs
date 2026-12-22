@@ -13,9 +13,11 @@ use deskwarden_core::favicon;
 use deskwarden_core::fill_choice::FillChoice;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::look::ThemeChoice;
+use deskwarden_core::record::payload::read_json;
 use deskwarden_core::rest::notifications::HubListener;
 use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
 use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
+use deskwarden_core::vault_bridge::ItemKind;
 use deskwarden_ui::brand_mark;
 use deskwarden_ui::breach::BreachCheck;
 use deskwarden_ui::breach_scan::{self, ScanWith};
@@ -317,6 +319,13 @@ impl MacWindow {
                     open.mode = crate::pane::PaneMode::Edit(Box::new(draft));
                 }
             }
+        }
+    }
+
+    /// Opens an empty form for a new item, as the list's + does.
+    pub fn start_new(&mut self, kind: ItemKind) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.start_new(kind);
         }
     }
 
@@ -813,6 +822,20 @@ impl MacWindow {
                 }
                 self.say = Some(why);
             }
+            (WorkerTold::Created { item, vault, kept_old }, MacScreen::Vault(v)) => {
+                v.made(*item, vault);
+                self.say = Some(t(if kept_old { "vault.import_replaced_nothing" } else { "mac.saved" }).into());
+            }
+            (WorkerTold::CreateFailed(why), MacScreen::Vault(v)) => self.say = v.not_made(why),
+            (WorkerTold::Received(read), MacScreen::Vault(v)) => {
+                if let Some(form) = &mut v.received {
+                    form.in_flight = false;
+                    match read {
+                        Ok(text) => form.fetched = Some(read_json(&text)),
+                        Err(why) => form.failure = Some(why),
+                    }
+                }
+            }
             (WorkerTold::Kept(vault), MacScreen::Vault(v)) => {
                 v.replace(vault);
                 if let Some(fill) = &mut self.fill {
@@ -1009,6 +1032,8 @@ impl MacWindow {
                         toast::show(ui.ctx(), vault_view::copied(&label));
                     }
                     Some(VaultAsk::Check(item, password)) => self.worker.ask(WorkerAsk::Check { item, password }),
+                    Some(VaultAsk::Create(item, replaces)) => self.worker.ask(WorkerAsk::Create(item, replaces)),
+                    Some(VaultAsk::Receive(link)) => self.worker.ask(WorkerAsk::Receive(link)),
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
                     Some(VaultAsk::PickExport) => v.transfer.ask_where_to_export(&self.dialogs),
@@ -1113,6 +1138,7 @@ mod tests {
     use deskwarden_core::rest::notifications;
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
+    use deskwarden_ui::vault_window::record_ui;
     use egui::{Modifiers, Pos2, Rect, Shape};
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
@@ -2705,6 +2731,160 @@ mod tests {
         purge.assert();
         run.click(t("sidebar.all_items"));
         assert!(run.sees("Ordinary"));
+    }
+
+    fn vault_of(run: &TestWindow) -> &VaultScreen {
+        let MacScreen::Vault(v) = &run.window.screen else { panic!("locked") };
+        v
+    }
+
+    fn press_new(run: &mut TestWindow) {
+        run.settle();
+        let plus = run.ctx.read_response(deskwarden_ui::vault_window::item_list::new_button_id()).expect("no +").rect;
+        run.click_at(plus.center());
+        run.settle();
+    }
+
+    /// The server takes one new item, called `name`.
+    fn takes_one(run: &mut TestWindow, name: &str) -> deskwarden_core::test_http::Mock {
+        let made = fixtures::cipher("new-1", name, &serde_json::json!({ "reprompt": 0 }));
+        // It is in the vault from then on, beside what was there.
+        let mut body: serde_json::Value = serde_json::from_str(&fixtures::sync_body()).unwrap();
+        body["ciphers"] = serde_json::json!([open_one(), made]);
+        run._server.mock("GET", "/api/sync?excludeDomains=true").with_body(body.to_string()).expect_at_least(0).create();
+        run._server.mock("POST", "/api/ciphers").with_body(made.to_string()).create()
+    }
+
+    fn name_it(run: &mut TestWindow, name: &str) {
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        v.form().expect("a form").name = name.into();
+        run.settle();
+    }
+
+    #[test]
+    fn a_new_login_is_made_from_the_menu_and_opens_once() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        let post = takes_one(&mut run, "Brand new");
+        run.click("Ordinary");
+        press_new(&mut run);
+        run.click(&ItemKind::Login.label());
+        run.settle();
+        assert!(run.window.screen_open().is_none() && vault_of(&run).adding.is_some(), "no empty form");
+        name_it(&mut run, "Brand new");
+        run.click("Save changes");
+        run.until(|w| w.screen_open() == Some("new-1"));
+        post.assert();
+        assert!(vault_of(&run).adding.is_none());
+    }
+
+    #[test]
+    fn a_refused_new_item_keeps_its_form() {
+        let mut run = TestWindow::unlocked(&[]);
+        run._server.mock("POST", "/api/ciphers").with_status(400).create();
+        run.window.start_new(ItemKind::SecureNote);
+        name_it(&mut run, "Kept");
+        run.click("Save changes");
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.adding.as_ref().is_some_and(|new| !new.saving)));
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        assert_eq!(v.form().unwrap().name, "Kept");
+    }
+
+    #[test]
+    fn what_was_typed_is_not_thrown_away_by_another_row_or_esc() {
+        let mut run = TestWindow::unlocked(&[open_one(), protected()]);
+        let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        for (make, leave) in [(true, true), (true, false), (false, true), (false, false)] {
+            if make {
+                run.window.start_new(ItemKind::Login);
+            } else {
+                run.window.open_item("Ordinary");
+                run.window.edit_open_item();
+            }
+            name_it(&mut run, "Half typed");
+            if leave {
+                run.click("Protected");
+            } else {
+                run.frame(vec![esc()]);
+            }
+            run.settle();
+            let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+            let form = v.form().expect("the form was closed");
+            assert!(form.name == "Half typed" && form.discard_prompt, "new {make}, row {leave}: it did not ask");
+            (v.adding, v.open) = (None, None);
+            run.settle();
+        }
+    }
+
+    #[test]
+    fn command_n_asks_what_to_add() {
+        let mut run = TestWindow::unlocked(&[]);
+        run.frame(vec![egui::Event::Key { key: egui::Key::N, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }]);
+        run.settle();
+        assert!(run.sees(t("new_item.title")));
+        run.click(t("new_item.card"));
+        run.settle();
+        assert!(!run.sees(t("new_item.title")) && vault_of(&run).adding.is_some());
+    }
+
+    /// The form over a fetched record called `name`.
+    fn received(run: &mut TestWindow, name: &str) {
+        press_new(run);
+        run.click(t("record.import_from_send_label"));
+        run.settle();
+        assert!(run.sees(t("record.import_heading")));
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        let form = v.received.as_mut().unwrap();
+        (form.draft.link, form.in_flight) = ("https://example.com/#/send/a/b".into(), true);
+        let record = deskwarden_core::record::Record {
+            name: name.into(),
+            username: Some("dana".into()),
+            password: Some(Zeroizing::new("hunter2".into())),
+            uri: None,
+            notes: None,
+            totp_sealed: None,
+            not_after: None,
+        };
+        run.tell(WorkerTold::Received(Ok(deskwarden_core::record::payload::write_json(&record))));
+    }
+
+    #[test]
+    fn a_received_record_is_saved_as_a_new_item() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        let post = takes_one(&mut run, "From Dana");
+        received(&mut run, "From Dana");
+        assert!(!run.sees("hunter2"), "a stranger's password is on screen");
+        run.click(record_ui::import_submit_label());
+        run.until(|w| w.screen_open() == Some("new-1"));
+        post.assert();
+        assert!(vault_of(&run).received.is_none());
+    }
+
+    #[test]
+    fn a_received_record_replaces_one_of_the_same_name_only_when_told_to() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        takes_one(&mut run, "Ordinary");
+        let delete = run._server.mock("PUT", "/api/ciphers/o/delete").with_status(200).create();
+        received(&mut run, "Ordinary");
+        run.click(record_ui::import_submit_label());
+        run.settle();
+        assert!(!vault_of(&run).received.as_ref().unwrap().in_flight, "it went ahead unanswered");
+        run.click(record_ui::replace_label());
+        run.click(record_ui::import_submit_label());
+        run.until(|w| w.screen_open() == Some("new-1"));
+        delete.assert();
+    }
+
+    #[test]
+    fn a_link_to_another_server_is_refused_in_the_form() {
+        let mut run = TestWindow::unlocked(&[]);
+        press_new(&mut run);
+        run.click(t("record.import_from_send_label"));
+        run.settle();
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        v.received.as_mut().unwrap().draft.link = "https://elsewhere.example/#/send/abc/AAAAAAAAAAAAAAAAAAAAAA".into();
+        run.settle();
+        run.click(record_ui::fetch_label());
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.received.as_ref().is_some_and(|f| f.failure.is_some())));
     }
 
     #[test]

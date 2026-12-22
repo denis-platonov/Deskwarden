@@ -13,7 +13,7 @@ use deskwarden_core::password_gen;
 use deskwarden_core::rest::organizations::Audience;
 use deskwarden_core::settings::Settings;
 use deskwarden_core::totp;
-use deskwarden_core::vault_bridge::{password_history, with_favorite, Folder, VaultItem};
+use deskwarden_core::vault_bridge::{password_history, with_favorite, Folder, NewItem, VaultItem};
 use deskwarden_ui::app_names::AppNames;
 use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::i18n::t;
@@ -35,6 +35,8 @@ pub enum PaneAsk {
     Copy(String, Zeroizing<String>),
     /// Write this version of the item.
     Save(VaultItem),
+    /// Make this item.
+    Create(NewItem),
     /// File the item in this folder, or in none.
     Move(VaultItem, Option<String>),
     /// Ask whether to move the item to the Trash.
@@ -153,30 +155,47 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
                 parts.icon,
             );
             match action {
-                EditAction::None => None,
                 EditAction::Save => Some(PaneAsk::Save(draft.apply_to(item))),
                 EditAction::Cancel => {
                     *mode = PaneMode::Read;
                     None
                 }
-                EditAction::GeneratePassword => match password_gen::generate(&draft.generator_request()) {
-                    Ok(generated) => {
-                        draft.set_generated_candidate(&generated);
-                        None
-                    }
-                    Err(e) => {
-                        log::warn!("could not generate a password: {e:?}");
-                        Some(PaneAsk::Note(t("mac.no_password_made").into()))
-                    }
-                },
-                EditAction::CopyUsername => copy(t("field.username"), &draft.username),
-                EditAction::CopyPassword => copy(t("field.password"), &draft.password),
                 EditAction::CopyPasswordHistory(i) => history(item, i),
                 EditAction::Delete => Some(PaneAsk::Delete),
                 EditAction::AddTotp => Some(PaneAsk::AddTotp),
-                _ => Some(not_yet()),
+                other => form_action(other, draft),
             }
         }
+    }
+}
+
+/// Draws the form for an item that does not exist yet.
+pub fn draw_new(ui: &mut Ui, draft: &mut EditDraft, folders: &[Folder], apps: &mut dyn AppNames) -> Option<PaneAsk> {
+    let none = TotpState::NoSecret;
+    match detail_edit::draw_detail_edit(ui, draft, folders, true, apps, None, 0, &Audience::Personal, &none, None) {
+        EditAction::Save => draft.to_new_item().map(PaneAsk::Create),
+        EditAction::Cancel => Some(PaneAsk::Close),
+        other => form_action(other, draft),
+    }
+}
+
+/// What the form asks for whether or not its item exists yet.
+fn form_action(action: EditAction, draft: &mut EditDraft) -> Option<PaneAsk> {
+    match action {
+        EditAction::None => None,
+        EditAction::GeneratePassword => match password_gen::generate(&draft.generator_request()) {
+            Ok(generated) => {
+                draft.set_generated_candidate(&generated);
+                None
+            }
+            Err(e) => {
+                log::warn!("could not generate a password: {e:?}");
+                Some(PaneAsk::Note(t("mac.no_password_made").into()))
+            }
+        },
+        EditAction::CopyUsername => copy(t("field.username"), &draft.username),
+        EditAction::CopyPassword => copy(t("field.password"), &draft.password),
+        _ => Some(not_yet()),
     }
 }
 

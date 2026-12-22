@@ -509,6 +509,14 @@ impl RestBackend {
         crate::rest::send::create(&self.client, &mut state.session, &keys, plan, now)
     }
 
+    /// Reads the text of a Send someone else made, from its link. Only a link
+    /// to this account's own server is followed, and nothing of the session
+    /// goes with the request: the link holds the key.
+    pub fn receive_send(&self, link: &str) -> Result<Zeroizing<String>, crate::send_model::SendError> {
+        let link = crate::rest::send_link::parse(link, self.client.base_url())?;
+        crate::rest::send::receive(&self.client, &link, None)
+    }
+
     /// Revokes one Send: the link stops working and the Send is gone.
     pub fn revoke_send(&self, id: &str) -> Result<(), crate::send_model::SendError> {
         let mut state = self.locked();

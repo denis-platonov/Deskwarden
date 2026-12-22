@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use deskwarden_core::rest::backend::fixtures::{self, cipher, enc};
 use deskwarden_core::look::{SidebarStyle, ThemeChoice};
 use deskwarden_core::test_http::MockServer;
+use deskwarden_core::vault_bridge::ItemKind;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_mac::desktop::Desktop;
 use deskwarden_mac::dialogs::{Dialogs, Pick};
@@ -42,6 +43,8 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5f-add-code", Some("Почта")),
     ("5g-delete", Some("Wi-Fi at home")),
     ("5h-trash", None),
+    ("5h2-new-login", None),
+    ("5h3-new-card", None),
     ("5i-share", Some("GitHub")),
     ("5j-shared", None),
     ("5k-health", None),
@@ -296,6 +299,8 @@ impl Demo {
                 self.window.open_settings(Page::Vault);
             }
             Some(("5h-trash", _)) => self.window.show_trash(),
+            Some(("5h2-new-login", _)) => self.window.start_new(ItemKind::Login),
+            Some(("5h3-new-card", _)) => self.window.start_new(ItemKind::Card),
             Some(("5j-shared", _)) => self.window.show_shared(),
             Some(("5k-health", _)) => self.window.show_health(),
             Some(("5l-import-export", _)) => self.window.open_settings(Page::ImportExport),

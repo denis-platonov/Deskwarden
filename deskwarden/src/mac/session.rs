@@ -17,7 +17,7 @@ use deskwarden_core::rest::api::{
 };
 use deskwarden_core::rest::backend::RestBackend;
 use deskwarden_core::vault_backend::VaultBackend;
-use deskwarden_core::vault_bridge::{VaultError, VaultItem};
+use deskwarden_core::vault_bridge::{NewItem, VaultError, VaultItem};
 use deskwarden_core::send_model::{CreatedSend, SendError, SendPlan, SendSummary, SystemClock};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_core::rest::export::ExportProblem;
@@ -45,6 +45,10 @@ pub enum WorkerAsk {
     Check { item: String, password: Zeroizing<String> },
     /// Write this version of an item, then read the vault again.
     Save(VaultItem),
+    /// Make this item, then move the one it takes the place of to the Trash.
+    Create(NewItem, Option<String>),
+    /// Read the Send behind this link.
+    Receive(Zeroizing<String>),
     /// Write which apps an item is kept for. Its answer is its own, so that no
     /// form open meanwhile takes it for the answer to its Save.
     Keep(VaultItem),
@@ -87,6 +91,13 @@ pub enum WorkerTold {
     /// The write was taken; this is the vault after it.
     Saved(VaultSnapshot),
     SaveFailed(String),
+    /// The item was made. The vault after it, or why that could not be read:
+    /// the item is there all the same. `kept_old` when the one it was to
+    /// replace could not be removed.
+    Created { item: Box<VaultItem>, vault: Result<VaultSnapshot, String>, kept_old: bool },
+    CreateFailed(String),
+    /// What a Send's link held, or why it could not be read.
+    Received(Result<Zeroizing<String>, String>),
     /// The answers to `Keep`.
     Kept(VaultSnapshot),
     KeepFailed(String),
@@ -345,6 +356,34 @@ impl WorkerState {
             WorkerAsk::Save(item) => {
                 let backend = self.backend.as_ref()?;
                 self.written(backend.update_item(&item).map(drop))
+            }
+            WorkerAsk::Create(new, replaces) => {
+                let backend = self.backend.as_ref()?;
+                let item = match backend.create_item(&new) {
+                    Ok(item) => Box::new(item),
+                    Err(VaultError::Unauthorized) => {
+                        self.drop_all();
+                        return Some(WorkerTold::SignedOut);
+                    }
+                    Err(e) => return Some(WorkerTold::CreateFailed(save_message(&e))),
+                };
+                // Only once the new one exists: a refusal above costs nothing.
+                let kept_old = replaces.is_some_and(|id| {
+                    backend.delete_item(&id).inspect_err(|e| log::warn!("the replaced item is still there: {e:?}")).is_err()
+                });
+                let vault = match backend.list_vault() {
+                    Err(VaultError::Unauthorized) => {
+                        self.drop_all();
+                        return Some(WorkerTold::SignedOut);
+                    }
+                    read => read.map_err(|e| vault_message(&e)),
+                };
+                self.keep_login();
+                WorkerTold::Created { item, vault, kept_old }
+            }
+            WorkerAsk::Receive(link) => {
+                let read = self.backend.as_ref()?.receive_send(&link);
+                WorkerTold::Received(read.map_err(|e| on_mac(&e.user_message())))
             }
             WorkerAsk::Keep(item) => {
                 let backend = self.backend.as_ref()?;

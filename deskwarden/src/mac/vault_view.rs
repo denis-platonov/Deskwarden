@@ -4,16 +4,21 @@
 
 use deskwarden_core::fill_choice::fill_choices;
 use deskwarden_core::i18n::{t, tf};
+use deskwarden_core::record::import::{self, Collision};
+use deskwarden_core::send_model::SystemClock;
 use deskwarden_core::settings::Settings;
-use deskwarden_core::vault_bridge::{may_edit, reprompt_protected, ItemKind, VaultItem};
+use deskwarden_core::vault_bridge::{may_edit, reprompt_protected, ItemKind, NewItem, VaultItem};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_ui::app_names::AppIdentityCache;
 use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::vault_window::delete_modal::{self, DeleteConfirmAction, DeleteConfirmState, DeleteKind};
 use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
-use deskwarden_ui::vault_window::item_list;
+use deskwarden_ui::vault_window::detail_edit::EditDraft;
+use deskwarden_ui::vault_window::item_list::{self, ItemListAction};
+use deskwarden_ui::vault_window::new_item_modal::{self, ChooserAnswer};
 use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
+use deskwarden_ui::vault_window::record_ui::{self, CollisionChoice, RecordImport, RecordUiAction};
 use deskwarden_ui::vault_window::sidebar::OutOfVault;
 use deskwarden_ui::vault_window::trash_modal::{self, EmptyTrashAnswer};
 use deskwarden_ui::kit::icon::{self, glyph};
@@ -65,6 +70,12 @@ pub struct VaultScreen {
     filter: ListFilter,
     query: String,
     pub open: Option<OpenItem>,
+    /// The item being made, in the open item's place.
+    pub adding: Option<ItemBeingMade>,
+    /// "What are you adding?" is being asked.
+    choosing_kind: bool,
+    /// The form that saves a record someone sent as a Send.
+    pub received: Option<RecordImport>,
     /// Settings, in the list's and the open item's place.
     pub settings: Option<SettingsScreen>,
     pub sync: Sync,
@@ -89,6 +100,13 @@ pub struct VaultScreen {
     pub health: Health,
     /// The import wizard, and an export under way.
     pub transfer: Transfer,
+}
+
+/// An item that is not in the vault yet.
+pub struct ItemBeingMade {
+    draft: Box<EditDraft>,
+    /// It is on its way to the server.
+    pub saving: bool,
 }
 
 /// The item in the right-hand pane.
@@ -136,6 +154,10 @@ pub enum VaultAsk {
     Check(String, Zeroizing<String>),
     /// Write this version of an item.
     Save(VaultItem),
+    /// Make this item, in the place of the one with this id.
+    Create(NewItem, Option<String>),
+    /// Read the Send behind this link.
+    Receive(Zeroizing<String>),
     /// Read the Trash, after doing this to it.
     Trash(TrashStep),
     /// List the Sends, after doing this.
@@ -194,6 +216,9 @@ impl VaultScreen {
             filter: ListFilter::All,
             query: String::new(),
             open: None,
+            adding: None,
+            choosing_kind: false,
+            received: None,
             settings: None,
             sync: Sync::Done,
             trouble: None,
@@ -225,6 +250,78 @@ impl VaultScreen {
         on
     }
 
+    /// The form on screen, for a new item or the open one.
+    pub fn form(&mut self) -> Option<&mut EditDraft> {
+        match (&mut self.adding, &mut self.open) {
+            (Some(new), _) => Some(&mut new.draft),
+            (None, Some(OpenItem { mode: PaneMode::Edit(draft), .. })) => Some(draft),
+            _ => None,
+        }
+    }
+
+    /// Whether the form on screen may be left. One with something typed into
+    /// it asks first, and stays.
+    fn may_leave_form(&mut self) -> bool {
+        // What is on its way to the server is not left either.
+        if self.adding.as_ref().is_some_and(|new| new.saving) {
+            return false;
+        }
+        match self.form() {
+            Some(draft) if draft.is_dirty() => {
+                draft.discard_prompt = true;
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// Opens an empty form for an item of this kind.
+    pub fn start_new(&mut self, kind: ItemKind) {
+        self.leave_page();
+        if self.may_leave_form() {
+            leave_trash(self);
+            if self.filter == ListFilter::Trash {
+                self.filter = ListFilter::All;
+            }
+            self.open = None;
+            self.adding = Some(ItemBeingMade { draft: Box::new(EditDraft::empty_of(kind)), saving: false });
+        }
+    }
+
+    /// An item was made: it opens, and whatever made it closes.
+    pub fn made(&mut self, item: VaultItem, vault: Result<VaultSnapshot, String>) {
+        match vault {
+            Ok(vault) => self.replace(vault),
+            Err(why) => {
+                self.sync = Sync::Failed;
+                self.trouble = Some(why);
+                self.vault.items.push(item.clone());
+                self.entries = items::entries(&self.vault);
+            }
+        }
+        // The received record's own form may be over an item being edited.
+        let from_link = self.received.take().is_some();
+        if !from_link {
+            self.adding = None;
+        }
+        if !from_link || self.may_leave_form() {
+            self.adding = None;
+            self.open = find(&self.vault, &item.id).map(OpenItem::new);
+        }
+    }
+
+    /// It was not made: its form stays as it was, and says why.
+    pub fn not_made(&mut self, why: String) -> Option<String> {
+        if let Some(form) = &mut self.received {
+            (form.in_flight, form.failure) = (false, Some(why));
+            return None;
+        }
+        if let Some(new) = &mut self.adding {
+            new.saving = false;
+        }
+        Some(why)
+    }
+
     /// Leaves the page for every item.
     pub fn show_all(&mut self) {
         self.leave_page();
@@ -246,6 +343,10 @@ impl VaultScreen {
         self.leave_page();
         leave_trash(self);
         self.filter = ListFilter::All;
+        if !self.may_leave_form() {
+            return;
+        }
+        self.adding = None;
         self.open = find(&self.vault, id).map(|item| {
             let mut open = OpenItem::new(item);
             if edit && may_edit(item) {
@@ -279,6 +380,7 @@ impl VaultScreen {
     pub fn open_named(&mut self, name: &str) {
         self.leave_page();
         self.filter = ListFilter::All;
+        self.adding = None;
         self.open = self.vault.items.iter().find(|i| i.name == name).map(OpenItem::new);
     }
 
@@ -426,9 +528,14 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = choosing || v.transfer.wizard.is_some()
+    let asking = choosing || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
         || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
-    if !asking && ui.input(|i| i.key_pressed(Key::Escape)) && !v.leave_page() {
+    // A form answers Esc itself: it asks before throwing anything away.
+    let in_form = !v.on_page() && v.query.is_empty() && v.form().is_some();
+    if !asking && command(ui, Key::N) {
+        v.choosing_kind = true;
+    }
+    if !asking && !in_form && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) && !v.leave_page() {
         if v.query.is_empty() {
             v.open = None;
         }
@@ -504,8 +611,13 @@ pub fn draw(
         }
     } else {
         part(list, &mut |ui| {
-            if draw_list(ui, v, icons, server) {
-                v.emptying = v.trash.as_ref().map(|trash| trash.iter().map(|i| i.id.clone()).collect());
+            match draw_list(ui, v, icons, server) {
+                Some(ListAsk::EmptyTrash) => {
+                    v.emptying = v.trash.as_ref().map(|trash| trash.iter().map(|i| i.id.clone()).collect());
+                }
+                Some(ListAsk::New(kind)) => v.start_new(kind),
+                Some(ListAsk::FromSend) => v.received = Some(RecordImport::opening()),
+                None => {}
             }
         });
         part(pane, &mut |ui| {
@@ -513,6 +625,19 @@ pub fn draw(
                 ask = Some(asked);
             }
         });
+    }
+    if v.choosing_kind {
+        match new_item_modal::draw(ui.ctx()) {
+            ChooserAnswer::Open => {}
+            ChooserAnswer::Closed => v.choosing_kind = false,
+            ChooserAnswer::Picked(kind) => {
+                v.choosing_kind = false;
+                v.start_new(kind);
+            }
+        }
+    }
+    if let Some(asked) = draw_received(ui.ctx(), v) {
+        ask = Some(asked);
     }
     if let Some(asked) = draw_delete(ui.ctx(), v) {
         ask = Some(asked);
@@ -535,6 +660,46 @@ pub fn draw(
 /// is what the last scan found.
 fn draw_health(ui: &mut Ui, report: &HealthReport, settings: &Settings) -> HealthAction {
     password_health::draw_password_health(ui, report, settings.check_breaches)
+}
+
+/// The form that saves a record from a Send's link, while it is open.
+fn draw_received(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let form = v.received.as_mut()?;
+    let record = |form: &RecordImport| form.fetched.as_ref().and_then(|r| r.as_ref().ok()).cloned();
+    // Asked of the vault as it is now: it may have been read again meanwhile.
+    let collision = record(form).map_or(Collision::Fresh, |r| import::collides(&r, &v.vault.items));
+    match record_ui::draw_import_modal(ctx, form, &collision, &SystemClock) {
+        RecordUiAction::Cancel => {
+            v.received = None;
+            None
+        }
+        RecordUiAction::FetchLink if !form.in_flight => {
+            (form.in_flight, form.failure, form.fetched, form.draft.choice) = (true, None, None, None);
+            Some(VaultAsk::Receive(Zeroizing::new(form.draft.link.trim().to_string())))
+        }
+        RecordUiAction::SubmitImport => {
+            let record = record(form)?;
+            if !record_ui::import_can_proceed(Some(&record), &form.draft, &collision, form.in_flight) {
+                return None;
+            }
+            let passphrase = record_ui::needs_passphrase(&record).then(|| form.draft.passphrase.as_str());
+            match import::item_from(&record, passphrase) {
+                Err(refusal) => {
+                    form.failure = Some(refusal.sentence().to_string());
+                    None
+                }
+                Ok(new) => {
+                    (form.in_flight, form.failure) = (true, None);
+                    let replaces = match (collision, form.draft.choice) {
+                        (Collision::SameName { existing_id }, Some(CollisionChoice::Replace)) => Some(existing_id),
+                        _ => None,
+                    };
+                    Some(VaultAsk::Create(new, replaces))
+                }
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The question before the Trash is emptied, while it is open.
@@ -742,12 +907,14 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings, findings: us
             let count = v.trash.as_ref().map(|t| t.len().to_string());
             let on = !v.on_page() && v.filter == ListFilter::Trash;
             if nav::row(ui, glyph::TRASH, t("sidebar.trash"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
-                if !on {
-                    v.open = None;
-                }
-                v.filter = ListFilter::Trash;
                 v.leave_page();
-                asked = Some(VaultAsk::Trash(TrashStep::Read));
+                if on || v.may_leave_form() {
+                    if !on {
+                        (v.open, v.adding) = (None, None);
+                    }
+                    v.filter = ListFilter::Trash;
+                    asked = Some(VaultAsk::Trash(TrashStep::Read));
+                }
             }
             // The links sent from this account, read again each time.
             let count = match &v.sends.listed {
@@ -880,9 +1047,18 @@ fn search_field(ui: &mut Ui, rect: Rect, value: &mut String) {
     );
 }
 
-/// The list. True when Empty trash was pressed.
-fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &str) -> bool {
+/// What was pressed over the list.
+enum ListAsk {
+    EmptyTrash,
+    New(ItemKind),
+    /// Save a record someone sent as a Send.
+    FromSend,
+}
+
+/// The list, and what was pressed over it.
+fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &str) -> Option<ListAsk> {
     let p = palette(ui.ctx());
+    let mut asked = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     let title = v.title();
     let in_trash = v.filter == ListFilter::Trash;
@@ -892,19 +1068,28 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         let count_role = Role { size: 14.0, face: theme::REGULAR, tracking_em: 0.0 };
         let count = ui.painter().layout_job(tokens::job(count_role, &found.len().to_string(), p.text_label));
         let mut job = tokens::job(tokens::LIST_HEADER, &title, p.ink);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() - count.size().x - 10.0);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() - count.size().x - 20.0 - item_list::NEW_BUTTON_SIZE);
         let words = ui.painter().layout_job(job);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), words.size().y), Sense::hover());
         let base = rect.top() + tokens::baseline(&words);
         let after = rect.left() + words.size().x + 10.0;
         ui.painter().galley(rect.min, words, p.ink);
         ui.painter().galley(pos2(after, base - tokens::baseline(&count)), count, p.text_label);
+        let half = item_list::NEW_BUTTON_SIZE / 2.0;
+        let plus = Rect::from_center_size(pos2(rect.right() - half, rect.center().y), Vec2::splat(2.0 * half));
+        asked = match item_list::new_menu(&mut ui.new_child(egui::UiBuilder::new().max_rect(plus)), &p) {
+            Some(ItemListAction::NewItem(kind)) => Some(ListAsk::New(kind)),
+            Some(ItemListAction::ImportFromSend) => Some(ListAsk::FromSend),
+            _ => None,
+        };
         if let Some(trouble) = &v.trouble {
             ui.add_space(10.0);
             auth::field_error(ui, trouble);
         }
     });
-    let empty = in_trash && item_list::trash_band(ui, !found.is_empty() && !v.deleting);
+    if in_trash && item_list::trash_band(ui, !found.is_empty() && !v.deleting) {
+        asked = Some(ListAsk::EmptyTrash);
+    }
     if found.is_empty() {
         let (head, under) = if in_trash && v.query.trim().is_empty() {
             (t("list.trash_empty"), t("list.trash_empty_detail"))
@@ -919,7 +1104,7 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
             ui.add_space(4.0);
             ui.label(tokens::job(tokens::SUBTITLE, under, p.text_faint));
         });
-        return empty;
+        return asked;
     }
     ui.spacing_mut().item_spacing.y = LIST_GAP;
     let mut picked = None;
@@ -951,9 +1136,12 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         let mut open = OpenItem::new(&listed[index]);
         // A trashed item shows nothing secret, so there is nothing to guard.
         open.guarded &= !in_trash;
-        v.open = Some(open);
+        if v.may_leave_form() {
+            v.adding = None;
+            v.open = Some(open);
+        }
     }
-    empty
+    asked
 }
 
 fn draw_pane(
@@ -964,6 +1152,29 @@ fn draw_pane(
     server: &str,
 ) -> Option<VaultAsk> {
     let p = palette(ui.ctx());
+    if let Some(new) = &mut v.adding {
+        let saving = new.saving;
+        let asked = ui.push_id("new-item", |ui| {
+            if saving {
+                ui.disable();
+            }
+            pane::draw_new(ui, &mut new.draft, &v.vault.folders, &mut v.apps)
+        });
+        return match asked.inner? {
+            _ if saving => None,
+            PaneAsk::Close => {
+                v.adding = None;
+                None
+            }
+            PaneAsk::Create(item) => {
+                new.saving = true;
+                Some(VaultAsk::Create(item, None))
+            }
+            PaneAsk::Copy(label, value) => Some(VaultAsk::Copy(label, value)),
+            PaneAsk::Note(words) => Some(VaultAsk::Note(words)),
+            _ => None,
+        };
+    }
     let Some(open) = v.open.as_mut() else {
         ui.centered_and_justified(|ui| ui.label(theme::regular(t("mac.pick_item"), 15.0).color(p.text_label)));
         return None;
@@ -1030,6 +1241,7 @@ fn draw_pane(
             open.saving = true;
             Some(VaultAsk::Save(item))
         }
+        PaneAsk::Create(item) => Some(VaultAsk::Create(item, None)),
         PaneAsk::Move(item, folder) => Some(VaultAsk::Move(item, folder)),
         PaneAsk::Delete => {
             v.delete = Some(DeleteConfirmState::new(item, picture.as_ref(), DeleteKind::ToTrash));

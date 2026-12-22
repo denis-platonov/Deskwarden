@@ -2026,35 +2026,7 @@ fn list_header(ui: &mut egui::Ui, title: &str, count: usize) -> Option<ItemListA
                 tokens::font_height(ui.ctx(), tokens::LIST_HEADER).max(NEW_BUTTON_SIZE),
             );
             ui.allocate_ui_with_layout(band, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // ALWAYS opens the menu; the button itself creates nothing.
-                // `Popup::menu` draws into its own `Area`, so nothing in it
-                // allocates here -- which keeps the list beneath in register
-                // (`the_new_menu_does_not_change_the_rows_below_it`).
-                let new = new_button(ui, &p);
-                crate::kit::menu::menu(&new, |ui| {
-                    // From `CREATABLE_KINDS`, never a list written out here:
-                    // that array keeps `ItemKind::Unknown` out of creation.
-                    for kind in super::detail_edit::CREATABLE_KINDS {
-                        let label = super::detail::kind_label(kind);
-                        let mut row = crate::kit::menu::Item::new(&label);
-                        if let Some(choice) = super::new_item_modal::choices(&p).iter().find(|c| c.kind == kind) {
-                            row = row.icon(choice.glyph);
-                        }
-                        if crate::kit::menu::item(ui, row).clicked() {
-                            chosen = Some(ItemListAction::NewItem(kind));
-                            ui.close();
-                        }
-                    }
-                    // The import is not a kind (its type comes from the
-                    // payload), so it sits below a separator.
-                    crate::kit::menu::separator(ui);
-                    let import = crate::kit::menu::Item::new(super::record_ui::import_from_send_label())
-                        .icon(kit::icon::glyph::RECEIVED);
-                    if crate::kit::menu::item(ui, import).clicked() {
-                        chosen = Some(ItemListAction::ImportFromSend);
-                        ui.close();
-                    }
-                });
+                chosen = new_menu(ui, &p);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let count = tokens::job(tokens::BODY, &count.to_string(), p.text_ghost);
@@ -2090,12 +2062,48 @@ fn baseline_below(galley: &egui::Galley) -> f32 {
 }
 
 /// The compact `+` beside the list's title (slice 3, decision 1).
-const NEW_BUTTON_SIZE: f32 = 34.0;
+pub const NEW_BUTTON_SIZE: f32 = 34.0;
 
 /// The `+`'s own id: it paints no words to be found by, so the window's
 /// tests read its rect back off the context (`ctx.read_response`).
 pub fn new_button_id() -> egui::Id {
     egui::Id::new("vault-list-new")
+}
+
+/// The header's `+` and the menu it opens: what was picked there. The Mac's
+/// list draws the same one.
+pub fn new_menu(ui: &mut egui::Ui, p: &tokens::Palette) -> Option<ItemListAction> {
+    let mut chosen = None;
+    // ALWAYS opens the menu; the button itself creates nothing.
+    // `Popup::menu` draws into its own `Area`, so nothing in it
+    // allocates here -- which keeps the list beneath in register
+    // (`the_new_menu_does_not_change_the_rows_below_it`).
+    let new = new_button(ui, p);
+    crate::kit::menu::menu(&new, |ui| {
+        // From `CREATABLE_KINDS`, never a list written out here:
+        // that array keeps `ItemKind::Unknown` out of creation.
+        for kind in super::detail_edit::CREATABLE_KINDS {
+            let label = super::detail::kind_label(kind);
+            let mut row = crate::kit::menu::Item::new(&label);
+            if let Some(choice) = super::new_item_modal::choices(p).iter().find(|c| c.kind == kind) {
+                row = row.icon(choice.glyph);
+            }
+            if crate::kit::menu::item(ui, row).clicked() {
+                chosen = Some(ItemListAction::NewItem(kind));
+                ui.close();
+            }
+        }
+        // The import is not a kind (its type comes from the
+        // payload), so it sits below a separator.
+        crate::kit::menu::separator(ui);
+        let import = crate::kit::menu::Item::new(super::record_ui::import_from_send_label())
+            .icon(kit::icon::glyph::RECEIVED);
+        if crate::kit::menu::item(ui, import).clicked() {
+            chosen = Some(ItemListAction::ImportFromSend);
+            ui.close();
+        }
+    });
+    chosen
 }
 
 /// The `+`: `kit::controls::icon_button`'s look, under [`new_button_id`].
