@@ -532,8 +532,8 @@ impl std::fmt::Debug for DecryptedItem {
 ///   filename this crate cannot then fetch would be decoration. **A write
 ///   path must handle this before it round-trips an item with attachments.**
 /// * **`login.fido2Credentials`.** Passkeys, with several encrypted fields
-///   of their own. Carried encrypted, for the same reason: nothing in this
-///   app uses a passkey.
+///   of their own. Carried encrypted: [`crate::passkey`] opens one when it
+///   is to be signed in with, and nothing else needs what is in it.
 /// * **Collections and organisation membership beyond the key.** The app has
 ///   no concept of a collection.
 /// * **Sends**, explicitly out of scope.

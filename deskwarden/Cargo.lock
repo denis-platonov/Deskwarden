@@ -815,6 +815,7 @@ dependencies = [
  "psl",
  "regex",
  "resvg",
+ "ring",
  "rsa",
  "rustls",
  "rustls-pki-types",

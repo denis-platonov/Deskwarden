@@ -55,6 +55,8 @@ pub mod mac_apps;
 pub mod multi_account;
 pub mod otpauth;
 pub mod page_address;
+/// Signing in with the vault's passkeys, and making them.
+pub mod passkey;
 pub mod password_gen;
 pub mod password_strength;
 pub mod receive_history;

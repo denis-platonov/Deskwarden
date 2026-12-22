@@ -64,6 +64,8 @@ hkdf = "0.12"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rsa = "0.9"
 url = "2"
+# Signs with a passkey (passkey.rs). rustls already brings it.
+ring = "0.17"
 tiny_http = { version = "0.12", default-features = false }
 psl = "=2.1.238"
 # Unpacks a translation the first time it is asked for (i18n.rs).

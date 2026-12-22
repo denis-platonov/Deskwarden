@@ -3457,7 +3457,9 @@ mod tests {
             // path or build script appeared. Same FNV-1a/64 implementation,
             // first run against the PREVIOUS pinned pair
             // (1872, 0x6f41_a2ac_0a92_adb3), which it reproduced.
-            (2495, 0x8d81_42a7_93b0_2d21_u64),
+            // ring, which rustls already brings, for passkeys; before
+            // that (2495, 0x8d81_42a7_93b0_2d21).
+            (2572, 0x8f89_1471_deed_f27d_u64),
             "`src/core/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies. If the change is a deliberate \
              dependency edit, re-pin the pair and say in the commit which dependency moved"
