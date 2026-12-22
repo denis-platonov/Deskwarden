@@ -238,7 +238,7 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
                 response.scroll_to_me(None);
             }
             if ui.is_rect_visible(rect) {
-                let picture = icons.of(item, server);
+                let picture = icons.of(ui.ctx(), item, server);
                 let look = row_look(item, picture.as_ref());
                 let row = item_row::Row { look: &look, title: &entry.name, subtitle: &entry.subtitle, tags: &entry.tags };
                 item_row::paint(ui, rect, &row, on, motion::Pose::REST, response.hovered());

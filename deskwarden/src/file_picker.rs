@@ -340,7 +340,7 @@ unsafe fn show_import_dialog() -> Option<String> {
 /// `Cargo.toml`'s `png` entry. Until somebody does that work, this filter
 /// says what `favicon::decode_rgba` reads, which is these two.
 pub const ICON_FILTER_NAME: &str = "Icon image (*.png, *.ico)";
-pub const ICON_FILTER_SPEC: &str = "*.png;*.ico";
+pub use crate::item_icon::ICON_FILTER_SPEC;
 
 /// Opens the shell's file-open dialog for **"Select icon..."** and returns the
 /// chosen path, or `None` if the user cancelled or the dialog could not be

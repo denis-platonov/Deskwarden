@@ -22,6 +22,7 @@ pub mod dialogs;
 pub mod fill;
 pub mod fill_view;
 pub mod health_view;
+pub mod icon_pick;
 pub mod icons;
 pub mod items;
 pub mod language;

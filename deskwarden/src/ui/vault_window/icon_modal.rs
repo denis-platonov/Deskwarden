@@ -109,12 +109,12 @@ pub enum IconPickAction {
 
 /// The one hint under the URL box, and the one under the button.
 ///
-/// The formats are named from [`crate::file_picker::ICON_FILTER_SPEC`] rather
+/// The formats are named from [`crate::item_icon::ICON_FILTER_SPEC`] rather
 /// than typed out, so the sentence and the dialog's own filter cannot come to
 /// disagree -- a user told "PNG or ICO" over a dialog showing only PNG files
 /// concludes the app is broken, and they are half right.
 fn file_hint() -> String {
-    crate::i18n::tf("icon.file_hint", &[("formats", crate::file_picker::ICON_FILTER_SPEC)])
+    crate::i18n::tf("icon.file_hint", &[("formats", crate::item_icon::ICON_FILTER_SPEC)])
 }
 
 /// The URL box's hint.
@@ -633,7 +633,7 @@ mod tests {
     fn the_file_hint_names_the_formats_the_dialog_offers() {
         let hint = file_hint();
         assert!(
-            hint.contains(crate::file_picker::ICON_FILTER_SPEC),
+            hint.contains(crate::item_icon::ICON_FILTER_SPEC),
             "the hint stopped being built from the dialog's filter: {hint}"
         );
         assert!(hint.contains("*.png") && hint.contains("*.ico"));

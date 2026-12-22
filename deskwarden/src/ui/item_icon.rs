@@ -57,6 +57,9 @@ use serde::{Deserialize, Serialize};
 /// parts. A chosen icon is the second shape, not the first.
 pub const ICON_FIELD_NAME: &str = "deskwarden:icon";
 
+/// The files a picture may be picked from, as the picker's hint names them.
+pub const ICON_FILTER_SPEC: &str = "*.png;*.ico";
+
 /// The most bytes [`read_icon_file`] will take off disk for one picked image.
 ///
 /// **The same number the direct icon fetch already enforces**
@@ -294,6 +297,17 @@ pub fn chosen_icon(item: &VaultItem) -> Option<IconChoice> {
 /// the identical reason one field over.
 pub fn has_icon_field(item: &VaultItem) -> bool {
     item.fields.iter().any(|f| f.name.as_deref() == Some(ICON_FIELD_NAME))
+}
+
+/// `updated` with the icon choice `item` has. A form is a copy taken when it
+/// opened, and a picture is written to the item at once, so on a save the
+/// form's copy of that field may be the old one.
+pub fn keeping_the_icon_of(item: &VaultItem, updated: VaultItem) -> VaultItem {
+    let chosen = icon_field_value(item);
+    if chosen == icon_field_value(&updated) {
+        return updated;
+    }
+    crate::vault_bridge::with_custom_field(&updated, ICON_FIELD_NAME, chosen.unwrap_or_default())
 }
 
 /// The raw, trimmed field value, or `None` when it is absent or blank.

@@ -3663,6 +3663,7 @@ impl EditDraft {
         // `apply_app_match_to`, which is the order that keeps a bound item's
         // own fields where the user put them.
         updated.fields = self.fields.iter().map(FieldDraft::to_field).collect();
+        let updated = crate::item_icon::keeping_the_icon_of(item, updated);
 
         let updated = self.apply_card_fields_to(updated);
         self.apply_app_match_to(item, updated)
@@ -32055,6 +32056,22 @@ mod v2_editor_tests {
         let cleared = crate::vault_bridge::with_custom_field(&item, crate::item_icon::ICON_FIELD_NAME, "");
         assert!(crate::item_icon::chosen_icon(&cleared).is_none());
         assert!(crate::item_icon::chosen_colours(&cleared).is_none());
+    }
+
+    #[test]
+    fn a_picture_changed_while_the_form_is_open_outlives_its_save() {
+        let name = crate::item_icon::ICON_FIELD_NAME;
+        let plain = a_saved_login();
+        let blue = crate::vault_bridge::with_custom_field(&plain, name, &swatch_choice(1).to_field_value());
+        let green = crate::vault_bridge::with_custom_field(&plain, name, &swatch_choice(5).to_field_value());
+        // Set, changed and taken away behind a form opened on the first.
+        for (opened, now) in [(&plain, &blue), (&blue, &green), (&blue, &plain)] {
+            let mut draft = EditDraft::from_item(opened);
+            draft.name = "Renamed".into();
+            let saved = draft.apply_to(now);
+            assert_eq!(crate::item_icon::chosen_icon(&saved), crate::item_icon::chosen_icon(now));
+            assert_eq!((saved.name.as_str(), saved.fields.len()), ("Renamed", now.fields.len()));
+        }
     }
 
     #[test]

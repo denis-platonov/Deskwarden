@@ -36,6 +36,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::language::on_mac;
 use crate::health_view::Health;
+use crate::icon_pick::{self, IconAsk, IconPick, IconStep};
 use crate::icons::SiteIcons;
 use crate::people::{People, PersonStep};
 use crate::rehearsal::TryOut;
@@ -103,6 +104,8 @@ pub struct VaultScreen {
     pub people: People,
     /// A sequence being tried out with made-up words.
     pub trying: Option<TryOut>,
+    /// The dialog choosing an item's picture.
+    pub icon: Option<IconPick>,
     /// Password health, and the breach scan.
     pub health: Health,
     /// The import wizard, and an export under way.
@@ -138,6 +141,8 @@ pub struct OpenItem {
     /// The save on its way is that form's: it writes the code and nothing
     /// else, and an edit form open underneath stays open.
     pub code_write: bool,
+    /// Or it writes the item's picture and nothing else.
+    pub icon_write: bool,
     /// Its edit form is what was asked for, and opens once the master
     /// password has been given.
     pub then_edit: bool,
@@ -189,6 +194,8 @@ pub enum VaultAsk {
     Note(String),
     /// Type this sequence with made-up words.
     TryOut(String),
+    /// Ask macOS for a picture file, for the dialog choosing one.
+    PickIcon,
 }
 
 impl OpenItem {
@@ -206,6 +213,7 @@ impl OpenItem {
             totp: None,
             scan: Scan::default(),
             code_write: false,
+            icon_write: false,
             then_edit: false,
             then_let_in: None,
         }
@@ -244,6 +252,7 @@ impl VaultScreen {
             sends: SharedSends::default(),
             people: People::default(),
             trying: None,
+            icon: None,
             health: Health::default(),
             transfer: Transfer::default(),
         }
@@ -543,7 +552,7 @@ pub fn draw(
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
     let building = v.open.as_ref().is_some_and(|o| matches!(o.mode, PaneMode::Sequence(..)));
-    let asking = choosing || building || v.trying.is_some() || v.people.is_asking() || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
+    let asking = choosing || building || v.trying.is_some() || v.icon.is_some() || v.people.is_asking() || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
         || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
     // A form answers Esc itself: it asks before throwing anything away.
     let in_form = !v.on_page() && v.query.is_empty() && v.form().is_some();
@@ -663,6 +672,9 @@ pub fn draw(
         ask = Some(asked);
     }
     if let Some(asked) = draw_add_code(ui.ctx(), v) {
+        ask = Some(asked);
+    }
+    if let Some(asked) = draw_icon_pick(ui.ctx(), v) {
         ask = Some(asked);
     }
     let advanced = settings.advanced_sharing;
@@ -874,6 +886,33 @@ fn draw_camera(ctx: &egui::Context, scan: &mut Scan) -> Option<Look> {
         scan.trouble = None;
     }
     next.then_some(Look::NextCamera)
+}
+
+/// Writes `value` as the item's picture, and nothing else.
+fn write_icon(open: &mut OpenItem, item: &VaultItem, value: &str) -> Option<VaultAsk> {
+    if open.saving {
+        return None;
+    }
+    open.saving = true;
+    open.icon_write = true;
+    Some(VaultAsk::Save(icon_pick::written(item, value)))
+}
+
+/// The dialog choosing an item's picture, while it is open.
+fn draw_icon_pick(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let pick = v.icon.as_mut()?;
+    let Some(open) = v.open.as_mut().filter(|open| open.id == pick.form.item_id) else {
+        v.icon = None;
+        return None;
+    };
+    match pick.draw(ctx)? {
+        IconStep::File => Some(VaultAsk::PickIcon),
+        IconStep::Store(choice) => write_icon(open, find(&v.vault, &open.id)?, &choice.to_field_value()),
+        IconStep::Close => {
+            v.icon = None;
+            None
+        }
+    }
 }
 
 /// The form adding a one-time code, while it is open. Save writes the item as
@@ -1168,7 +1207,7 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         for entry in &found[range] {
             let item = &listed[entry.index];
             let on = v.open.as_ref().is_some_and(|o| o.id == entry.id);
-            let picture = icons.of(item, server);
+            let picture = icons.of(ui.ctx(), item, server);
             let (band, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), item_row::ROW_TILE_HEIGHT), Sense::click());
             response.widget_info(|| {
@@ -1240,7 +1279,7 @@ fn draw_pane(
         let trashed = v.trash.iter().flatten().find(|i| i.id == open.id).map(|i| (i, true));
         v.vault.items.iter().find(|i| i.id == open.id).map(|i| (i, false)).or(trashed)?
     };
-    let picture = icons.of(item, server);
+    let picture = icons.of(ui.ctx(), item, server);
     if trashed {
         let folder = item.folder_id.as_ref().and_then(|id| v.vault.folders.iter().find(|f| f.id == *id));
         let folder = folder.map(|f| f.name.as_str());
@@ -1330,6 +1369,15 @@ fn draw_pane(
             v.adding = Some(ItemBeingMade { draft, saving: false });
             None
         }
+        PaneAsk::Icon(IconAsk::Pick) => {
+            v.icon = Some(IconPick::over(item, picture.as_ref()));
+            None
+        }
+        PaneAsk::Icon(IconAsk::Refresh) => {
+            icons.refresh(ui.ctx(), item);
+            None
+        }
+        PaneAsk::Icon(IconAsk::Write(value)) => write_icon(open, item, &value),
         PaneAsk::Folder(id) => {
             v.filter = ListFilter::Folder(id);
             v.query.clear();

@@ -895,6 +895,9 @@ impl MacWindow {
                             draft.adopt_totp(seed);
                         }
                         self.say = Some(deskwarden_ui::totp_form::saved_toast().into());
+                    } else if std::mem::take(&mut open.icon_write) {
+                        // Only the picture was, and the form stays as it is.
+                        v.icon = None;
                     } else {
                         // The saved item is read back from the server, so the
                         // form closes on what the vault now holds.
@@ -908,6 +911,10 @@ impl MacWindow {
                 if let Some(open) = &mut v.open {
                     open.saving = false;
                     open.code_write = false;
+                    if let Some(pick) = v.icon.as_mut().filter(|_| std::mem::take(&mut open.icon_write)) {
+                        pick.not_stored();
+                    }
+                    open.icon_write = false;
                 }
                 self.say = Some(why);
             }
@@ -1151,6 +1158,11 @@ impl MacWindow {
                     Some(VaultAsk::Receive(link)) => self.worker.ask(WorkerAsk::Receive(link)),
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
+                    Some(VaultAsk::PickIcon) => {
+                        if let Some(pick) = &mut v.icon {
+                            pick.ask_for_file(&self.dialogs);
+                        }
+                    }
                     Some(VaultAsk::PickExport) => v.transfer.ask_where_to_export(&self.dialogs),
                     Some(VaultAsk::Scan(look)) => {
                         if let Some(open) = &mut v.open {
@@ -1283,7 +1295,9 @@ mod tests {
     use deskwarden_core::vault_cache::VaultSnapshot;
     use deskwarden_ui::vault_window::detail::TotpState;
     use deskwarden_ui::vault_window::detail_edit::{app_sequence_rehearse, sequence_edit_button, AppMatchDraft};
-    use deskwarden_ui::vault_window::{record_ui, sequence_builder, share_ui};
+    use deskwarden_ui::item_icon;
+    use deskwarden_ui::vault_window::{icon_modal, record_ui, sequence_builder, share_ui};
+    use crate::icon_pick::IconPick;
     use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
@@ -3208,6 +3222,54 @@ mod tests {
         assert!(matches!(run.open_of().mode, PaneMode::Edit(_)));
         let form = vault_mut(&mut run).form().expect("back in the form");
         assert_eq!((form.name.as_str(), form.app.as_ref().unwrap().sequence.as_str()), ("Renamed", "{USERNAME}{TAB}{PASSWORD}"));
+    }
+
+    #[test]
+    fn a_picture_is_chosen_from_the_form_and_the_form_stays_open() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.click("Ordinary");
+        run.click(t("detail.edit"));
+        vault_mut(&mut run).form().unwrap().name = "Renamed".into();
+        let v = vault_mut(&mut run);
+        v.icon = Some(IconPick::over(&v.vault.items[0], None));
+        let folder = ScratchDir::new("mac-icon");
+        let (bad, good) = (folder.path().join("a.txt"), folder.path().join("a.png"));
+        std::fs::write(&bad, "not a picture").unwrap();
+        let blue = item_icon::choice_from_rgba(16, 16, &[20, 60, 200, 255].repeat(256)).unwrap();
+        let item_icon::IconChoice::Png { png } = &blue else { unreachable!() };
+        std::fs::write(&good, deskwarden_core::record::seal::base64_from(png).unwrap()).unwrap();
+        run.settle();
+
+        // Cancelled, then a file that is no picture: it says so and stays.
+        run.window.dialogs = Dialogs::answered_by(|_| None);
+        run.click(t("icon.choose_file"));
+        run.settle();
+        assert!(vault_mut(&mut run).icon.as_ref().unwrap().form.error.is_none());
+        run.window.dialogs = Dialogs::answered_by(move |_| Some(bad.clone()));
+        run.click(t("icon.choose_file"));
+        run.settle();
+        assert!(vault_mut(&mut run).icon.as_ref().unwrap().form.error.is_some() && !run.open_of().saving);
+
+        run.window.dialogs = Dialogs::answered_by(move |_| Some(good.clone()));
+        run.click(t("icon.choose_file"));
+        // It is sent, and this server takes no writes.
+        run.until(|w| {
+            let MacScreen::Vault(v) = &w.screen else { return false };
+            v.icon.as_ref().is_some_and(|pick| pick.form.error == Some(icon_modal::write_failed_sentence()))
+        });
+        assert!(!run.open_of().icon_write && !run.open_of().saving);
+
+        let open = vault_mut(&mut run).open.as_mut().unwrap();
+        (open.saving, open.icon_write) = (true, true);
+        let mut vault = vault_mut(&mut run).vault.clone();
+        vault.items[0] = crate::icon_pick::written(&vault.items[0], &blue.to_field_value());
+        run.tell(WorkerTold::Saved(vault));
+        assert!(vault_mut(&mut run).icon.is_none());
+        let item = vault_mut(&mut run).vault.items[0].clone();
+        let form = vault_mut(&mut run).form().expect("the form closed");
+        assert_eq!(form.name, "Renamed");
+        // And its own Save keeps the picture.
+        assert_eq!(item_icon::chosen_icon(&form.apply_to(&item)), Some(blue));
     }
 
     /// A window that may type, and what it typed.

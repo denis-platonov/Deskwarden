@@ -26,6 +26,8 @@ use deskwarden_ui::vault_window::sequence_builder::{self, BuilderAction, Sequenc
 use eframe::egui::{self, TextureHandle, Ui};
 use zeroize::Zeroizing;
 
+use crate::icon_pick::IconAsk;
+
 /// Reading the item, or changing it.
 pub enum PaneMode {
     Read,
@@ -57,6 +59,8 @@ pub enum PaneAsk {
     Clone(Box<EditDraft>),
     /// List what is in this folder.
     Folder(String),
+    /// The item's own picture.
+    Icon(IconAsk),
     /// Something about who the item is shared with.
     Sharing(DetailAction),
     /// Open this web address in the browser.
@@ -145,6 +149,14 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
             EditAction::CopyPasswordHistory(i) => history(item, i),
             EditAction::Delete => Some(PaneAsk::Delete),
             EditAction::AddTotp => Some(PaneAsk::AddTotp),
+            EditAction::SelectIcon => Some(PaneAsk::Icon(IconAsk::Pick)),
+            EditAction::RefreshIcon => Some(PaneAsk::Icon(IconAsk::Refresh)),
+            EditAction::ClearIcon => Some(PaneAsk::Icon(IconAsk::Write(String::new()))),
+            EditAction::SetIconColour(index) => {
+                Some(PaneAsk::Icon(IconAsk::Write(detail_edit::swatch_choice(index).to_field_value())))
+            }
+            // The matched app is a Windows one, and its file is not here.
+            EditAction::UseAppIcon => Some(PaneAsk::Note(t("vault.app_icon_unreadable").into())),
             EditAction::OpenSequenceBuilder => {
                 if let Some(builder) = open_builder(ui, item, folder, apps) {
                     // What the form holds, which may have changed already.
