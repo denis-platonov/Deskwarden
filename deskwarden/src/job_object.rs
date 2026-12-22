@@ -1390,8 +1390,6 @@ mod tests {
         ("mac/clip.rs", 1),
         // The Mac demo's watchdog over a dialog that holds its main thread.
         ("mac/examples/mac_demo.rs", 1),
-        // Asks macOS for the front, which the main thread may have to answer.
-        ("mac/examples/over_probe.rs", 1),
         ("mac/fill.rs", 1),
         ("mac/icons.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,
@@ -3518,7 +3516,9 @@ mod tests {
             // that (2868, 0xa6e2_5a09_1a68_c186).
             // The example that comes up over a full-screen app. No new crate; before
             // that (2891, 0x860c_18f1_3253_6913).
-            (2956, 0x1629_3775_da73_0028_u64),
+            // the Fill panel takes the keyboard through a panel of its own; before
+            // that (2956, 0x1629_3775_da73_0028).
+            (3041, 0x7cbd_acbf_cb07_c39a_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

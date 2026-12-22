@@ -73,11 +73,10 @@ if [ -n "$pictures" ]; then
   mkdir -p "$pictures"
   screencapture -x "$pictures/over-full-screen.png" || echo "no picture of the screen"
 fi
-case "$both" in
-  # An x, which has to reach the window.
-  *"front=over_probe"*) "$work/press" 7 plain; sleep 1 ;;
-  *) touch "$work/lift"; sleep 3; echo "asked through accessibility: $("$work/seen")" ;;
-esac
+# An x, which has to reach the window. The full-screen app may stay the one in
+# front: the window takes the keyboard without it, as Spotlight does.
+"$work/press" 7 plain
+sleep 1
 touch "$work/away"
 sleep 3
 after=$("$work/seen")
@@ -87,7 +86,7 @@ failed=0
 has() { case "$1" in *"$2"*) ;; *) echo "::error::$3"; failed=1 ;; esac; }
 has "$(cat "$work/said")" "the shortcut was heard" "the Fill shortcut did not reach the window's app"
 has "$alone" "front=SignInForm" "the made-up app did not come up"
-has "$both" "front=over_probe" "the window did not come to the front"
+has "$both" "over_probe," "the window cannot be seen"
 has "$(cat "$work/said")" "typed: x" "a key pressed over the full-screen app did not reach the window"
 has "$both" ",SignInForm" "the full-screen app went out of sight"
 has "$after" "front=SignInForm" "the full-screen app was not given back"

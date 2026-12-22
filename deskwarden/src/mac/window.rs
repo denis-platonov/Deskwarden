@@ -1266,6 +1266,12 @@ fn offer(touch: &TouchId, remembered: &Remembered) -> TouchOffer {
 }
 
 impl eframe::App for MacWindow {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(desktop) = &self.desktop {
+            desktop.focus(input);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.keep_house(ctx);
         self.close_to_the_menu_bar(ctx);

@@ -62,8 +62,8 @@ zeroize = { version = "1", features = ["serde"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "NSApplication", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow",
-    "NSWorkspace", "libc",
+    "std", "NSApplication", "NSColor", "NSEvent", "NSGraphics", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder",
+    "NSRunningApplication", "NSSavePanel", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation",
 ] }
 # Typing into other apps.
 objc2-core-foundation = { version = "0.3", default-features = false, features = [
@@ -74,7 +74,7 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSDistributedNotificationCenter", "NSError",
-    "NSLocale", "NSNotification", "NSString", "NSURL",
+    "NSGeometry", "NSLocale", "NSNotification", "NSString", "NSURL",
 ] }
 # The menu bar and shortcuts that work in any app, spelled as the app spells them.
 global-hotkey = "0.6"

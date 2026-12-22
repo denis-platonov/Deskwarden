@@ -14,6 +14,7 @@ use deskwarden_core::chord::Chord;
 use deskwarden_core::i18n::t;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::settings::Shortcuts;
+use eframe::egui::{Event, RawInput};
 
 /// Something asked of the app from outside its window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,9 +98,11 @@ pub trait System {
     fn hide(&self);
     /// Brings the app to the front.
     fn show(&self);
-    /// Asks for the front in an older way, which macOS grants where it lets
-    /// [`System::show`] pass unheard.
-    fn push(&self);
+    /// Takes the keyboard for a floating window without coming to the front,
+    /// where macOS lets [`System::show`] pass unheard.
+    fn take_keys(&self);
+    /// Whether they are taken now.
+    fn has_keys(&self) -> bool;
     fn is_in_front(&self) -> bool;
     /// Whether the window may come up over an app that has the screen to
     /// itself. While it may, the app is not in the Dock: macOS allows it to no
@@ -171,19 +174,46 @@ impl Desktop {
             return None;
         }
         if now.saturating_duration_since(asked) >= ASKS_EVERY {
-            if self.system.is_in_front() {
+            if self.is_in_front() {
                 self.coming.set(None);
                 return None;
             }
             self.coming.set(Some((since, now)));
             self.system.show();
-            self.system.push();
+            if self.floats {
+                self.system.take_keys();
+            }
         }
         Some(ASKS_EVERY)
     }
 
+    /// Whether what is typed comes here. A window that floats has to have
+    /// taken the keyboard: macOS may call the app active while the one that
+    /// has the screen to itself is still the one typed into.
     pub fn is_in_front(&self) -> bool {
-        self.system.is_in_front()
+        if self.floats {
+            self.system.has_keys()
+        } else {
+            self.system.is_in_front()
+        }
+    }
+
+    /// Tells egui that the window has the keyboard while it is taken for it.
+    /// egui asks the window, which says no, and a text field without the
+    /// keyboard passes over what is typed.
+    pub fn focus(&self, input: &mut RawInput) {
+        if !self.system.has_keys() {
+            return;
+        }
+        input.focused = true;
+        for event in &mut input.events {
+            if let Event::WindowFocused(has) = event {
+                *has = true;
+            }
+        }
+        if let Some(window) = input.viewports.get_mut(&input.viewport_id) {
+            window.focused = Some(true);
+        }
     }
 
     /// See [`System::float`]. Asked before the window is shown.
@@ -292,6 +322,7 @@ pub fn opened_by_login() -> bool {
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use std::cell::OnceCell;
     use std::sync::Mutex;
 
     use deskwarden_core::i18n::t;
@@ -299,24 +330,21 @@ mod mac {
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
-    use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker};
+    use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
     use objc2_app_kit::{
-        NSApplication, NSApplicationActivationPolicy, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
-        NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
+        NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventType, NSPanel, NSWindow,
+        NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace, NSWorkspaceSessionDidResignActiveNotification,
+        NSWorkspaceWillSleepNotification,
     };
     use objc2_foundation::{
         ns_string, NSAppleEventDescriptor, NSAppleEventManager, NSDistributedNotificationCenter, NSError,
-        NSNotification, NSNotificationSuspensionBehavior, NSObject,
+        NSNotification, NSNotificationSuspensionBehavior, NSObject, NSPoint, NSRect, NSSize,
     };
     use tray_icon::menu::accelerator::Accelerator;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
     use super::*;
-
-    extern "C" {
-        fn dlsym(within: *mut std::ffi::c_void, name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
-    }
 
     pub struct Mac {
         main: MainThreadMarker,
@@ -326,6 +354,7 @@ mod mac {
         /// Which presses are whose; read by the handler.
         ids: Arc<Mutex<[Option<u32>; AnyApp::COUNT]>>,
         _ears: Retained<Ears>,
+        typing: OnceCell<Retained<Typing>>,
     }
 
     struct InBar {
@@ -352,7 +381,77 @@ mod mac {
             }));
             let keys = GlobalHotKeyManager::new().map_err(|e| log::warn!("no shortcuts in other apps: {e}")).ok();
             let menu = InBar::new(tell.clone()).map_err(|e| log::warn!("no menu-bar icon: {e}")).ok();
-            Some(Self { main, menu, keys, held: [None; AnyApp::COUNT], ids, _ears: Ears::listening(tell) })
+            Some(Self { main, menu, keys, held: [None; AnyApp::COUNT], ids, _ears: Ears::listening(tell), typing: OnceCell::new() })
+        }
+    }
+
+    impl Mac {
+        fn leave_keys(&self) {
+            if let Some(typing) = self.typing.get() {
+                typing.orderOut(None);
+            }
+        }
+    }
+
+    define_class!(
+        /// Takes the keyboard for the app's window while another app stays in
+        /// front, as Spotlight does: only a panel may, and the app's window
+        /// is not one. Nothing of it can be seen or clicked.
+        // SAFETY: `NSPanel` asks nothing more of its subclasses, and this one
+        // is not `Drop`.
+        #[unsafe(super(NSPanel))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "DeskwardenTyping"]
+        #[ivars = Retained<NSWindow>]
+        struct Typing;
+
+        impl Typing {
+            /// One without a title bar does not, unless it says so.
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key(&self) -> bool {
+                true
+            }
+
+            #[unsafe(method(sendEvent:))]
+            fn send_event(&self, event: &NSEvent) {
+                let view = self.ivars().contentView();
+                match (event.r#type(), view) {
+                    (NSEventType::KeyDown, Some(view)) => view.keyDown(event),
+                    (NSEventType::KeyUp, Some(view)) => view.keyUp(event),
+                    (NSEventType::FlagsChanged, Some(view)) => view.flagsChanged(event),
+                    // SAFETY: what `NSPanel` does with it.
+                    _ => unsafe { msg_send![super(self), sendEvent: event] },
+                }
+            }
+        }
+    );
+
+    impl Typing {
+        fn into(window: &NSWindow, main: MainThreadMarker) -> Retained<Self> {
+            let this = Self::alloc(main).set_ivars(window.retain());
+            let frame = NSRect::new(NSPoint::ZERO, NSSize::new(1.0, 1.0));
+            let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+            // SAFETY: `NSPanel`'s own way to make one, with what it takes.
+            let this: Retained<Self> = unsafe {
+                msg_send![
+                    super(this),
+                    initWithContentRect: frame,
+                    styleMask: style,
+                    backing: NSBackingStoreType::Buffered,
+                    defer: false,
+                ]
+            };
+            // SAFETY: it is ours to release, not macOS's when it closes.
+            unsafe { this.setReleasedWhenClosed(false) };
+            this.setCollectionBehavior(
+                NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            );
+            this.setHidesOnDeactivate(false);
+            this.setIgnoresMouseEvents(true);
+            this.setHasShadow(false);
+            this.setOpaque(false);
+            this.setBackgroundColor(Some(&NSColor::clearColor()));
+            this
         }
     }
 
@@ -387,6 +486,7 @@ mod mac {
 
     impl System for Mac {
         fn hide(&self) {
+            self.leave_keys();
             NSApplication::sharedApplication(self.main).hide(None);
         }
 
@@ -405,28 +505,18 @@ mod mac {
             }
         }
 
-        fn push(&self) {
-            type Push = unsafe extern "C" fn(*const [u32; 2], u32) -> i32;
-            /// Looks in everything that is loaded.
-            const ANYWHERE: *mut std::ffi::c_void = -2_isize as _;
-            /// `kCurrentProcess`.
-            const THIS_APP: [u32; 2] = [0, 2];
-            /// `kSetFrontProcessCausedByUser`.
-            const THE_USER_ASKED: u32 = 1 << 1;
-            // Looked up by name: long deprecated, so a later macOS may be
-            // without it.
-            // SAFETY: the name ends in a zero, and is only read.
-            let found = unsafe { dlsym(ANYWHERE, c"SetFrontProcessWithOptions".as_ptr()) };
-            if found.is_null() {
-                log::warn!("this macOS has no other way to bring the app to the front");
-                return;
-            }
-            // SAFETY: it is that function: a process, which is two numbers
-            // that are only read, and flags; it returns a status.
-            let went = unsafe { std::mem::transmute::<*mut std::ffi::c_void, Push>(found)(&THIS_APP, THE_USER_ASKED) };
-            if went != 0 {
-                log::warn!("macOS did not bring the app to the front: {went}");
-            }
+        fn take_keys(&self) {
+            let app = NSApplication::sharedApplication(self.main);
+            let shown = app.windows().iter().find(|w| w.styleMask().contains(NSWindowStyleMask::Titled));
+            let Some(window) = shown else { return };
+            let typing = self.typing.get_or_init(|| Typing::into(&window, self.main));
+            // Within the window it types into.
+            typing.setFrameOrigin(window.frame().origin);
+            typing.makeKeyAndOrderFront(None);
+        }
+
+        fn has_keys(&self) -> bool {
+            self.typing.get().is_some_and(|typing| typing.isKeyWindow())
         }
 
         fn is_in_front(&self) -> bool {
@@ -437,6 +527,9 @@ mod mac {
             let app = NSApplication::sharedApplication(self.main);
             let over = NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary;
             let own = NSWindowCollectionBehavior::FullScreenPrimary;
+            if !on {
+                self.leave_keys();
+            }
             let policy =
                 if on { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular };
             // The menu-bar icon has a window too, without a title bar.
@@ -618,6 +711,7 @@ pub(crate) mod tests {
         pub refuses: bool,
         /// Another app stays in front, whatever is asked.
         pub behind: bool,
+        pub keys: bool,
         pub at_login: Option<AtLogin>,
     }
 
@@ -625,6 +719,7 @@ pub(crate) mod tests {
 
     impl System for Pretend {
         fn hide(&self) {
+            self.0.borrow_mut().keys = false;
             self.0.borrow_mut().said.push("hide".into());
         }
 
@@ -632,8 +727,13 @@ pub(crate) mod tests {
             self.0.borrow_mut().said.push("show".into());
         }
 
-        fn push(&self) {
-            self.0.borrow_mut().said.push("push".into());
+        fn take_keys(&self) {
+            self.0.borrow_mut().keys = true;
+            self.0.borrow_mut().said.push("keys".into());
+        }
+
+        fn has_keys(&self) -> bool {
+            self.0.borrow().keys
         }
 
         fn is_in_front(&self) -> bool {
@@ -682,16 +782,15 @@ pub(crate) mod tests {
     #[test]
     fn the_app_asks_again_until_it_is_in_front_and_then_leaves_it() {
         let asked = Rc::new(RefCell::new(Asked { behind: true, ..Asked::default() }));
-        let desktop = Desktop::over(Box::new(Pretend(asked.clone())), std::sync::mpsc::channel().1);
+        let mut desktop = Desktop::over(Box::new(Pretend(asked.clone())), std::sync::mpsc::channel().1);
         let shows = || asked.borrow().said.iter().filter(|said| *said == "show").count();
         let at = |millis| Instant::now() + Duration::from_millis(millis);
         assert!(desktop.insist(at(0)).is_none(), "nobody asked for it");
 
         desktop.show();
         assert!(desktop.insist(at(0)).is_some() && shows() == 1, "asked again at once");
-        assert_eq!(asked.borrow().said, ["show"], "the older way comes only after the usual one");
         assert!(desktop.insist(at(150)).is_some() && shows() == 2);
-        assert_eq!(asked.borrow().said, ["show", "show", "push"]);
+        assert_eq!(asked.borrow().said, ["show", "show"], "an ordinary window waits its turn");
         asked.borrow_mut().behind = false;
         assert!(desktop.insist(at(300)).is_none() && shows() == 2);
         // Another app the user goes to afterwards keeps its place.
@@ -704,6 +803,28 @@ pub(crate) mod tests {
         desktop.show();
         desktop.hide();
         assert!(desktop.insist(at(150)).is_none() && shows() == 4);
+
+        // One that floats takes the keyboard where it is, even if macOS says
+        // the app is active.
+        desktop.float(true);
+        asked.borrow_mut().behind = false;
+        asked.borrow_mut().said.clear();
+        desktop.show();
+        assert_eq!(asked.borrow().said, ["show"]);
+        assert!(desktop.insist(at(150)).is_some());
+        assert_eq!(asked.borrow().said, ["show", "show", "keys"]);
+        assert!(desktop.is_in_front() && desktop.insist(at(300)).is_none(), "and then has what it wanted");
+
+        // egui heard from the window itself that it has no keyboard.
+        let heard = || RawInput { focused: false, events: vec![Event::WindowFocused(false)], ..RawInput::default() };
+        let mut input = heard();
+        desktop.focus(&mut input);
+        assert!(input.focused && input.events == [Event::WindowFocused(true)]);
+        assert_eq!(input.viewport().focused, Some(true));
+        desktop.hide();
+        let mut input = heard();
+        desktop.focus(&mut input);
+        assert!(!input.focused && input.events == [Event::WindowFocused(false)], "nothing is taken any more");
     }
 
     #[test]
