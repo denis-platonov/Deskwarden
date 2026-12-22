@@ -51,7 +51,12 @@ for browser in Safari "Google Chrome"; do
     failed=1
     continue
   fi
-  sleep 12
+  # Until it has fetched the page, then a moment to show it.
+  for _ in $(seq 40); do
+    ! grep -q '"GET / ' "$work/asked" || break
+    sleep 1
+  done
+  sleep 6
   code=0
   echo "asking about $browser"
   limited 60 "$probe" --where ann@example.com 'pa55-word' > "$work/said" 2>&1 || code=$?
@@ -61,8 +66,16 @@ for browser in Safari "Google Chrome"; do
     exit 0
   fi
   sleep 2
-  if ! grep -q "page: http://127.0.0.1:$port/ (whole: true)" "$work/said"; then
+  # The right site from the start. The address bar alone will do for that, and
+  # it leaves out "http://", so "https://" is taken.
+  if ! grep -qE "^page: (http://127.0.0.1:$port/ \(whole: true\)|https://127.0.0.1:$port/ \(whole: false\))" "$work/said"; then
     echo "::error::$browser: the page was not told"
+    failed=1
+  fi
+  # Safari tells the page's own address too, if not always the first time it is
+  # asked. Chrome keeps its pages from an app that is no screen reader.
+  if [ "$browser" = Safari ] && ! grep -qF "second look: Some((\"http://127.0.0.1:$port/\", true))" "$work/said"; then
+    echo "::error::$browser: the whole address was not told"
     failed=1
   fi
   if ! grep -q "/typed?u=ann%40example.com&p=pa55-word&decoy=https%3A%2F%2Fbank.example%2F " "$work/asked"; then
