@@ -97,6 +97,9 @@ pub trait System {
     fn hide(&self);
     /// Brings the app to the front.
     fn show(&self);
+    /// Asks for the front in an older way, which macOS grants where it lets
+    /// [`System::show`] pass unheard.
+    fn push(&self);
     fn is_in_front(&self) -> bool;
     /// Whether the window may come up over an app that has the screen to
     /// itself. While it may, the app is not in the Dock: macOS allows it to no
@@ -174,8 +177,13 @@ impl Desktop {
             }
             self.coming.set(Some((since, now)));
             self.system.show();
+            self.system.push();
         }
         Some(ASKS_EVERY)
+    }
+
+    pub fn is_in_front(&self) -> bool {
+        self.system.is_in_front()
     }
 
     /// See [`System::float`]. Asked before the window is shown.
@@ -306,6 +314,10 @@ mod mac {
 
     use super::*;
 
+    extern "C" {
+        fn dlsym(within: *mut std::ffi::c_void, name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+    }
+
     pub struct Mac {
         main: MainThreadMarker,
         menu: Option<InBar>,
@@ -390,6 +402,30 @@ mod mac {
                 for window in app.windows().iter().filter(|w| w.styleMask().contains(NSWindowStyleMask::Titled)) {
                     window.orderFrontRegardless();
                 }
+            }
+        }
+
+        fn push(&self) {
+            type Push = unsafe extern "C" fn(*const [u32; 2], u32) -> i32;
+            /// Looks in everything that is loaded.
+            const ANYWHERE: *mut std::ffi::c_void = -2_isize as _;
+            /// `kCurrentProcess`.
+            const THIS_APP: [u32; 2] = [0, 2];
+            /// `kSetFrontProcessCausedByUser`.
+            const THE_USER_ASKED: u32 = 1 << 1;
+            // Looked up by name: long deprecated, so a later macOS may be
+            // without it.
+            // SAFETY: the name ends in a zero, and is only read.
+            let found = unsafe { dlsym(ANYWHERE, c"SetFrontProcessWithOptions".as_ptr()) };
+            if found.is_null() {
+                log::warn!("this macOS has no other way to bring the app to the front");
+                return;
+            }
+            // SAFETY: it is that function: a process, which is two numbers
+            // that are only read, and flags; it returns a status.
+            let went = unsafe { std::mem::transmute::<*mut std::ffi::c_void, Push>(found)(&THIS_APP, THE_USER_ASKED) };
+            if went != 0 {
+                log::warn!("macOS did not bring the app to the front: {went}");
             }
         }
 
@@ -596,6 +632,10 @@ pub(crate) mod tests {
             self.0.borrow_mut().said.push("show".into());
         }
 
+        fn push(&self) {
+            self.0.borrow_mut().said.push("push".into());
+        }
+
         fn is_in_front(&self) -> bool {
             !self.0.borrow().behind
         }
@@ -649,7 +689,9 @@ pub(crate) mod tests {
 
         desktop.show();
         assert!(desktop.insist(at(0)).is_some() && shows() == 1, "asked again at once");
+        assert_eq!(asked.borrow().said, ["show"], "the older way comes only after the usual one");
         assert!(desktop.insist(at(150)).is_some() && shows() == 2);
+        assert_eq!(asked.borrow().said, ["show", "show", "push"]);
         asked.borrow_mut().behind = false;
         assert!(desktop.insist(at(300)).is_none() && shows() == 2);
         // Another app the user goes to afterwards keeps its place.

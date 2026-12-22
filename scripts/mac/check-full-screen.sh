@@ -35,14 +35,16 @@ let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as?
 let names = all.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowOwnerName as String] as? String }
 print("front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")", names.joined(separator: ","))
 SWIFT
-# The Fill shortcut, Control-Option-B, as the keyboard sends it.
+# Presses a key as the keyboard sends it, by its number: with Control and
+# Option held, unless a second word is there.
 cat > "$work/press.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation
+let key = CGKeyCode(CommandLine.arguments[1])!
 let source = CGEventSource(stateID: .hidSystemState)
 for down in [true, false] {
-    let event = CGEvent(keyboardEventSource: source, virtualKey: 11, keyDown: down)!
-    event.flags = [.maskControl, .maskAlternate]
+    let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
+    event.flags = CommandLine.arguments.count > 2 ? [] : [.maskControl, .maskAlternate]
     event.post(tap: .cghidEventTap)
     usleep(50_000)
 }
@@ -62,7 +64,8 @@ limited 60 open -a "$app" --args "$work/holds" full
 sleep 6
 alone=$("$work/seen")
 echo "alone: $alone"
-"$work/press"
+# Control-Option-B, the Fill shortcut.
+"$work/press" 11
 sleep 4
 both=$("$work/seen")
 echo "with the window over it: $both"
@@ -70,6 +73,11 @@ if [ -n "$pictures" ]; then
   mkdir -p "$pictures"
   screencapture -x "$pictures/over-full-screen.png" || echo "no picture of the screen"
 fi
+case "$both" in
+  # An x, which has to reach the window.
+  *"front=over_probe"*) "$work/press" 7 plain; sleep 1 ;;
+  *) touch "$work/lift"; sleep 3; echo "asked through accessibility: $("$work/seen")" ;;
+esac
 touch "$work/away"
 sleep 3
 after=$("$work/seen")
@@ -80,6 +88,7 @@ has() { case "$1" in *"$2"*) ;; *) echo "::error::$3"; failed=1 ;; esac; }
 has "$(cat "$work/said")" "the shortcut was heard" "the Fill shortcut did not reach the window's app"
 has "$alone" "front=SignInForm" "the made-up app did not come up"
 has "$both" "front=over_probe" "the window did not come to the front"
+has "$(cat "$work/said")" "typed: x" "a key pressed over the full-screen app did not reach the window"
 has "$both" ",SignInForm" "the full-screen app went out of sight"
 has "$after" "front=SignInForm" "the full-screen app was not given back"
 

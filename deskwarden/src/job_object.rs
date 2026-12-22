@@ -1390,6 +1390,8 @@ mod tests {
         ("mac/clip.rs", 1),
         // The Mac demo's watchdog over a dialog that holds its main thread.
         ("mac/examples/mac_demo.rs", 1),
+        // Asks macOS for the front, which the main thread may have to answer.
+        ("mac/examples/over_probe.rs", 1),
         ("mac/fill.rs", 1),
         ("mac/icons.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,
