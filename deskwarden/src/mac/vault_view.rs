@@ -16,6 +16,7 @@ use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthRep
 use deskwarden_ui::vault_window::sidebar::OutOfVault;
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
+use deskwarden_ui::kit::modal::{Dialog, ModalOutcome};
 use deskwarden_ui::kit::{auth, avatar, card, controls, item_row, motion, nav, select, tips, toast};
 use deskwarden_ui::theme;
 use deskwarden_ui::totp_form::{self, FormAction, TotpForm};
@@ -39,6 +40,7 @@ use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
 /// The two ways to give a one-time code without typing it.
 pub const SCAN_SCREEN: &str = "Scan the screen";
 pub const SCAN_PICTURE: &str = "Open a picture";
+pub const SCAN_CAMERA: &str = "Use the camera";
 
 const RAIL_WIDTH: f32 = 252.0;
 const TOP_BAR: f32 = 72.0;
@@ -570,9 +572,9 @@ fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
     let mut look = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        let each = (ui.available_width() - 10.0) / 2.0;
+        let each = (ui.available_width() - 20.0) / 3.0;
         ui.add_enabled_ui(!scan.busy(), |ui| {
-            for (words, way) in [(SCAN_SCREEN, Look::Screens), (SCAN_PICTURE, Look::Picture)] {
+            for (words, way) in [(SCAN_SCREEN, Look::Screens), (SCAN_PICTURE, Look::Picture), (SCAN_CAMERA, Look::Camera)] {
                 ui.allocate_ui(vec2(each, controls::ROW.height), |ui| {
                     if controls::button_filling(ui, controls::ButtonKind::Outline, controls::ROW, words).clicked() {
                         look = Some(way);
@@ -587,6 +589,56 @@ fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
     look
 }
 
+/// What the camera sees, in the form's place while it is on. The way back to
+/// the form is every way out of it.
+fn draw_camera(ctx: &egui::Context, scan: &mut Scan) -> Option<Look> {
+    let camera = scan.camera.as_ref()?;
+    let (picture, several) = (camera.picture(), camera.several);
+    let (heading, hint) = (t("totp.webcam_heading"), t("totp.webcam_hint"));
+    let (outcome, (next, back)) = Dialog::new("mac-camera", 560.0).title(heading).sub(hint).show(ctx, |ui| {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        let (screen, _) = ui.allocate_exact_size(vec2(ui.available_width(), 300.0), Sense::hover());
+        ui.painter().rect_filled(screen, CornerRadius::same(14), Color32::from_rgb(16, 20, 34));
+        if let Some((texture, [wide, high])) = picture {
+            let size = vec2(wide as f32, high as f32);
+            let fit = screen.shrink(8.0);
+            let at = Rect::from_center_size(fit.center(), size * (fit.width() / size.x).min(fit.height() / size.y));
+            // As a mirror shows it, so that the code moves the way the hand does.
+            let mirrored = Rect::from_min_max(egui::pos2(1.0, 0.0), egui::pos2(0.0, 1.0));
+            ui.painter().image(texture, at, mirrored, Color32::WHITE);
+        } else {
+            let role = Role { size: 16.0, face: theme::SEMIBOLD, tracking_em: 0.0 };
+            let words = ui.fonts_mut(|f| f.layout_job(tokens::job(role, t("totp.webcam_starting"), Color32::WHITE)));
+            ui.painter().galley(screen.center() - words.size() / 2.0, words, Color32::WHITE);
+        }
+        if let Some(trouble) = &scan.trouble {
+            auth::field_error(ui, trouble);
+        }
+        let role = Role { size: 14.0, face: theme::REGULAR, tracking_em: 0.0 };
+        let private = t("totp.webcam_privacy").replace("this PC", "this Mac");
+        ui.label(tokens::job(role, &private, palette(ui.ctx()).text_faint));
+        let (mut next, mut back) = (false, false);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let each = if several { (ui.available_width() - 10.0) / 2.0 } else { ui.available_width() };
+            let mut button = |words: &str| {
+                let drawn = ui.allocate_ui(vec2(each, controls::ROW.height), |ui| {
+                    controls::button_filling(ui, controls::ButtonKind::Outline, controls::ROW, words).clicked()
+                });
+                drawn.inner
+            };
+            next = several && button(t("totp.webcam_another"));
+            back = button(t("totp.other_ways"));
+        });
+        (next, back)
+    });
+    if back || outcome == ModalOutcome::Closed {
+        scan.stop();
+        scan.trouble = None;
+    }
+    next.then_some(Look::NextCamera)
+}
+
 /// The form adding a one-time code, while it is open. Save writes the item as
 /// the vault holds it now, with only its code changed.
 fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
@@ -594,7 +646,10 @@ fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
     let form = open.totp.as_mut()?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     ctx.request_repaint_after(std::time::Duration::from_secs(1));
-    open.scan.collect(form);
+    open.scan.collect(ctx, form);
+    if open.scan.camera.is_some() {
+        return draw_camera(ctx, &mut open.scan).map(VaultAsk::Scan);
+    }
     let (scan, mut look) = (&open.scan, None);
     let answer = totp_form::draw_form_modal(ctx, form, now, |ui| look = draw_ways(ui, scan));
     if let Some(look) = look {

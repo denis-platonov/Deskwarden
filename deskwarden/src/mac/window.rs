@@ -425,6 +425,14 @@ impl MacWindow {
         // Unlocking first has its own screen, which is not a small one.
         let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| panel::Wanted { over: screen.target.over, tall: screen.tall });
         panel::follow(&mut self.panel, wanted, self.hidden.get(), ctx);
+        // Nobody sees what a camera sees while the window is hidden.
+        if self.hidden.get().is_some() {
+            if let MacScreen::Vault(v) = &mut self.screen {
+                if let Some(open) = &mut v.open {
+                    open.scan.stop();
+                }
+            }
+        }
         if let Some(desktop) = &mut self.desktop {
             desktop.follow(unlocked, &self.settings.shortcuts);
             // Login Items may have been changed in System Settings meanwhile.
@@ -1027,6 +1035,7 @@ mod tests {
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
     use egui::{Modifiers, Pos2, Rect, Shape};
+    use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
 
     const SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
@@ -1651,6 +1660,96 @@ mod tests {
         assert!(form.scanned && *form.typed == SCANNED);
         assert!(run.sees(deskwarden_ui::totp_form::draw::match_prompt()), "no live code to compare");
         assert!(!run.open_of().saving);
+    }
+
+    /// A camera that shows these one after another, and how many are on.
+    struct TestCamera {
+        shows: std::vec::IntoIter<Result<CameraNews, Refusal>>,
+        on: std::sync::Arc<std::sync::atomic::AtomicIsize>,
+    }
+
+    impl Drop for TestCamera {
+        fn drop(&mut self) {
+            self.on.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl CameraFeed for TestCamera {
+        fn take(&mut self) -> Result<CameraNews, Refusal> {
+            self.shows.next().unwrap_or(Ok(CameraNews::Nothing))
+        }
+    }
+
+    /// The form with the camera on, which shows `shows`; which cameras were
+    /// turned on, and how many are on now.
+    #[allow(clippy::type_complexity)]
+    fn watching(
+        shows: impl Fn(usize) -> Vec<Result<CameraNews, Refusal>> + Send + std::marker::Sync + 'static,
+    ) -> (TestWindow, std::sync::Arc<std::sync::Mutex<Vec<usize>>>, impl Fn() -> isize) {
+        let mut run = adding(Ok(vec![]), Ok(vec![]));
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let on = std::sync::Arc::new(std::sync::atomic::AtomicIsize::new(0));
+        let (noted, lit) = (asked.clone(), on.clone());
+        run.window.codes = run.window.codes.clone().with_camera(move |which| {
+            noted.lock().unwrap().push(which);
+            lit.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::new(TestCamera { shows: shows(which).into_iter(), on: lit.clone() })
+        });
+        run.click(vault_view::SCAN_CAMERA);
+        run.settle();
+        (run, asked, move || on.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    fn view(cameras: usize) -> Result<CameraNews, Refusal> {
+        Ok(CameraNews::Picture(CameraPicture { size: [4, 3], pixels: Zeroizing::new(vec![90; 36]), cameras }))
+    }
+
+    fn holding(code: &str) -> Result<CameraNews, Refusal> {
+        Ok(CameraNews::Code(Zeroizing::new(code.into())))
+    }
+
+    #[test]
+    fn a_code_held_up_to_the_camera_is_read_and_the_camera_goes_off() {
+        // A poster comes by first.
+        let (mut run, _, on) = watching(|_| vec![Ok(CameraNews::Starting), view(1), holding("https://example.com"), view(1), holding(SCANNED)]);
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_some_and(|o| o.totp.as_ref().is_some_and(|f| f.scanned))));
+        let open = run.open_of();
+        assert!(open.scan.camera.is_none() && open.scan.trouble.is_none() && !open.saving);
+        assert_eq!(open.totp.as_ref().unwrap().typed.as_str(), SCANNED);
+        assert_eq!(on(), 0);
+    }
+
+    #[test]
+    fn the_camera_is_on_only_while_it_is_in_sight() {
+        let (mut run, asked, on) = watching(|_| vec![view(2)]);
+        assert_eq!((on(), run.sees(t("totp.webcam_heading"))), (1, true));
+        // Never two at once.
+        run.click(t("totp.webcam_another"));
+        assert_eq!((on(), asked.lock().unwrap().clone()), (1, vec![0, 1]));
+        run.click(t("totp.other_ways"));
+        assert_eq!(on(), 0);
+        assert!(run.sees(vault_view::SCAN_CAMERA), "the form did not come back");
+        run.click(vault_view::SCAN_CAMERA);
+        assert_eq!(on(), 1);
+        run.window.lock(None);
+        assert_eq!(on(), 0, "it outlived the lock");
+
+        let (mut run, _, on) = watching(|_| vec![view(1)]);
+        assert!(!run.sees(t("totp.webcam_another")));
+        run.window.hidden.set(Some(Instant::now()));
+        let ctx = run.ctx.clone();
+        run.window.keep_house(&ctx);
+        assert_eq!(on(), 0, "it watches with the window hidden");
+    }
+
+    #[test]
+    fn a_camera_that_cannot_be_used_says_why_on_the_form() {
+        for why in [Refusal::NotAllowed, Refusal::NoCamera, Refusal::Lost, Refusal::Unwatched] {
+            let (mut run, _, on) = watching(move |_| vec![Ok(CameraNews::Starting), Err(why)]);
+            assert_eq!(on(), 0);
+            assert_eq!(run.open_of().scan.trouble.as_deref(), Some(why.sentence()));
+            assert!(run.sees(vault_view::SCAN_SCREEN));
+        }
     }
 
     #[test]

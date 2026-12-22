@@ -117,11 +117,15 @@ Every one of those pictures is decoded on this machine and thrown away --
 within the same moment, never written to disk, never sent anywhere, and
 never drawn on screen. What is kept is the code, and nothing else.
 
-**On a Mac** the same form has *Scan the screen* and *Open a picture*, and
-no camera. The scan takes one picture of each screen when you press it, with
+**On a Mac** the same form has *Scan the screen*, *Open a picture* and *Use
+the camera*. The scan takes one picture of each screen when you press it, with
 Deskwarden's own windows left out, and macOS asks for your permission before
 the first one. If there is more than one such code in sight it takes none and
 says so. The pictures are read on the Mac and thrown away in the same way.
+The camera is as described above, with these differences: macOS asks for
+your permission the first time, the Mac's usual camera comes on first with a
+button for the next one if there is another, and it also goes off when the
+window is hidden or has been out of sight for a few seconds.
 
 ## What leaves your machine, and to whom
 

@@ -133,9 +133,10 @@ Each is one Windows module today; each gets a macOS twin.
   - Secure input was listed next here. It stops an app from reading keys, not from typing them: CI types into Safari's password boxes. Nothing is left to say.
 - **M5f, 2026-12-21: the panel is as tall as what is in it,** up to 600 by 680. Its top edge stays where it is.
 - **M6a, 2026-12-21: a one-time code's QR code is read off the screens or out of a picture.** Two buttons over the key field: "Scan the screen" (macOS 14 and later, with Deskwarden's own windows left out) and "Open a picture". `scripts/mac/read_qr.swift` reads them with macOS's own detector, so no crate is added. Two different codes in sight are never chosen between. `check-qr.sh` tries both in CI.
+- **M6b, 2026-12-22: a one-time code's QR code is read with the camera.** "Use the camera" beside the other two. `scripts/mac/read_camera.swift` runs it and reads the codes with AVFoundation; `src/mac/camera.rs` keeps it on only for as long as a `Camera` lives, so going back, locking and hiding the window turn it off, and with nobody taking its pictures for three seconds it turns itself off. CI's Macs have no camera, so only the refusal is tried there; the picture has to be tried on a real Mac.
 - **M7a, 2026-12-21: the app updates itself.** Our own downloader, not Sparkle: no framework and no second signing key, with Windows' trust rules (address and SHA-256 from one asset, checked again right before use). Settings > About has the switch and the button. `release.yml` adds `-mac.dmg` for people and `-mac-update.aar` for the app; `scripts/mac/replace_app.swift` unpacks it, checks its signature, name and version, swaps it in and opens it. Once builds are signed, only the same team's are let in. `check-update.sh` tries it in CI, wrong archives included.
   - Needs the Screen Recording permission, which macOS grants only to a restarted app, and which **an unsigned build may lose with every new version**, as Accessibility is.
-  - **Next in M6:** the camera, then the rehearsal window.
+  - **Next in M6:** the rehearsal window.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 

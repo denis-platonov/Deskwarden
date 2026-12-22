@@ -15,6 +15,7 @@
 
 pub mod auth_view;
 pub mod boxes;
+pub mod camera;
 pub mod clip;
 pub mod desktop;
 pub mod dialogs;

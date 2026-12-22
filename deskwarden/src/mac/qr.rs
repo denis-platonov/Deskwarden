@@ -1,4 +1,5 @@
-//! Reading a one-time code's QR code off the screens, or out of a picture.
+//! Reading a one-time code's QR code off the screens, out of a picture, or
+//! with a camera ([`crate::camera`]).
 //!
 //! `scripts/mac/read_qr.swift` takes the pictures and reads them, on this Mac
 //! and in memory. What a code says is a stranger's word until
@@ -7,17 +8,26 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use deskwarden_ui::totp_form::{read_field, refusal_sentence, Reading, TotpForm, DEFAULT_DIGITS, DEFAULT_PERIOD};
+use eframe::egui::Context;
 use zeroize::Zeroizing;
 
+use crate::camera::{self, Camera, CameraFeed, Open};
 use crate::dialogs::{Dialogs, Pick};
+
+/// How often the camera is asked for a new picture.
+const EACH_PICTURE: Duration = Duration::from_millis(33);
 
 /// Where to look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Screens,
     Picture,
+    Camera,
+    /// The one after the camera that is on.
+    NextCamera,
 }
 
 /// Why there is nothing to read.
@@ -39,20 +49,26 @@ pub type Codes = Result<Vec<Zeroizing<String>>, Miss>;
 pub struct Reader {
     screens: Arc<dyn Fn() -> Codes + Send + Sync>,
     picture: Arc<dyn Fn(&Path) -> Codes + Send + Sync>,
+    camera: Open,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Reader {
     /// `wake` is called after every answer, so the window looks for it.
     pub fn system(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { screens: Arc::new(mac::screens), picture: Arc::new(mac::picture), wake: Arc::new(wake) }
+        Self { screens: Arc::new(mac::screens), picture: Arc::new(mac::picture), camera: Arc::new(camera::mac::open), wake: Arc::new(wake) }
     }
 
     pub fn answered_by(
         screens: impl Fn() -> Codes + Send + Sync + 'static,
         picture: impl Fn(&Path) -> Codes + Send + Sync + 'static,
     ) -> Self {
-        Self { screens: Arc::new(screens), picture: Arc::new(picture), wake: Arc::new(|| ()) }
+        Self { screens: Arc::new(screens), picture: Arc::new(picture), camera: Arc::new(camera::mac::open), wake: Arc::new(|| ()) }
+    }
+
+    pub fn with_camera(mut self, open: impl Fn(usize) -> Box<dyn CameraFeed> + Send + Sync + 'static) -> Self {
+        self.camera = Arc::new(open);
+        self
     }
 
     /// Off the window's thread, where taking a picture and asking for a file
@@ -77,6 +93,8 @@ impl Reader {
                 let Ok(Some(path)) = answered.recv() else { return };
                 (self.picture)(&path)
             }
+            // On until it is let go of, so [`Scan`] has it.
+            Look::Camera | Look::NextCamera => return,
         };
         // Nobody listens once the form has closed, and what was read is wiped.
         let _ = tell.send(codes);
@@ -87,6 +105,8 @@ impl Reader {
 #[derive(Default)]
 pub struct Scan {
     asked: Option<(Look, Receiver<Codes>)>,
+    /// On, for as long as it is here.
+    pub camera: Option<Camera>,
     /// What became of the last one, when it was no use.
     pub trouble: Option<String>,
 }
@@ -99,13 +119,48 @@ impl Scan {
     pub fn start(&mut self, look: Look, reader: &Reader, dialogs: &Dialogs) {
         if !self.busy() {
             self.trouble = None;
-            self.asked = Some((look, reader.look(look, dialogs)));
+            // Off before the next goes on.
+            let which = match (look, self.camera.take()) {
+                (Look::NextCamera, Some(camera)) => camera.next(),
+                _ => 0,
+            };
+            match look {
+                Look::Camera | Look::NextCamera => self.camera = Some(Camera::on(&reader.camera, which)),
+                Look::Screens | Look::Picture => self.asked = Some((look, reader.look(look, dialogs))),
+            }
+        }
+    }
+
+    /// Turns the camera off.
+    pub fn stop(&mut self) {
+        self.camera = None;
+    }
+
+    /// A code that is of no use is said to be, and the camera goes on looking.
+    fn watch(&mut self, ctx: &Context, form: &mut TotpForm) {
+        let Some(camera) = &mut self.camera else { return };
+        ctx.request_repaint_after(EACH_PICTURE);
+        match camera.look(ctx, Instant::now()) {
+            Ok(None) => {}
+            Ok(Some(code)) => match choose(Ok(vec![code]), Look::Camera) {
+                Ok(code) => {
+                    self.stop();
+                    self.trouble = None;
+                    form.take_decoded(code);
+                }
+                Err(why) => self.trouble = Some(why),
+            },
+            Err(why) => {
+                self.stop();
+                self.trouble = Some(why.sentence().to_string());
+            }
         }
     }
 
     /// Puts what was found into `form`. Once a frame.
-    pub fn collect(&mut self, form: &mut TotpForm) {
+    pub fn collect(&mut self, ctx: &Context, form: &mut TotpForm) {
         use std::sync::mpsc::TryRecvError;
+        self.watch(ctx, form);
         let Some((look, told)) = &self.asked else { return };
         let look = *look;
         let codes = match told.try_recv() {
@@ -148,6 +203,7 @@ fn choose(codes: Codes, look: Look) -> Result<Zeroizing<String>, String> {
         (0, None) => Err(match look {
             Look::Screens => "No QR code on any screen. Bring it into sight, make it larger, and try again.",
             Look::Picture => "No QR code in that picture.",
+            Look::Camera | Look::NextCamera => "No QR code in front of the camera.",
         }
         .to_string()),
         _ => Err("There is more than one QR code for one-time codes. Leave only the one you want in sight.".to_string()),

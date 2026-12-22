@@ -1154,6 +1154,7 @@ const MODAL_SCRIM_AREAS: &[&str] = &[
     "record-share-scrim",
     "send-detail-scrim",
     "totp-add-scrim",
+    "mac-camera-scrim",
 ];
 
 /// Whether any of [`MODAL_SCRIM_AREAS`] is up.

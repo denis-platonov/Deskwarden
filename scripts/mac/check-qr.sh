@@ -46,6 +46,18 @@ if limited 60 "$probe" picture "$work/words.png"; then
   exit 1
 fi
 
+# None of GitHub's Macs has a camera, so this is as far as it goes there: the
+# app has to say so, and not ask, wait or fall over.
+if [ -n "${CI:-}" ]; then
+  status=0
+  limited 60 "$probe" camera || status=$?
+  case $status in
+    0) echo "the camera works" ;;
+    4) echo "there is no camera, and it says so" ;;
+    *) echo "::error::the camera check ended with $status"; exit 1 ;;
+  esac
+fi
+
 limited 60 open -a Preview "$work/code.png"
 for try in 1 2 3 4 5; do
   sleep 3
