@@ -20,6 +20,7 @@ use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 use zeroize::Zeroizing;
 
+use crate::x11::{self, Outside};
 use crate::clip::Board;
 use crate::desktop::{AnyApp, AtLogin, Call, Chords, System, Tell};
 use crate::dialogs::Pick;
@@ -33,7 +34,7 @@ const APP_PATH: &str = "/io/github/denis_platonov/Deskwarden";
 /// A picture somebody points the app at may be anything.
 const LARGEST_PICTURE: u64 = 64 * 1024 * 1024;
 
-type Said = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type Said = Box<dyn std::error::Error + Send + Sync>;
 
 /// Files this app writes are for this user alone, and what it holds in memory
 /// is never written out if it stops.
@@ -111,15 +112,20 @@ pub struct Linux {
     /// Held for as long as the app is open: letting go of it gives up its
     /// place as the only copy.
     _bus: Option<Connection>,
+    /// `None` on Wayland, which keeps every app to its own window.
+    outside: Option<Outside>,
 }
 
 impl Linux {
     pub fn new(tell: Tell, only: &OnlyCopy) -> Self {
         let _ = only.tell.set(tell.clone());
+        let outside = x11::here().then(|| Outside::new(tell.clone())).and_then(|outside| {
+            outside.inspect_err(|e| log::warn!("no shortcut works in other apps: {e}")).ok()
+        });
         let slept = tell.clone();
         hear(move || hear_sleep(&slept));
         hear(move || hear_the_screen_lock(&tell));
-        Self { _bus: only.bus.clone() }
+        Self { _bus: only.bus.clone(), outside }
     }
 }
 
@@ -175,22 +181,31 @@ fn hear_the_screen_lock(tell: &Tell) -> zbus::Result<()> {
 }
 
 impl System for Linux {
-    fn hide(&self) {}
-    fn show(&self) {}
+    fn hide(&self) {
+        if let Some(outside) = &self.outside {
+            outside.hide();
+        }
+    }
+    fn show(&self) {
+        if let Some(outside) = &self.outside {
+            outside.show();
+        }
+    }
     fn take_keys(&self) {}
     fn has_keys(&self) -> bool {
-        false
+        // The window in front is the one typed into, floating or not.
+        self.outside.as_ref().is_some_and(Outside::is_in_front)
     }
     fn is_in_front(&self) -> bool {
-        true
+        self.outside.as_ref().is_none_or(Outside::is_in_front)
     }
     fn stays(&self) -> bool {
         false
     }
     fn float(&self, _: bool) {}
     fn show_menu(&mut self, _: bool, _: Option<deskwarden_core::chord::Chord>, _: Option<deskwarden_core::chord::Chord>) {}
-    fn claim(&mut self, _: Chords) -> [bool; AnyApp::COUNT] {
-        [true; AnyApp::COUNT]
+    fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT] {
+        self.outside.as_ref().map_or([true; AnyApp::COUNT], |outside| outside.claim(chords))
     }
     fn at_login(&self) -> Option<AtLogin> {
         None

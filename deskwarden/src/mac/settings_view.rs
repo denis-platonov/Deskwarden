@@ -28,12 +28,13 @@ use crate::transfer::Transfer;
 use crate::update::Stage;
 
 /// The pages with something on them here.
-pub const PAGES: &[Page] = if crate::ON_LINUX {
-    // No shortcut works in every app there yet.
-    &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Account, Page::About]
-} else {
-    &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Shortcuts, Page::Account, Page::About]
-};
+pub fn pages() -> &'static [Page] {
+    if crate::reaches_other_apps() {
+        &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Shortcuts, Page::Account, Page::About]
+    } else {
+        &[Page::General, Page::Security, Page::Vault, Page::ImportExport, Page::Account, Page::About]
+    }
+}
 
 const HELP_URL: &str = "https://github.com/denis-platonov/deskwarden#readme";
 const FEEDBACK_URL: &str = "https://github.com/denis-platonov/deskwarden/issues/new";
@@ -131,7 +132,7 @@ pub fn draw(
     settings_screen::draw(
         ui,
         screen,
-        PAGES,
+        pages(),
         &mut page,
         None,
         |_, answer| back = answer == NavAnswer::Back,

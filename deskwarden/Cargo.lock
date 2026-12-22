@@ -1073,6 +1073,7 @@ dependencies = [
  "ttf-parser",
  "url",
  "winit",
+ "x11rb",
  "zbus",
  "zeroize",
 ]

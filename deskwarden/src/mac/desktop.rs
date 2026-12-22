@@ -40,8 +40,8 @@ impl AnyApp {
     pub const COUNT: usize = 3;
     pub const ALL: [Self; Self::COUNT] = [Self::Open, Self::Fill, Self::Lock];
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn call(self) -> Call {
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    pub(crate) fn call(self) -> Call {
         match self {
             Self::Open => Call::Open,
             Self::Fill => Call::Fill,

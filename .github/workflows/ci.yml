@@ -419,7 +419,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libgl1-mesa-dri libegl1 fontconfig fonts-noto-cjk desktop-file-utils appstream \
-            xvfb openbox xdotool xclip qrencode imagemagick dbus python3-dbus python3-gi
+            xvfb openbox xdotool xclip qrencode imagemagick dbus python3-dbus python3-gi \
+            python3-tk gir1.2-gtk-3.0 x11-xkb-utils x11-xserver-utils xterm
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -438,12 +439,19 @@ jobs:
       - name: Build the .deb
         run: |
           bash ../scripts/linux/bundle.sh
-          cargo build -p deskwarden-mac --example linux_probe
+          cargo build -p deskwarden-mac --example linux_probe --example mac_demo
 
       - name: Install it and try it
         run: |
           sudo apt-get install -y ./target/linux/*.deb
           bash ../scripts/linux/check.sh "$PWD/target/debug/examples/linux_probe" "$PWD/target/linux/pictures"
+
+      - name: Fill logins into other apps
+        run: |
+          for part in tk gtk rest; do
+            bash ../scripts/linux/check-fill.sh "$PWD/target/debug/examples/linux_probe" /usr/bin/deskwarden \
+              "$PWD/target/linux/pictures" $part "$PWD/target/debug/examples/mac_demo"
+          done
 
       - name: Pack the tree the Flatpak is made from
         run: tar -C target/linux -cf target/linux/tree.tar tree

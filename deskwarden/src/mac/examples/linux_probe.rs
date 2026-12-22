@@ -3,7 +3,7 @@
 //! copy. `scripts/linux/check.sh` runs it under a virtual screen.
 //!
 //! ```text
-//! linux_probe copy <text> | qr <picture> | screens | open | save | browse <page> | leaving | fonts
+//! linux_probe copy <text> | qr <picture> | screens | open | save | browse <page> | leaving | fill <name> <password> | fonts
 //! ```
 
 #[cfg(target_os = "linux")]
@@ -49,6 +49,14 @@ fn main() {
         "browse" => {
             linux::open(&given);
             std::thread::sleep(Duration::from_secs(1));
+        }
+        // Types this and the next argument into the window in front.
+        "fill" => {
+            use deskwarden_mac::fill::{Hands, Job};
+            let target = deskwarden_mac::x11::X11.in_front().expect("no app is in front");
+            println!("into {:?} {:?} browser {} at {:?}", target.app, target.title, target.browser, target.over);
+            let job = Job::login(&given, &args.next().unwrap_or_default()).expect("a login");
+            println!("typed: {:?}", deskwarden_mac::x11::X11.type_into(&target, &job));
         }
         "leaving" => {
             let Some(only) = linux::only_copy() else { return println!("another copy is open") };

@@ -24,6 +24,17 @@ pub const ON_LINUX: bool = true;
 #[cfg(not(target_os = "linux"))]
 pub const ON_LINUX: bool = false;
 
+/// Whether the system lets this app type into others and hear its shortcuts
+/// while they are in front. Wayland does not.
+#[cfg(target_os = "linux")]
+pub fn reaches_other_apps() -> bool {
+    x11::here()
+}
+#[cfg(not(target_os = "linux"))]
+pub fn reaches_other_apps() -> bool {
+    true
+}
+
 pub mod auth_view;
 pub mod boxes;
 pub mod camera;
@@ -55,3 +66,5 @@ pub mod update;
 pub mod vault_view;
 pub mod window;
 pub mod words;
+#[cfg(target_os = "linux")]
+pub mod x11;

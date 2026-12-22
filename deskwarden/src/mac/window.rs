@@ -1781,7 +1781,7 @@ mod tests {
         assert!(run.sees("Ordinary"));
         run.click(t("sidebar.settings"));
         assert!(run.sees(t("settings.theme_label")) && !run.sees("Ordinary"));
-        for &page in crate::settings_view::PAGES {
+        for &page in crate::settings_view::pages() {
             run.window.open_settings(page);
             run.settle();
             let titles = run.frame(vec![]).iter().filter(|(text, _)| text == page.label()).count();
@@ -3413,7 +3413,7 @@ mod tests {
         let mut run = TestWindow::unlocked(&[named("s", "Slack", 0)]);
         run.click("Slack");
         let item = vault_mut(&mut run).vault.items[0].clone();
-        if crate::ON_LINUX {
+        if !crate::reaches_other_apps() {
             assert!(!run.sees(t("detail.fill")), "a button for what it cannot do");
         } else {
             run.click(t("detail.fill"));

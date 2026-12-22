@@ -1396,6 +1396,9 @@ mod tests {
         // screen's lock for as long as the app is open, one that waits for a
         // file dialog's answer, and one that asks the desktop for the browser.
         ("mac/linux.rs", 3),
+        // Hears the shortcuts pressed in other apps, for as long as this one
+        // is open.
+        ("mac/x11.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,
         // and reads the QR codes in it. Ends with its one answer.
         ("mac/qr.rs", 1),
@@ -3526,7 +3529,9 @@ mod tests {
             // that (3041, 0x7cbd_acbf_cb07_c39a).
             // Linux: the desktop's fonts are looked up in the app, by fontdb and ttf-parser; before
             // that (3783, 0xca20_962b_eabd_391c).
-            (3881, 0x033f_d1dc_0a37_57d1_u64),
+            // x11rb, for shortcuts in any app and typing into them on X11; before
+            // that (3881, 0x033f_d1dc_0a37_57d1).
+            (4040, 0x084e_ff7a_1fc7_1cd3_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

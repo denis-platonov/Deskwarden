@@ -24,8 +24,8 @@ use crate::boxes::{type_into_boxes, Form};
 use crate::panel::Place;
 
 /// How long the app has to come back to the front once this one is hidden.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const COMES_BACK: Duration = Duration::from_secs(3);
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+pub(crate) const COMES_BACK: Duration = Duration::from_secs(3);
 /// What it then needs to give its field the keyboard again.
 const SETTLES: Duration = Duration::from_millis(200);
 
@@ -224,8 +224,8 @@ pub fn plan_for(item: &VaultItem, choice: &FillChoice) -> Result<Job, String> {
 /// Types `job` once `keys` says the target is in front, and not at all if that
 /// never happens. Into its boxes where `form` can tell which; a browser has
 /// none, for a page could name its own as it likes.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn type_when_in_front<K: Keyboard>(
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+pub(crate) fn type_when_in_front<K: Keyboard>(
     keys: &K,
     form: Option<&dyn Form>,
     target: &Target,
@@ -316,8 +316,11 @@ fn key_code(token: &str) -> Option<u16> {
 #[cfg(target_os = "macos")]
 pub use mac::Window;
 
+#[cfg(target_os = "linux")]
+pub use crate::x11::Window;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[derive(Clone, PartialEq)]
 pub struct Window;
 
@@ -326,7 +329,12 @@ fn system() -> Option<Arc<dyn Hands>> {
     Some(Arc::new(mac::Mac))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn system() -> Option<Arc<dyn Hands>> {
+    crate::x11::here().then(|| Arc::new(crate::x11::X11) as _)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn system() -> Option<Arc<dyn Hands>> {
     None
 }

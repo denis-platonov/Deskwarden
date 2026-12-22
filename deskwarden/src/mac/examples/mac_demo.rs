@@ -5,6 +5,8 @@
 //! ```text
 //! cargo run -p deskwarden-mac --example mac_demo -- target/mac-pictures
 //! ```
+//!
+//! With `stay` after the folder it only signs in, and stays open to be used.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -118,6 +120,7 @@ struct Demo {
     leaving: Option<Leaving>,
     /// The window's size before Fill made it small.
     large: [usize; 2],
+    stays: bool,
 }
 
 /// macOS's open dialog, opened as the app opens it and closed again, to show
@@ -334,6 +337,12 @@ impl eframe::App for Demo {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.window.keep_house(ctx);
         ctx.request_repaint();
+        if self.stays {
+            if self.shot == 0 {
+                self.next(ctx);
+            }
+            return;
+        }
         if self.dialog.as_ref().is_some_and(OpenDialog::is_done) {
             self.dialog = None;
             self.leaving = Some(Leaving::both_ways());
@@ -347,6 +356,9 @@ impl eframe::App for Demo {
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.stays {
+            return self.window.draw(ui);
+        }
         assert!(self.started.elapsed() < Duration::from_secs(180), "stuck before picture {}", self.shot);
         self.window.draw(ui);
         let Some((name, _)) = SHOTS.get(self.shot) else { return };
@@ -402,8 +414,9 @@ fn save(path: &std::path::Path, image: &egui::ColorImage) {
 fn main() -> eframe::Result {
     let into = PathBuf::from(std::env::args().nth(1).expect("the folder to put the pictures in"));
     std::fs::create_dir_all(&into).expect("the pictures' folder");
+    let stays = std::env::args().nth(2).is_some_and(|word| word == "stay");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]),
+        viewport: egui::ViewportBuilder::default().with_app_id("io.github.denis_platonov.Deskwarden").with_inner_size([1280.0, 820.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -415,7 +428,10 @@ fn main() -> eframe::Result {
             let _ = std::fs::remove_file(&kept);
             let touch = TouchId::pretend(deskwarden_core::at_rest::TEST_AT_REST, kept);
             let ctx = cc.egui_ctx.clone();
+            #[cfg(not(target_os = "linux"))]
             let desktop = Desktop::system(move || ctx.request_repaint());
+            #[cfg(target_os = "linux")]
+            let desktop = Some(Desktop::on_linux(&deskwarden_mac::linux::OnlyCopy::unasked(), move || ctx.request_repaint()));
             // Without macOS's leave there is nothing to try out, and asking
             // for it would put a question over every picture.
             let ctx = cc.egui_ctx.clone();
@@ -427,7 +443,7 @@ fn main() -> eframe::Result {
             std::fs::create_dir_all(&files).expect("the demo's files");
             let server = vault(&files.join("sharing_state.json"));
             let window = MacWindow::new(&cc.egui_ctx, Some(files.join("remembered.json")), Clip::system(), touch).on_desktop(desktop).fill_with(filler);
-            Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2] }))
+            Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2], stays }))
         }),
     )
 }

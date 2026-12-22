@@ -72,10 +72,10 @@ pub const TITLE_BAR: f32 = 30.0;
 /// The design's fonts and style, once per window.
 pub fn apply(ctx: &egui::Context) {
     theme::apply(ctx);
-    if crate::ON_LINUX {
-        // Typing into other apps is not on Linux yet.
+    if !crate::reaches_other_apps() {
         deskwarden_ui::vault_window::detail::this_app_never_fills();
-    } else {
+    }
+    if !crate::ON_LINUX {
         tips::use_command_key();
     }
     deskwarden_ui::kit::splash::system_draws_caption();

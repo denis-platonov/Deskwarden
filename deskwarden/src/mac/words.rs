@@ -24,7 +24,7 @@ mod linux {
         type Said = HashMap<(&'static str, &'static str), &'static str>;
         static SAID: Mutex<Option<Said>> = Mutex::new(None);
         let words = i18n::t(key);
-        if !key.starts_with("mac.") || !words.contains("Mac") && !words.contains("macOS") {
+        if !key.starts_with("mac.") || !["Mac", "macOS", "\u{2318}"].iter().any(|theirs| words.contains(theirs)) {
             return words;
         }
         let mut said = SAID.lock().unwrap_or_else(|broken| broken.into_inner());
@@ -37,6 +37,8 @@ mod linux {
     }
 
     fn on_linux(key: &str, words: &str) -> String {
+        // The keys have words on them.
+        let words = words.replace('\u{2303}', "Ctrl").replace('\u{2325}', "Alt").replace('\u{2318}', "Super");
         let words = words.replace("macOS", "Linux");
         if NAMES_THE_SYSTEM.contains(&key) {
             return words.replace("Mac", "Linux");
@@ -55,9 +57,9 @@ mod tests {
     fn linux_is_never_called_a_mac() {
         for language in i18n::available() {
             i18n::with_language(language.tag, || {
-                for key in ["mac.locked_sleep", "mac.no_second_step", "mac.not_yet", "mac.address_cloud", "mac.scan_failed"] {
+                for key in ["mac.locked_sleep", "mac.no_second_step", "mac.not_yet", "mac.address_cloud", "mac.scan_failed", "mac.keys_need_more", "mac.fill_key_missing"] {
                     let words = t(key);
-                    assert!(!words.contains("Mac") && !words.contains("macOS"), "{} {key}: {words}", language.tag);
+                    assert!(!words.contains("Mac") && !words.contains("macOS") && !words.contains('\u{2318}'), "{} {key}: {words}", language.tag);
                 }
             });
         }
