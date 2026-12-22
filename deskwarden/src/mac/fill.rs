@@ -141,6 +141,8 @@ pub trait Hands: Send + Sync {
     fn ask_to_be_allowed(&self);
     /// Types into the target, once it is in front.
     fn type_into(&self, target: &Target, job: &Job) -> Result<(), String>;
+    /// Types into this app's own window, for as long as `open` says so.
+    fn type_here(&self, plan: &Plan, open: &AtomicBool) -> Result<(), String>;
 }
 
 /// Types one login at a time, away from the window.
@@ -174,18 +176,33 @@ impl Filler {
 
     /// Types `job`. Nothing happens while another is being typed.
     pub fn start(&self, target: Target, job: Job) {
+        let hands = self.hands.clone();
+        self.type_away(self.tell.clone(), move || hands.type_into(&target, &job));
+    }
+
+    /// Types `plan`, which holds made-up words, into this app's own window for
+    /// as long as `open` says so. Answers where to hear how that went.
+    pub fn try_out(&self, plan: Plan, open: Arc<AtomicBool>) -> Option<Receiver<Result<(), String>>> {
+        let (tell, told) = std::sync::mpsc::channel();
+        let hands = self.hands.clone();
+        self.type_away(tell, move || hands.type_here(&plan, &open)).then_some(told)
+    }
+
+    /// False where another is being typed, and then nothing is done.
+    fn type_away(&self, tell: Sender<Result<(), String>>, typing: impl FnOnce() -> Result<(), String> + Send + 'static) -> bool {
         if self.busy.swap(true, Ordering::SeqCst) {
-            return;
+            return false;
         }
-        let (hands, busy, tell, wake) = (self.hands.clone(), self.busy.clone(), self.tell.clone(), self.wake.clone());
+        let (busy, wake) = (self.busy.clone(), self.wake.clone());
         std::thread::spawn(move || {
-            let went = hands.type_into(&target, &job);
-            // Wiped before anyone hears that it is over.
-            drop(job);
+            // What it typed goes with it: wiped before anyone hears that it
+            // is over.
+            let went = typing();
             busy.store(false, Ordering::SeqCst);
             let _ = tell.send(went);
             wake();
         });
+        true
     }
 }
 
@@ -322,7 +339,7 @@ mod mac {
     use crate::boxes::TextBox;
     use deskwarden_core::key_plan::ModSet;
     use deskwarden_core::key_sequence::KeyDef;
-    use objc2_app_kit::NSWorkspace;
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use eframe::egui::{pos2, vec2, Rect};
     use objc2_core_foundation::{
         CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
@@ -542,6 +559,48 @@ mod mac {
             let form = target.window.as_ref().map(|window| Boxes { window, found: OnceCell::new() });
             type_when_in_front(&keys, form.as_ref().map(|form| form as &dyn Form), target, job, COMES_BACK)
         }
+
+        fn type_here(&self, plan: &Plan, open: &AtomicBool) -> Result<(), String> {
+            if !self.allowed() {
+                return Err(t("mac.fill_not_allowed").into());
+            }
+            let pid = std::process::id() as i32;
+            let app = "Deskwarden".into();
+            let here = Target { pid, app, bundle: None, browser: false, title: String::new(), page: None, window: None, over: None };
+            let keys = Here { keys: Keys::new(&here).ok_or(t("mac.fill_no_key"))?, open };
+            run(&keys, pid as isize, plan)?;
+            // The last key is still on its way to the box.
+            keys.wait(SETTLES);
+            Ok(())
+        }
+    }
+
+    /// Into this app itself, whose dialog may be closed meanwhile.
+    struct Here<'a> {
+        keys: Keys<'a>,
+        open: &'a AtomicBool,
+    }
+
+    impl Keyboard for Here<'_> {
+        fn holds_foreground(&self, _: isize) -> bool {
+            self.open.load(Ordering::SeqCst) && NSRunningApplication::currentApplication().isActive()
+        }
+
+        fn type_text(&self, text: &str, rate: Duration) -> Result<(), String> {
+            self.keys.type_text(text, rate)
+        }
+
+        fn press_key(&self, key: &'static KeyDef, mods: ModSet) -> Result<(), String> {
+            self.keys.press_key(key, mods)
+        }
+
+        fn wait(&self, how_long: Duration) {
+            self.keys.wait(how_long);
+        }
+
+        fn describe(&self, hwnd: isize) -> String {
+            self.keys.describe(hwnd)
+        }
     }
 
     /// The boxes of one window, once they were looked for.
@@ -756,6 +815,12 @@ pub(crate) mod tests {
                 return Err("Slack went away.".into());
             }
             self.typed.lock().unwrap().push(format!("{}: {}", target.app, words(&job.whole)));
+            Ok(())
+        }
+
+        fn type_here(&self, plan: &Plan, open: &AtomicBool) -> Result<(), String> {
+            let seen = if open.load(Ordering::SeqCst) { "here" } else { "closed" };
+            self.typed.lock().unwrap().push(format!("{seen}: {}", words(plan)));
             Ok(())
         }
     }

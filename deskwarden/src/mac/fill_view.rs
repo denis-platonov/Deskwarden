@@ -275,7 +275,7 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
 /// open: that form would put back what it was opened with.
 fn keep(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, item: &VaultItem) -> Option<FillAsk> {
     let app = screen.target.keeps()?;
-    let being_edited = v.open.as_ref().is_some_and(|open| open.id == item.id && matches!(open.mode, PaneMode::Edit(_)));
+    let being_edited = v.open.as_ref().is_some_and(|open| open.id == item.id && !matches!(open.mode, PaneMode::Read));
     if being_edited || !may_edit(item) {
         return None;
     }

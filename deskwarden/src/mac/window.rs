@@ -40,6 +40,7 @@ use crate::icons::SiteIcons;
 use crate::look;
 use crate::panel::{self, Panel};
 use crate::qr::Reader;
+use crate::rehearsal::TryOut;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{SendDone, SendKind, SendStep, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
@@ -410,6 +411,35 @@ impl MacWindow {
             let mut screen = SettingsScreen::over(&self.settings);
             screen.page = page;
             v.settings = Some(screen);
+        }
+    }
+
+    /// Types `sequence` with made-up words into a dialog, to show what it does.
+    pub fn try_out(&mut self, ctx: &egui::Context, sequence: &str) {
+        let (Some(filler), MacScreen::Vault(v)) = (&self.filler, &mut self.screen) else { return };
+        if !filler.hands.allowed() {
+            filler.hands.ask_to_be_allowed();
+            toast::show(ctx, t("mac.fill_not_allowed"));
+            return;
+        }
+        match TryOut::of(sequence) {
+            Ok(trying) => v.trying = Some(trying),
+            Err(why) => toast::show(ctx, why),
+        }
+    }
+
+    /// The try-out on screen.
+    pub fn trying(&self) -> Option<&TryOut> {
+        match &self.screen {
+            MacScreen::Vault(v) => v.trying.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Closes the try-out, as its Close does.
+    pub fn stop_trying(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.trying = None;
         }
     }
 
@@ -1146,6 +1176,7 @@ impl MacWindow {
                     }
                     Some(VaultAsk::Open(url)) => crate::pane::open_in_browser(&url),
                     Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
+                    Some(VaultAsk::TryOut(sequence)) => self.try_out(ui.ctx(), &sequence),
                     None => {}
                 }
                 if let MacScreen::Vault(v) = &mut self.screen {
@@ -1160,6 +1191,11 @@ impl MacWindow {
                         }
                         Some(TransferAsk::SeeItems) => v.show_all(),
                         None => {}
+                    }
+                    if let (Some(trying), Some(filler)) = (&mut v.trying, &self.filler) {
+                        if !trying.draw(ui.ctx(), filler) {
+                            v.trying = None;
+                        }
                     }
                 }
                 if self.settings != before {
@@ -1245,7 +1281,10 @@ mod tests {
     use deskwarden_core::rest::notifications;
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
-    use deskwarden_ui::vault_window::{record_ui, share_ui};
+    use deskwarden_ui::vault_window::detail::TotpState;
+    use deskwarden_ui::vault_window::detail_edit::{app_sequence_rehearse, sequence_edit_button, AppMatchDraft};
+    use deskwarden_ui::vault_window::{record_ui, sequence_builder, share_ui};
+    use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
@@ -1360,15 +1399,32 @@ mod tests {
 
         /// Scrolls whatever is under `at` all the way down.
         fn scroll_down(&mut self, at: Pos2) {
+            self.scroll(at, 5000.0);
+        }
+
+        fn scroll(&mut self, at: Pos2, by: f32) {
             self.frame(vec![egui::Event::PointerMoved(at)]);
             let wheel = egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -5000.0),
+                delta: egui::vec2(0.0, -by),
                 phase: egui::TouchPhase::Move,
                 modifiers: Modifiers::default(),
             };
             self.frame(vec![wheel]);
             self.settle();
+        }
+
+        /// Scrolls the open item until `text` can be clicked.
+        fn scroll_to(&mut self, text: &str) {
+            let pane = Pos2::new(self.size.x - 200.0, self.size.y / 2.0);
+            for _ in 0..40 {
+                let seen = self.frame(vec![]);
+                if seen.iter().any(|(t, at)| t == text && at.top() > 160.0 && at.bottom() < self.size.y - 80.0) {
+                    return;
+                }
+                self.scroll(pane, 150.0);
+            }
+            panic!("never came to {text:?}");
         }
 
         fn click(&mut self, text: &str) {
@@ -3107,6 +3163,128 @@ mod tests {
     fn vault_mut(run: &mut TestWindow) -> &mut VaultScreen {
         let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
         v
+    }
+
+    /// An item matched on Windows to an app that types `sequence`.
+    fn matched(sequence: &str) -> serde_json::Value {
+        let app = json!({ "process": "Slack.exe", "trigger": "prompt", "sequence": sequence }).to_string();
+        let field = json!({ "type": 0, "name": fixtures::enc("deskwarden:app-match"), "value": fixtures::enc(&app) });
+        fixtures::cipher("m", "Matched", &json!({ "reprompt": 0, "fields": [field] }))
+    }
+
+    /// The form over `matched`, with its sequence open in the builder.
+    fn building() -> TestWindow {
+        let mut run = TestWindow::unlocked(&[matched("{USERNAME}{TAB}{PASSWORD}")]);
+        run.click("Matched");
+        run.click(t("detail.edit"));
+        let form = vault_mut(&mut run).form().expect("the form");
+        assert_eq!(form.app.as_ref().expect("matched").sequence, "{USERNAME}{TAB}{PASSWORD}");
+        form.name = "Renamed".into();
+        run.scroll_to(sequence_edit_button());
+        run.click(sequence_edit_button());
+        run.settle();
+        assert!(matches!(run.open_of().mode, PaneMode::Sequence(_, Some(_))), "the builder did not open");
+        run
+    }
+
+    #[test]
+    fn the_sequence_builder_hands_its_steps_back_to_the_form_it_was_opened_from() {
+        let mut run = building();
+        let PaneMode::Sequence(builder, _) = &mut vault_mut(&mut run).open.as_mut().unwrap().mode else { unreachable!() };
+        builder.sequence = "{PASSWORD}{ENTER}".into();
+        run.settle();
+        run.click(sequence_builder::save_label());
+        run.settle();
+        let form = vault_mut(&mut run).form().expect("back in the form");
+        assert_eq!((form.name.as_str(), form.app.as_ref().unwrap().sequence.as_str()), ("Renamed", "{PASSWORD}{ENTER}"));
+        assert!(matches!(run.open_of().mode, PaneMode::Edit(_)));
+    }
+
+    #[test]
+    fn leaving_the_sequence_builder_keeps_the_form_as_it_was() {
+        let mut run = building();
+        run.click(sequence_builder::discard_label());
+        run.settle();
+        assert!(matches!(run.open_of().mode, PaneMode::Edit(_)));
+        let form = vault_mut(&mut run).form().expect("back in the form");
+        assert_eq!((form.name.as_str(), form.app.as_ref().unwrap().sequence.as_str()), ("Renamed", "{USERNAME}{TAB}{PASSWORD}"));
+    }
+
+    /// A window that may type, and what it typed.
+    fn may_type() -> (TestWindow, std::sync::Arc<fill::tests::Pretend>) {
+        let mut run = TestWindow::unlocked(&[named("s", "Slack", 0)]);
+        let hands = fill::tests::pretend();
+        run.window.filler = Some(Filler::over(hands.clone(), || {}));
+        (run, hands)
+    }
+
+    #[test]
+    fn a_sequence_is_tried_out_with_made_up_words_in_this_window_alone() {
+        let (mut run, hands) = may_type();
+        let ctx = run.ctx.clone();
+        run.window.try_out(&ctx, "{USERNAME}{TAB}{PASSWORD}");
+        run.frame(vec![]);
+        run.frame(vec![]);
+        // What is typed lands in its box, Tab and all.
+        let tab = egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        run.frame(vec![egui::Event::Text("sample-user".into()), tab, egui::Event::Text("pw".into())]);
+        run.until(|w| w.trying().is_some_and(TryOut::is_over));
+        let trying = run.window.trying().unwrap();
+        assert_eq!((trying.arrived.as_str(), &trying.failure), ("sample-user\tpw", &None));
+        assert_eq!(*hands.typed.lock().unwrap(), ["here: sample-user<TAB>not-a-real-password"]);
+        run.window.stop_trying();
+        run.settle();
+        assert!(run.window.trying().is_none() && !run.sees("sample-user"));
+    }
+
+    #[test]
+    fn a_try_out_needs_macos_to_let_this_app_type_and_ends_with_the_vault() {
+        let (mut run, hands) = may_type();
+        let ctx = run.ctx.clone();
+        hands.allowed.store(false, std::sync::atomic::Ordering::SeqCst);
+        run.window.try_out(&ctx, "{USERNAME}");
+        run.settle();
+        assert!(run.window.trying().is_none() && hands.asked.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(run.sees(t("mac.fill_not_allowed")) && hands.typed.lock().unwrap().is_empty());
+
+        hands.allowed.store(true, std::sync::atomic::Ordering::SeqCst);
+        run.window.try_out(&ctx, "{USERNAME}");
+        assert!(run.window.trying().is_some());
+        run.window.lock(None);
+        run.settle();
+        assert!(run.window.trying().is_none());
+    }
+
+    #[test]
+    fn a_new_items_steps_can_be_tried_out_from_its_form() {
+        let (mut run, _) = may_type();
+        run.window.start_new(ItemKind::Login);
+        let app = deskwarden_core::app_match::AppMatch::from_field_value(
+            &json!({ "process": "Slack.exe", "trigger": "prompt", "sequence": "{USERNAME}" }).to_string(),
+        );
+        let mut app = AppMatchDraft::from_match(&app.unwrap());
+        app.sequence_open = true;
+        vault_mut(&mut run).form().unwrap().app = Some(app);
+        run.settle();
+        run.scroll_to(app_sequence_rehearse());
+        run.click(app_sequence_rehearse());
+        run.until(|w| w.trying().is_some_and(TryOut::is_over));
+    }
+
+    #[test]
+    fn a_copy_of_an_item_opens_as_a_new_one_and_a_folder_chip_lists_the_folder() {
+        let mut run = TestWindow::unlocked(&[named("s", "Slack", 0)]);
+        run.click("Slack");
+        run.click(t("detail.fill"));
+        let item = vault_mut(&mut run).vault.items[0].clone();
+        assert!(run.sees(&deskwarden_ui::vault_window::detail::fill_toast(&item)));
+        let mut mode = PaneMode::Read;
+        let asked = crate::pane::read_action(DetailAction::Clone, &item, &TotpState::NoSecret, &mut mode);
+        let Some(PaneAsk::Clone(draft)) = asked else { panic!("no copy") };
+        assert_eq!(draft.name, tf("vault.clone_name", &[("name", "Slack")]));
+        assert_eq!(draft.username, "u@example.com");
+        let folder = crate::pane::read_action(DetailAction::ShowFolder("f1".into()), &item, &TotpState::NoSecret, &mut mode);
+        assert!(matches!(folder, Some(PaneAsk::Folder(id)) if id == "f1"));
     }
 
     /// Presses `action` on the open item's SHARING card.

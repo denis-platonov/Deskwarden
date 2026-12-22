@@ -29,6 +29,7 @@ pub mod look;
 pub mod pane;
 pub mod panel;
 pub mod people;
+pub mod rehearsal;
 pub mod qr;
 pub mod session;
 pub mod settings_view;

@@ -17,6 +17,7 @@ pub mod item_list;
 pub mod new_item_modal;
 pub mod password_health;
 pub mod record_ui;
+pub mod rehearsal;
 pub mod relative_time;
 pub mod send_ui;
 pub mod sequence_builder;

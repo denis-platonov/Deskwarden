@@ -16,7 +16,7 @@ use deskwarden_core::vault_bridge::ItemKind;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_mac::desktop::Desktop;
 use deskwarden_mac::dialogs::{Dialogs, Pick};
-use deskwarden_mac::fill::Target;
+use deskwarden_mac::fill::{Filler, Target};
 use deskwarden_mac::{clip::Clip, touch::TouchId, window::MacWindow};
 use deskwarden_ui::settings_screen::Page;
 use eframe::egui;
@@ -34,6 +34,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("4-protected", Some("Bank")),
     ("5-card", Some("Everyday Visa")),
     ("5b-edit", Some("GitHub")),
+    ("5b2-try-out", Some("GitHub")),
     ("5c-settings", None),
     ("5c2-shortcuts", None),
     ("5c3-japanese", None),
@@ -262,11 +263,16 @@ impl Demo {
         self.shot += 1;
         self.since = Instant::now();
         self.asked = false;
+        self.window.stop_trying();
         match SHOTS.get(self.shot) {
             None => self.dialog = Some(OpenDialog::ask(ctx)),
             Some(("5b-edit", Some(item))) => {
                 self.window.open_item(item);
                 self.window.edit_open_item();
+            }
+            Some(("5b2-try-out", Some(item))) => {
+                self.window.open_item(item);
+                self.window.try_out(ctx, "{USERNAME}{TAB}{PASSWORD}");
             }
             Some(("5f-add-code", Some(item))) => {
                 self.window.change_settings(ctx, |s| (s.theme, s.sidebar_style) = (ThemeChoice::Light, SidebarStyle::Navy));
@@ -348,6 +354,17 @@ impl eframe::App for Demo {
             self.since = Instant::now();
             return;
         }
+        if let Some(trying) = self.window.trying() {
+            if !trying.is_over() {
+                self.since = Instant::now();
+                return;
+            }
+            match &trying.failure {
+                None => assert_eq!(trying.arrived, "sample-user\tnot-a-real-password", "the try-out typed something else"),
+                Some(why) if !self.asked => eprintln!("NOT TRIED OUT: {why}"),
+                Some(_) => {}
+            }
+        }
         if self.since.elapsed() >= SETTLE && !self.asked {
             self.asked = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
@@ -399,12 +416,17 @@ fn main() -> eframe::Result {
             let touch = TouchId::pretend(deskwarden_core::at_rest::TEST_AT_REST, kept);
             let ctx = cc.egui_ctx.clone();
             let desktop = Desktop::system(move || ctx.request_repaint());
+            // Without macOS's leave there is nothing to try out, and asking
+            // for it would put a question over every picture.
+            let ctx = cc.egui_ctx.clone();
+            let filler = Filler::system(move || ctx.request_repaint()).filter(|filler| filler.hands.allowed());
+            println!("may type: {}", filler.is_some());
             println!("opens at login: {:?}", desktop.as_ref().map(|d| d.at_login));
             // Its own files, new each time: sharing keeps some.
             let files = std::env::temp_dir().join(format!("deskwarden-demo-{}", std::process::id()));
             std::fs::create_dir_all(&files).expect("the demo's files");
             let server = vault(&files.join("sharing_state.json"));
-            let window = MacWindow::new(&cc.egui_ctx, Some(files.join("remembered.json")), Clip::system(), touch).on_desktop(desktop);
+            let window = MacWindow::new(&cc.egui_ctx, Some(files.join("remembered.json")), Clip::system(), touch).on_desktop(desktop).fill_with(filler);
             Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2] }))
         }),
     )

@@ -13,12 +13,16 @@ use deskwarden_core::password_gen;
 use deskwarden_core::rest::organizations::Audience;
 use deskwarden_core::settings::Settings;
 use deskwarden_core::totp;
-use deskwarden_core::vault_bridge::{password_history, with_favorite, Folder, NewItem, VaultItem};
+use deskwarden_core::key_sequence::{custom_pairs, field_palette, ResolveSource};
+use deskwarden_core::vault_bridge::{
+    extract_app_match, may_edit, password_history, with_app_match, with_favorite, without_app_match, Folder, NewItem, VaultItem,
+};
 use deskwarden_ui::app_names::AppNames;
 use deskwarden_ui::breach::BreachCache;
-use deskwarden_ui::i18n::t;
+use deskwarden_ui::i18n::{t, tf};
 use deskwarden_ui::vault_window::detail::{self, DetailAction, PeopleSharing, RevealState, TotpState};
 use deskwarden_ui::vault_window::detail_edit::{self, EditAction, EditDraft};
+use deskwarden_ui::vault_window::sequence_builder::{self, BuilderAction, SequenceDraft};
 use eframe::egui::{self, TextureHandle, Ui};
 use zeroize::Zeroizing;
 
@@ -26,6 +30,8 @@ use zeroize::Zeroizing;
 pub enum PaneMode {
     Read,
     Edit(Box<EditDraft>),
+    /// The sequence builder, over the form it was opened from, if it was one.
+    Sequence(Box<SequenceDraft>, Option<Box<EditDraft>>),
 }
 
 /// What the pane asks of the window.
@@ -45,6 +51,12 @@ pub enum PaneAsk {
     AddTotp,
     /// Open the composer that sends the item as a link.
     Send,
+    /// Type this sequence with made-up words, to see what it does.
+    TryOut(String),
+    /// Start a new item with what is in this one.
+    Clone(Box<EditDraft>),
+    /// List what is in this folder.
+    Folder(String),
     /// Something about who the item is shared with.
     Sharing(DetailAction),
     /// Open this web address in the browser.
@@ -94,15 +106,16 @@ pub fn totp_state(item: &VaultItem) -> TotpState {
 pub struct PaneParts<'a> {
     pub folders: &'a [Folder],
     pub vault: &'a [VaultItem],
-    pub apps: &'a mut dyn AppNames,
     pub breaches: &'a mut BreachCache,
     pub icon: Option<&'a TextureHandle>,
     pub settings: &'a Settings,
     pub people: PeopleSharing<'a>,
+    /// A sequence is being tried out, over all of this.
+    pub trying: bool,
 }
 
 /// Draws `item` read or edited, and says what was asked.
-pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut RevealState, parts: PaneParts<'_>) -> Option<PaneAsk> {
+pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut RevealState, apps: &mut dyn AppNames, parts: PaneParts<'_>) -> Option<PaneAsk> {
     let totp = totp_state(item);
     if matches!(totp, TotpState::Code { .. }) {
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
@@ -110,52 +123,127 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
     let folder = item.folder_id.as_ref().and_then(|id| parts.folders.iter().find(|f| f.id == *id)).map(|f| f.name.as_str());
     match mode {
         PaneMode::Read => {
-            let action = detail::draw_detail_read(
-                ui,
-                item,
-                folder,
-                parts.folders,
-                0,
-                &totp,
-                true,
-                reveal,
-                parts.icon,
-                parts.apps,
-                None,
-                parts.settings.check_breaches,
-                parts.settings.reveal_totp_seed,
-                parts.breaches,
-                parts.people,
-                parts.vault,
-            );
-            read_action(action, item, &totp, mode)
-        }
-        PaneMode::Edit(draft) => {
-            let action = detail_edit::draw_detail_edit(
-                ui,
-                draft,
-                parts.folders,
-                false,
-                parts.apps,
-                Some(item),
-                0,
-                &Audience::Personal,
-                &totp,
-                parts.icon,
-            );
+            let action = draw_read(ui, item, folder, &totp, reveal, apps, parts);
+            // The page draws none of these for an item that may only be read.
+            let action = if may_edit(item) { action } else { detail::view_only(action) };
             match action {
-                EditAction::Save => Some(PaneAsk::Save(draft.apply_to(item))),
-                EditAction::Cancel => {
-                    *mode = PaneMode::Read;
+                DetailAction::EditSequence => {
+                    if let Some(builder) = open_builder(ui, item, folder, apps) {
+                        *mode = PaneMode::Sequence(Box::new(builder), None);
+                    }
                     None
                 }
-                EditAction::CopyPasswordHistory(i) => history(item, i),
-                EditAction::Delete => Some(PaneAsk::Delete),
-                EditAction::AddTotp => Some(PaneAsk::AddTotp),
-                other => form_action(other, draft),
+                action => read_action(action, item, &totp, mode),
+            }
+        }
+        PaneMode::Edit(draft) => match draw_form(ui, item, draft, &totp, parts.folders, apps, parts.icon) {
+            EditAction::Save => Some(PaneAsk::Save(draft.apply_to(item))),
+            EditAction::Cancel => {
+                *mode = PaneMode::Read;
+                None
+            }
+            EditAction::CopyPasswordHistory(i) => history(item, i),
+            EditAction::Delete => Some(PaneAsk::Delete),
+            EditAction::AddTotp => Some(PaneAsk::AddTotp),
+            EditAction::OpenSequenceBuilder => {
+                if let Some(builder) = open_builder(ui, item, folder, apps) {
+                    // What the form holds, which may have changed already.
+                    let sequence = draft.app.as_ref().map_or("", |app| app.sequence.as_str());
+                    *mode = PaneMode::Sequence(Box::new(builder.continuing(sequence)), Some(draft.clone()));
+                }
+                None
+            }
+            other => form_action(other, draft),
+        },
+        PaneMode::Sequence(builder, form) => {
+            // Behind the builder is what it was opened from. Nothing there can
+            // be pressed.
+            let (trying, icon) = (parts.trying, parts.icon);
+            match form {
+                Some(form) => drop(draw_form(ui, item, form, &totp, parts.folders, apps, icon)),
+                None => drop(draw_read(ui, item, folder, &totp, reveal, apps, parts)),
+            }
+            if trying {
+                // The try-out has the keyboard.
+                return None;
+            }
+            let login = item.login.as_ref();
+            let source = ResolveSource {
+                username: login.and_then(|l| l.username.as_deref()).unwrap_or(""),
+                password: login.and_then(|l| l.password.as_ref()).map_or("", |p| p.as_str()),
+                custom: custom_pairs(item),
+                totp: &totp,
+            };
+            let action = sequence_builder::draw_sequence_builder(ui, builder, &field_palette(item), &source, icon, apps);
+            match action {
+                BuilderAction::None => None,
+                BuilderAction::Rehearse => Some(PaneAsk::TryOut(builder.sequence.clone())),
+                BuilderAction::Discard => {
+                    *mode = form.take().map_or(PaneMode::Read, PaneMode::Edit);
+                    None
+                }
+                // Opened from the form, the form still owns the write.
+                BuilderAction::Save => match form.take() {
+                    Some(mut form) => {
+                        if let Some(app) = form.app.as_mut() {
+                            app.sequence = builder.sequence.clone();
+                        }
+                        *mode = PaneMode::Edit(form);
+                        None
+                    }
+                    None => Some(PaneAsk::Save(with_app_match(item, &builder.saved()))),
+                },
             }
         }
     }
+}
+
+fn draw_read(
+    ui: &mut Ui,
+    item: &VaultItem,
+    folder: Option<&str>,
+    totp: &TotpState,
+    reveal: &mut RevealState,
+    apps: &mut dyn AppNames,
+    parts: PaneParts<'_>,
+) -> DetailAction {
+    detail::draw_detail_read(
+        ui,
+        item,
+        folder,
+        parts.folders,
+        0,
+        totp,
+        true,
+        reveal,
+        parts.icon,
+        apps,
+        None,
+        parts.settings.check_breaches,
+        parts.settings.reveal_totp_seed,
+        parts.breaches,
+        parts.people,
+        parts.vault,
+    )
+}
+
+fn draw_form(
+    ui: &mut Ui,
+    item: &VaultItem,
+    draft: &mut EditDraft,
+    totp: &TotpState,
+    folders: &[Folder],
+    apps: &mut dyn AppNames,
+    icon: Option<&TextureHandle>,
+) -> EditAction {
+    detail_edit::draw_detail_edit(ui, draft, folders, false, apps, Some(item), 0, &Audience::Personal, totp, icon)
+}
+
+/// The sequence builder, over what `item` types in the app it is matched to.
+fn open_builder(ui: &Ui, item: &VaultItem, folder: Option<&str>, apps: &mut dyn AppNames) -> Option<SequenceDraft> {
+    let app = extract_app_match(item)?;
+    let name = apps.label(ui.ctx(), detail::app_name_lookup_path(&app), &app.process).name.to_string();
+    SequenceDraft::for_item(item, folder.unwrap_or_default(), &name)
 }
 
 /// Draws the form for an item that does not exist yet.
@@ -182,6 +270,9 @@ fn form_action(action: EditAction, draft: &mut EditDraft) -> Option<PaneAsk> {
                 Some(PaneAsk::Note(t("mac.no_password_made").into()))
             }
         },
+        EditAction::Rehearse => {
+            Some(PaneAsk::TryOut(draft.app.as_ref().map(|app| app.sequence.clone()).unwrap_or_default()))
+        }
         EditAction::CopyUsername => copy(t("field.username"), &draft.username),
         EditAction::CopyPassword => copy(t("field.password"), &draft.password),
         _ => Some(not_yet()),
@@ -197,7 +288,7 @@ fn history(item: &VaultItem, index: usize) -> Option<PaneAsk> {
     Some(PaneAsk::Copy(t("field.password").to_string(), entry.password))
 }
 
-fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &mut PaneMode) -> Option<PaneAsk> {
+pub(crate) fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &mut PaneMode) -> Option<PaneAsk> {
     let login = item.login.as_ref();
     let card = item.card.as_ref();
     let secret = |label: &str, value: Option<&Zeroizing<String>>| copy(label, value.map_or("", |v| v.as_str()));
@@ -235,6 +326,15 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
         DetailAction::Delete => Some(PaneAsk::Delete),
         DetailAction::AddTotp => Some(PaneAsk::AddTotp),
         DetailAction::SendRecord => Some(PaneAsk::Send),
+        // Where to click: the filling itself is the shortcut's.
+        DetailAction::Fill => Some(PaneAsk::Note(detail::fill_toast(item))),
+        DetailAction::ShowFolder(id) => Some(PaneAsk::Folder(id)),
+        DetailAction::RemoveAppMatch => Some(PaneAsk::Save(without_app_match(item))),
+        DetailAction::Clone => {
+            let mut draft = edit_draft(item);
+            draft.name = tf("vault.clone_name", &[("name", &item.name)]);
+            Some(PaneAsk::Clone(Box::new(draft)))
+        }
         DetailAction::ShareRecord
         | DetailAction::StopSharing(_)
         | DetailAction::CancelStopSharing

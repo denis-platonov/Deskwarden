@@ -38,6 +38,7 @@ use crate::language::on_mac;
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::people::{People, PersonStep};
+use crate::rehearsal::TryOut;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
@@ -100,6 +101,8 @@ pub struct VaultScreen {
     pub sends: SharedSends,
     /// The people items are shared with, and who shares theirs.
     pub people: People,
+    /// A sequence being tried out with made-up words.
+    pub trying: Option<TryOut>,
     /// Password health, and the breach scan.
     pub health: Health,
     /// The import wizard, and an export under way.
@@ -184,6 +187,8 @@ pub enum VaultAsk {
     Open(String),
     /// Say this, briefly.
     Note(String),
+    /// Type this sequence with made-up words.
+    TryOut(String),
 }
 
 impl OpenItem {
@@ -238,6 +243,7 @@ impl VaultScreen {
             emptying: None,
             sends: SharedSends::default(),
             people: People::default(),
+            trying: None,
             health: Health::default(),
             transfer: Transfer::default(),
         }
@@ -262,7 +268,7 @@ impl VaultScreen {
     pub fn form(&mut self) -> Option<&mut EditDraft> {
         match (&mut self.adding, &mut self.open) {
             (Some(new), _) => Some(&mut new.draft),
-            (None, Some(OpenItem { mode: PaneMode::Edit(draft), .. })) => Some(draft),
+            (None, Some(OpenItem { mode: PaneMode::Edit(draft) | PaneMode::Sequence(_, Some(draft)), .. })) => Some(draft),
             _ => None,
         }
     }
@@ -442,7 +448,7 @@ impl VaultScreen {
             let now = find(&self.vault, &open.id);
             // A form being filled in is not thrown away by a sync: its save
             // writes over whatever the server had.
-            let editing = matches!(open.mode, PaneMode::Edit(_)) && now.is_some();
+            let editing = !matches!(open.mode, PaneMode::Read) && now.is_some();
             if !editing && now.map(as_json) != before {
                 self.open = now.map(OpenItem::new);
             }
@@ -536,7 +542,8 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = choosing || v.people.is_asking() || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
+    let building = v.open.as_ref().is_some_and(|o| matches!(o.mode, PaneMode::Sequence(..)));
+    let asking = choosing || building || v.trying.is_some() || v.people.is_asking() || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
         || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
     // A form answers Esc itself: it asks before throwing anything away.
     let in_form = !v.on_page() && v.query.is_empty() && v.form().is_some();
@@ -1221,6 +1228,7 @@ fn draw_pane(
             }
             PaneAsk::Copy(label, value) => Some(VaultAsk::Copy(label, value)),
             PaneAsk::Note(words) => Some(VaultAsk::Note(words)),
+            PaneAsk::TryOut(sequence) => Some(VaultAsk::TryOut(sequence)),
             _ => None,
         };
     }
@@ -1277,13 +1285,13 @@ fn draw_pane(
     let parts = PaneParts {
         folders: &v.vault.folders,
         vault: &v.vault.items,
-        apps: &mut v.apps,
         breaches: &mut v.breaches,
         icon: picture.as_ref(),
         settings,
         people: share_ui::people_sharing(&v.people.pane, true, item, &lines),
+        trying: v.trying.is_some(),
     };
-    let asked = ui.push_id(pane::id_for(item), |ui| pane::draw(ui, item, &mut open.mode, &mut open.shown, parts)).inner;
+    let asked = ui.push_id(pane::id_for(item), |ui| pane::draw(ui, item, &mut open.mode, &mut open.shown, &mut v.apps, parts)).inner;
     match asked? {
         PaneAsk::Close => {
             v.open = None;
@@ -1314,6 +1322,17 @@ fn draw_pane(
             // Letting someone back in may want the master password first.
             open.then_let_in = v.people.press(action, item, &v.vault.items);
             open.guarded = open.then_let_in.is_some();
+            None
+        }
+        PaneAsk::TryOut(sequence) => Some(VaultAsk::TryOut(sequence)),
+        PaneAsk::Clone(draft) => {
+            v.open = None;
+            v.adding = Some(ItemBeingMade { draft, saving: false });
+            None
+        }
+        PaneAsk::Folder(id) => {
+            v.filter = ListFilter::Folder(id);
+            v.query.clear();
             None
         }
         PaneAsk::Open(url) => Some(VaultAsk::Open(url)),
