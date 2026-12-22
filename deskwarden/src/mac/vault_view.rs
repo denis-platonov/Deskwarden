@@ -17,9 +17,10 @@ use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
 use deskwarden_ui::vault_window::detail_edit::EditDraft;
 use deskwarden_ui::vault_window::item_list::{self, ItemListAction};
 use deskwarden_ui::vault_window::new_item_modal::{self, ChooserAnswer};
+use deskwarden_ui::vault_window::share_ui;
 use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
 use deskwarden_ui::vault_window::record_ui::{self, CollisionChoice, RecordImport, RecordUiAction};
-use deskwarden_ui::vault_window::sidebar::OutOfVault;
+use deskwarden_ui::vault_window::sidebar::{received_row_label, OutOfVault};
 use deskwarden_ui::vault_window::trash_modal::{self, EmptyTrashAnswer};
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
@@ -36,6 +37,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::language::on_mac;
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
+use crate::people::{People, PersonStep};
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
@@ -96,6 +98,8 @@ pub struct VaultScreen {
     pub emptying: Option<Vec<String>>,
     /// The Sends: the Shared page and the composer.
     pub sends: SharedSends,
+    /// The people items are shared with, and who shares theirs.
+    pub people: People,
     /// Password health, and the breach scan.
     pub health: Health,
     /// The import wizard, and an export under way.
@@ -134,6 +138,8 @@ pub struct OpenItem {
     /// Its edit form is what was asked for, and opens once the master
     /// password has been given.
     pub then_edit: bool,
+    /// This is what was asked for instead, and is done then.
+    pub then_let_in: Option<PersonStep>,
 }
 
 impl Drop for OpenItem {
@@ -196,6 +202,7 @@ impl OpenItem {
             scan: Scan::default(),
             code_write: false,
             then_edit: false,
+            then_let_in: None,
         }
     }
 
@@ -230,6 +237,7 @@ impl VaultScreen {
             deleting: false,
             emptying: None,
             sends: SharedSends::default(),
+            people: People::default(),
             health: Health::default(),
             transfer: Transfer::default(),
         }
@@ -358,11 +366,11 @@ impl VaultScreen {
 
     /// Shows the Shared page, as the rail's row does. The window reads the
     /// Sends from the server.
-    pub fn show_shared(&mut self) {
+    pub fn show_shared(&mut self, received: bool) {
         self.leave_page();
         self.sends.composer = None;
         self.query.clear();
-        self.sends.screen = Some(SharedScreen::default());
+        self.sends.screen = Some(SharedScreen::showing(received));
     }
 
     /// What the Trash holds now. An open item that is in neither the Trash
@@ -528,7 +536,7 @@ pub fn draw(
         v.settings = Some(SettingsScreen::over(settings));
     }
     // The question being asked has the keyboard: its own Esc is its Cancel.
-    let asking = choosing || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
+    let asking = choosing || v.people.is_asking() || v.transfer.wizard.is_some() || v.emptying.is_some() || v.choosing_kind || v.received.is_some()
         || v.delete.is_some() || v.sends.composer.is_some() || v.open.as_ref().is_some_and(|o| o.totp.is_some());
     // A form answers Esc itself: it asks before throwing anything away.
     let in_form = !v.on_page() && v.query.is_empty() && v.form().is_some();
@@ -597,7 +605,9 @@ pub fn draw(
         }
     } else if v.sends.screen.is_some() {
         let mut asked = None;
-        part(list.union(pane), &mut |ui| asked = shared_view::draw_page(ui, &mut v.sends, &v.vault.items));
+        part(list.union(pane), &mut |ui| {
+            asked = shared_view::draw_page(ui, &mut v.sends, &mut v.people, &v.vault.items, v.trash.as_deref().unwrap_or_default());
+        });
         if let Some(asked) = asked.and_then(|a| shared_ask(v, a)) {
             ask = Some(asked);
         }
@@ -648,8 +658,12 @@ pub fn draw(
     if let Some(asked) = draw_add_code(ui.ctx(), v) {
         ask = Some(asked);
     }
-    let composed = shared_view::draw_composer(ui.ctx(), &mut v.sends, &v.vault.items, &v.vault.folders, settings.advanced_sharing);
+    let advanced = settings.advanced_sharing;
+    let composed = shared_view::draw_composer(ui.ctx(), &mut v.sends, &v.vault.items, &v.vault.folders, advanced, &mut v.people);
     if let Some(asked) = composed.and_then(|a| shared_ask(v, a)) {
+        ask = Some(asked);
+    }
+    if let Some(asked) = draw_people(ui, v) {
         ask = Some(asked);
     }
     toast::paint(ui.ctx());
@@ -700,6 +714,26 @@ fn draw_received(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
         }
         _ => None,
     }
+}
+
+/// What is being asked about sharing, over everything else, and what the last
+/// answer came to.
+fn draw_people(ui: &mut Ui, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let mut ask = None;
+    let (asked, forget) = v.people.draw(ui.ctx(), &v.vault.items, &v.vault.folders, v.sends.history());
+    if let Some(email) = forget {
+        if v.people.forget(&email, v.sends.ids().as_deref(), &v.vault.items, v.sends.history(), true) {
+            v.sends.forget(&email);
+        }
+    }
+    if let Some((email, links)) = v.people.keep_up(ui.input(|i| i.time)) {
+        v.sends.forget(&email);
+        if links {
+            ask = Some(VaultAsk::Sends(SendStep::Read));
+        }
+    }
+    share_ui::draw_share_toast(ui, ui.max_rect(), None, &v.people.pane);
+    asked.copy.map(|(label, value)| VaultAsk::Copy(label, value)).or(ask)
 }
 
 /// The question before the Trash is emptied, while it is open.
@@ -920,13 +954,25 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings, findings: us
                 }
             }
             // The links sent from this account, read again each time.
+            let shared = v.people.shared(&v.vault.items, v.trash.as_deref().unwrap_or_default(), v.sends.history()).len();
             let count = match &v.sends.listed {
-                Some(Ok(sends)) => Some(sends.len().to_string()),
+                Some(Ok(sends)) => Some((sends.len() + shared).to_string()),
                 _ => None,
             };
-            let on = v.sends.screen.is_some();
+            let on = v.sends.screen.as_ref().is_some_and(|s| !s.received);
             if nav::row(ui, glyph::SHARED, t("sidebar.sends"), count.as_deref(), on, width, 0.0, nav::ROW_HEIGHT).clicked() {
-                v.show_shared();
+                v.show_shared(false);
+                asked = Some(VaultAsk::Sends(SendStep::Read));
+            }
+            let count = v.people.received(&v.vault.items).len().to_string();
+            let on = v.sends.screen.as_ref().is_some_and(|s| s.received);
+            let row = nav::row(ui, glyph::RECEIVED, received_row_label(), Some(&count), on, width, 0.0, nav::ROW_HEIGHT);
+            if v.people.is_waiting() {
+                let at = pos2(row.rect.left() + 6.0, row.rect.center().y);
+                ui.painter().circle_filled(at, 3.0, palette(ui.ctx()).blue_bright);
+            }
+            if row.clicked() {
+                v.show_shared(true);
                 asked = Some(VaultAsk::Sends(SendStep::Read));
             }
             let (label, count, on) = (password_health::health_row_label(), findings.to_string(), v.health.shown);
@@ -1215,7 +1261,8 @@ fn draw_pane(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 close = header(ui, item, folder.map(|f| f.name.as_str()), picture.as_ref());
                 ui.add_space(20.0);
-                if let Some(password) = guard(ui, open, t("mac.show_item")) {
+                let go = open.then_let_in.as_ref().map_or(t("mac.show_item"), PersonStep::label);
+                if let Some(password) = guard(ui, open, go) {
                     ask = Some(VaultAsk::Check(open.id.clone(), password));
                 }
             });
@@ -1225,6 +1272,8 @@ fn draw_pane(
         }
         return ask;
     }
+    share_ui::route_stray_notice(&mut v.people.pane, &item.id, ui.input(|i| i.time));
+    let lines = v.people.lines(item, v.sends.history());
     let parts = PaneParts {
         folders: &v.vault.folders,
         vault: &v.vault.items,
@@ -1232,6 +1281,7 @@ fn draw_pane(
         breaches: &mut v.breaches,
         icon: picture.as_ref(),
         settings,
+        people: share_ui::people_sharing(&v.people.pane, true, item, &lines),
     };
     let asked = ui.push_id(pane::id_for(item), |ui| pane::draw(ui, item, &mut open.mode, &mut open.shown, parts)).inner;
     match asked? {
@@ -1258,6 +1308,12 @@ fn draw_pane(
             if item.login.is_some() && may_edit(item) {
                 open.totp = Some(TotpForm::opening(&item.id, &item.name, totp_form::item_has_code(item)));
             }
+            None
+        }
+        PaneAsk::Sharing(action) => {
+            // Letting someone back in may want the master password first.
+            open.then_let_in = v.people.press(action, item, &v.vault.items);
+            open.guarded = open.then_let_in.is_some();
             None
         }
         PaneAsk::Open(url) => Some(VaultAsk::Open(url)),

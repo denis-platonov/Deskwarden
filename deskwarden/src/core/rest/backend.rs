@@ -1858,8 +1858,8 @@ pub(crate) fn crypto_error(e: CryptoError) -> VaultError {
 pub mod tests {
     pub use super::fixtures::*;
     use super::*;
-    use crate::rest::crypto::tests::{key_from_64, seal};
-    use crate::rest::crypto::{Kdf, SymmetricKey, master_key};
+    use crate::rest::crypto::tests::seal;
+    use crate::rest::crypto::{Kdf, master_key};
     use crate::vault_bridge::{PassphraseRecipe, PasswordRecipe};
 
     /// **A backend's own Sends**: listed, made, revoked and extended on the
@@ -1916,22 +1916,6 @@ pub mod tests {
         assert!(!document.contains("A live item"), "an item's name can be read in the export");
     }
 
-    /// The organisation key OpenSSL's fixture ciphertext actually contains --
-    /// the 64 bytes `00 01 .. 3f`.
-    ///
-    /// Not transcribed here as a value: it is the plaintext of
-    /// [`crate::rest::crypto::tests::ORG_KEY_WRAPPED_OAEP_SHA1`], which
-    /// `rest::sync` asserts against, so this function and that constant have
-    /// to agree or the RSA unwrap in
-    /// `an_organisation_joined_since_the_last_sync_re_derives_the_keys_rather_than_failing`
-    /// produces something else and the cipher below does not decrypt.
-    fn org_key() -> SymmetricKey {
-        let mut bytes = [0u8; 64];
-        for (i, b) in bytes.iter_mut().enumerate() {
-            *b = u8::try_from(i).expect("under 64");
-        }
-        key_from_64(&bytes)
-    }
 
     /// [`sync_body`]'s account after it has joined one organisation.
     ///
@@ -4095,99 +4079,6 @@ pub mod tests {
             assert!(!text.contains("AT-1") && !text.contains("RT-1"), "{text}");
         }
     }
-
-    // ---- personal-sharing fixtures, shared with `rest::sharing`'s tests ----
-
-    pub const FIXTURE_EMAIL: &str = EMAIL;
-    /// The fixture account's own sharing org: owned, named for the fixture
-    /// email, its key the bytes 0..63 that OpenSSL wrapped to the fixture key.
-    pub fn sharing_org_row() -> serde_json::Value {
-        serde_json::json!({
-            "id": FIXTURE_ORG,
-            "name": format!("Shared by {EMAIL}"),
-            "role": "owner",
-            "type": 0,
-            "status": 2,
-            "enabled": true,
-            "key": format!(
-                "4.{}",
-                crate::rest::crypto::tests::base64(&crate::rest::crypto::tests::hex(
-                    crate::rest::crypto::tests::ORG_KEY_WRAPPED_OAEP_SHA1
-                ))
-            )
-        })
-    }
-
-    /// A personal cipher in the fixture vault's shape.
-    pub fn personal_cipher(id: &str, name: &str) -> serde_json::Value {
-        cipher(id, name, &serde_json::json!({}))
-    }
-
-    /// A cipher in the fixture sharing org, filed in `collections`.
-    pub fn shared_cipher(id: &str, name: &str, collections: &[&str]) -> serde_json::Value {
-        let key = org_key();
-        serde_json::json!({
-            "object": "cipherDetails",
-            "id": id,
-            "type": 1,
-            "organizationId": FIXTURE_ORG,
-            "collectionIds": collections,
-            "key": null,
-            "creationDate": "2024-01-01T00:00:00.000000Z",
-            "revisionDate": "2024-02-02T00:00:00.000000Z",
-            "deletedDate": null,
-            "archivedDate": null,
-            "favorite": false,
-            "folderId": null,
-            "reprompt": 0,
-            "name": seal(&key, name.as_bytes()),
-            "fields": [],
-            "login": {
-                "username": seal(&key, b"u@example.com"),
-                "password": seal(&key, b"shared"),
-                "uris": []
-            }
-        })
-    }
-
-    pub fn fixture_org_key() -> SymmetricKey {
-        org_key()
-    }
-
-    /// The key every fixture cipher without its own key is sealed under.
-    pub fn fixture_user_key() -> SymmetricKey {
-        user_key()
-    }
-
-    /// An org key pair without generating one: the OpenSSL fixture key,
-    /// its private half under `org`. RSA-2048 generation is seconds in a
-    /// debug build and is tested once, in `crypto`.
-    pub fn fixture_key_pair(
-        org: &SymmetricKey,
-    ) -> Result<(String, crate::rest::crypto::EncString), CryptoError> {
-        let private = crate::rest::crypto::fixtures::hex(crate::rest::crypto::fixtures::ORG_KEY_PRIVATE_PKCS8_DER);
-        let public = crate::rest::crypto::public_key_of(&private)?;
-        Ok((crate::rest::crypto::tests::base64(&public), crate::rest::crypto::encrypt(org, &private)?))
-    }
-
-    /// A person collection of the fixture org: the email under the org key.
-    pub fn person_collection(id: &str, email: &str) -> serde_json::Value {
-        serde_json::json!({ "id": id, "organizationId": FIXTURE_ORG, "name": seal(&org_key(), email.as_bytes()), "object": "collection" })
-    }
-
-    /// One `/users?includeCollections=true` row; read-only on every collection.
-    pub fn roster_row(ou: &str, user_id: Option<&str>, email: &str, status: i64, collections: &[&str]) -> serde_json::Value {
-        serde_json::json!({
-            "object": "organizationUserUserDetails",
-            "id": ou,
-            "userId": user_id,
-            "email": email,
-            "type": if user_id == Some(FIXTURE_USER_ID) { 0 } else { 2 },
-            "status": status,
-            "collections": collections.iter().map(|c| serde_json::json!({ "id": c, "readOnly": true, "hidePasswords": false, "manage": false })).collect::<Vec<_>>(),
-            "invitationExpirationDate": null
-        })
-    }
 }
 
 /// **The fixture vault, the fixture login and the backends built on them**:
@@ -4452,5 +4343,154 @@ pub mod fixtures {
             "organizations": organizations.clone(),
             "organizationsNew": organizations,
         })
+    }
+
+    // ---- personal sharing ----
+
+    /// The organisation key OpenSSL's fixture ciphertext actually contains --
+    /// the 64 bytes `00 01 .. 3f`.
+    ///
+    /// Not transcribed here as a value: it is the plaintext of
+    /// [`crate::rest::crypto::tests::ORG_KEY_WRAPPED_OAEP_SHA1`], which
+    /// `rest::sync` asserts against, so this function and that constant have
+    /// to agree or the RSA unwrap in
+    /// `an_organisation_joined_since_the_last_sync_re_derives_the_keys_rather_than_failing`
+    /// produces something else and the cipher below does not decrypt.
+    pub fn org_key() -> SymmetricKey {
+        let mut bytes = [0u8; 64];
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = u8::try_from(i).expect("under 64");
+        }
+        key_from_64(&bytes)
+    }
+
+    pub const FIXTURE_EMAIL: &str = EMAIL;
+    /// The fixture account's own sharing org: owned, named for the fixture
+    /// email, its key the bytes 0..63 that OpenSSL wrapped to the fixture key.
+    pub fn sharing_org_row() -> serde_json::Value {
+        serde_json::json!({
+            "id": FIXTURE_ORG,
+            "name": format!("Shared by {EMAIL}"),
+            "role": "owner",
+            "type": 0,
+            "status": 2,
+            "enabled": true,
+            "key": format!(
+                "4.{}",
+                crate::rest::crypto::fixtures::base64(&crate::rest::crypto::fixtures::hex(
+                    crate::rest::crypto::fixtures::ORG_KEY_WRAPPED_OAEP_SHA1
+                ))
+            )
+        })
+    }
+
+    /// A personal cipher in the fixture vault's shape.
+    pub fn personal_cipher(id: &str, name: &str) -> serde_json::Value {
+        cipher(id, name, &serde_json::json!({}))
+    }
+
+    /// A cipher in the fixture sharing org, filed in `collections`.
+    pub fn shared_cipher(id: &str, name: &str, collections: &[&str]) -> serde_json::Value {
+        let key = org_key();
+        serde_json::json!({
+            "object": "cipherDetails",
+            "id": id,
+            "type": 1,
+            "organizationId": FIXTURE_ORG,
+            "collectionIds": collections,
+            "key": null,
+            "creationDate": "2024-01-01T00:00:00.000000Z",
+            "revisionDate": "2024-02-02T00:00:00.000000Z",
+            "deletedDate": null,
+            "archivedDate": null,
+            "favorite": false,
+            "folderId": null,
+            "reprompt": 0,
+            "name": seal(&key, name.as_bytes()),
+            "fields": [],
+            "login": {
+                "username": seal(&key, b"u@example.com"),
+                "password": seal(&key, b"shared"),
+                "uris": []
+            }
+        })
+    }
+
+    pub fn fixture_org_key() -> SymmetricKey {
+        org_key()
+    }
+
+    /// The key every fixture cipher without its own key is sealed under.
+    pub fn fixture_user_key() -> SymmetricKey {
+        user_key()
+    }
+
+    /// An org key pair without generating one: the OpenSSL fixture key,
+    /// its private half under `org`. RSA-2048 generation is seconds in a
+    /// debug build and is tested once, in `crypto`.
+    pub fn fixture_key_pair(
+        org: &SymmetricKey,
+    ) -> Result<(String, crate::rest::crypto::EncString), CryptoError> {
+        let private = crate::rest::crypto::fixtures::hex(crate::rest::crypto::fixtures::ORG_KEY_PRIVATE_PKCS8_DER);
+        let public = crate::rest::crypto::public_key_of(&private)?;
+        Ok((crate::rest::crypto::fixtures::base64(&public), crate::rest::crypto::encrypt(org, &private)?))
+    }
+
+    /// A person collection of the fixture org: the email under the org key.
+    pub fn person_collection(id: &str, email: &str) -> serde_json::Value {
+        serde_json::json!({ "id": id, "organizationId": FIXTURE_ORG, "name": seal(&org_key(), email.as_bytes()), "object": "collection" })
+    }
+
+    /// One `/users?includeCollections=true` row; read-only on every collection.
+    pub fn roster_row(ou: &str, user_id: Option<&str>, email: &str, status: i64, collections: &[&str]) -> serde_json::Value {
+        serde_json::json!({
+            "object": "organizationUserUserDetails",
+            "id": ou,
+            "userId": user_id,
+            "email": email,
+            "type": if user_id == Some(FIXTURE_USER_ID) { 0 } else { 2 },
+            "status": status,
+            "collections": collections.iter().map(|c| serde_json::json!({ "id": c, "readOnly": true, "hidePasswords": false, "manage": false })).collect::<Vec<_>>(),
+            "invitationExpirationDate": null
+        })
+    }
+
+    /// `server` answers for an account that has `own`, shares "Acme VPN"
+    /// (`s1`) with Bob, knows Anna, and may read "Their Wi-Fi" (`r1`), which
+    /// Dan shares. `state` is the file the engine is to be set up with.
+    pub fn shares_both_ways(server: &mut crate::test_http::MockServer, state: &std::path::Path, own: Vec<serde_json::Value>) {
+        crate::sharing_state::update(state, |s| {
+            let me = s.account_mut(FIXTURE_USER_ID);
+            me.sharing_org_id = Some(FIXTURE_ORG.into());
+            me.sharing_org_created = true;
+        })
+        .expect("the sharing state is written");
+        let mut dans = sharing_org_row();
+        for (field, value) in [("id", "org-dan"), ("name", "Shared by dan@example.com"), ("role", "user")] {
+            dans[field] = value.into();
+        }
+        dans["type"] = 2.into();
+        let mut received = shared_cipher("r1", "Their Wi-Fi", &["c-me"]);
+        received["organizationId"] = "org-dan".into();
+        let collections = [person_collection("c-bob", "bob@example.com"), person_collection("c-anna", "anna@example.com")];
+        let profile = sharing_profile(serde_json::json!([sharing_org_row(), dans]));
+        let mut vault: serde_json::Value = serde_json::from_str(&sync_body()).expect("the fixture sync");
+        vault["profile"] = profile.clone();
+        vault["collections"] = serde_json::json!(collections);
+        vault["ciphers"] = own.into_iter().chain([shared_cipher("s1", "Acme VPN", &["c-bob"]), received]).collect();
+        let roster = [
+            roster_row(FIXTURE_USER_ID, Some(FIXTURE_USER_ID), EMAIL, 2, &[]),
+            roster_row("anna-id", Some("anna-id"), "anna@example.com", 2, &["c-anna"]),
+            roster_row("bob-id", Some("bob-id"), "bob@example.com", 2, &["c-bob"]),
+        ];
+        for (path, body) in [
+            ("/api/sync?excludeDomains=true".to_string(), vault),
+            ("/api/accounts/profile".to_string(), profile),
+            ("/api/ciphers/s1".to_string(), shared_cipher("s1", "Acme VPN", &["c-bob"])),
+            (format!("/api/organizations/{FIXTURE_ORG}/collections"), serde_json::json!({ "data": collections })),
+            (format!("/api/organizations/{FIXTURE_ORG}/users?includeCollections=true"), serde_json::json!({ "data": roster })),
+        ] {
+            server.mock("GET", path.as_str()).with_body(body.to_string()).expect_at_least(0).create();
+        }
     }
 }

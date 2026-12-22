@@ -46,7 +46,10 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5h2-new-login", None),
     ("5h3-new-card", None),
     ("5i-share", Some("GitHub")),
+    ("5i2-shared-item", Some("Acme VPN")),
+    ("5i3-share-with-someone", Some("Acme VPN")),
     ("5j-shared", None),
+    ("5j2-shared-with-me", None),
     ("5k-health", None),
     ("5l-import-export", None),
     ("5m-import", None),
@@ -54,7 +57,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("6-locked", None),
 ];
 
-fn vault() -> MockServer {
+fn vault(sharing: &std::path::Path) -> MockServer {
     let (mut server, _) = fixtures::signed_in_with_no_sync_route();
     let login = |id: &str, name: &str, user: &str, uri: &str, reprompt: u8, favorite: bool| {
         cipher(
@@ -73,8 +76,7 @@ fn vault() -> MockServer {
             }),
         )
     };
-    let mut body: serde_json::Value = serde_json::from_str(&fixtures::sync_body()).expect("the fixture sync");
-    body["ciphers"] = json!([
+    let own = vec![
         login("1", "GitHub", "ann@example.com", "https://github.com", 0, true),
         login("2", "Bank", "ann.lee", "https://bank.example", 1, false),
         login("3", "Почта", "ann@example.com", "https://mail.example", 0, false),
@@ -91,8 +93,8 @@ fn vault() -> MockServer {
             "secureNote": { "type": 0 }
         })),
         cipher("7", "Old router", &json!({ "reprompt": 0, "deletedDate": "2026-12-01T09:30:00.000000Z" })),
-    ]);
-    server.mock("GET", "/api/sync?excludeDomains=true").with_body(body.to_string()).expect_at_least(0).create();
+    ];
+    fixtures::shares_both_ways(&mut server, sharing, own);
     let sends = json!({ "data": [
         fixtures::send_row("s1", "GitHub", "2027-01-14T09:00:00.000Z"),
         fixtures::send_row("s2", "Wi-Fi at home", "2026-12-24T18:00:00.000Z"),
@@ -279,6 +281,10 @@ impl Demo {
                 self.window.open_item(item);
                 self.window.share_open_item();
             }
+            Some(("5i3-share-with-someone", Some(item))) => {
+                self.window.open_item(item);
+                self.window.share_open_item_with_someone();
+            }
             Some((_, Some(item))) => self.window.open_item(item),
             Some(("5c-settings", _)) => self.window.open_settings(Page::General),
             Some(("5c2-shortcuts", _)) => self.window.open_settings(Page::Shortcuts),
@@ -302,6 +308,7 @@ impl Demo {
             Some(("5h2-new-login", _)) => self.window.start_new(ItemKind::Login),
             Some(("5h3-new-card", _)) => self.window.start_new(ItemKind::Card),
             Some(("5j-shared", _)) => self.window.show_shared(),
+            Some(("5j2-shared-with-me", _)) => self.window.show_received(),
             Some(("5k-health", _)) => self.window.show_health(),
             Some(("5l-import-export", _)) => self.window.open_settings(Page::ImportExport),
             Some(("5m-import", _)) => self.window.open_import(),
@@ -393,8 +400,12 @@ fn main() -> eframe::Result {
             let ctx = cc.egui_ctx.clone();
             let desktop = Desktop::system(move || ctx.request_repaint());
             println!("opens at login: {:?}", desktop.as_ref().map(|d| d.at_login));
-            let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch).on_desktop(desktop);
-            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2] }))
+            // Its own files, new each time: sharing keeps some.
+            let files = std::env::temp_dir().join(format!("deskwarden-demo-{}", std::process::id()));
+            std::fs::create_dir_all(&files).expect("the demo's files");
+            let server = vault(&files.join("sharing_state.json"));
+            let window = MacWindow::new(&cc.egui_ctx, Some(files.join("remembered.json")), Clip::system(), touch).on_desktop(desktop);
+            Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2] }))
         }),
     )
 }

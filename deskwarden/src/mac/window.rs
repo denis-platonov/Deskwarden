@@ -24,6 +24,8 @@ use deskwarden_ui::breach_scan::{self, ScanWith};
 use deskwarden_ui::card_mark::{install_logo_policy, LogoPolicy};
 use deskwarden_ui::kit::{select, splash, toast, tokens};
 use deskwarden_ui::settings_screen::Page;
+use deskwarden_ui::vault_window::detail::DetailAction;
+use deskwarden_ui::vault_window::share_ui::SharingReport;
 use eframe::egui::{self, Ui, ViewportCommand};
 use zeroize::Zeroizing;
 
@@ -130,7 +132,7 @@ impl MacWindow {
         let offer = offer(&touch, &remembered);
         let (waker, icon_waker, dialog_waker, code_waker) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone());
         let mut window = Self {
-            worker: Worker::start(touch.clone(), move || waker.request_repaint()),
+            worker: Worker::start(touch.clone(), crate::people::setup(store.as_deref()), move || waker.request_repaint()),
             icons: SiteIcons::start(move || icon_waker.request_repaint()),
             clip,
             screen: MacScreen::SignIn(SignInForm::starting_with(&remembered, offer, None)),
@@ -356,7 +358,7 @@ impl MacWindow {
     /// Shows the Shared page, as the rail's row does.
     pub fn show_shared(&mut self) {
         if let MacScreen::Vault(v) = &mut self.screen {
-            v.show_shared();
+            v.show_shared(false);
             v.sync = Sync::Busy;
             self.worker.ask(WorkerAsk::Sends(crate::session::SendStep::Read));
         }
@@ -382,6 +384,22 @@ impl MacWindow {
             if let Some(item) = v.open.as_ref().and_then(|o| v.vault.items.iter().find(|i| i.id == o.id)) {
                 v.sends.compose(item);
             }
+        }
+    }
+
+    /// Opens the dialog that shares the open item with someone.
+    pub fn share_open_item_with_someone(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            if let Some(item) = v.open.as_ref().and_then(|o| v.vault.items.iter().find(|i| i.id == o.id)) {
+                let _ = v.people.press(DetailAction::ShareRecord, item, &v.vault.items);
+            }
+        }
+    }
+
+    /// Shows what is shared with this account, as the rail's row does.
+    pub fn show_received(&mut self) {
+        if let MacScreen::Vault(v) = &mut self.screen {
+            v.show_shared(true);
         }
     }
 
@@ -784,6 +802,23 @@ impl MacWindow {
                 v.sync = Sync::Done;
                 v.trouble = None;
                 v.replace(vault);
+                // Who shares what may have changed with it.
+                v.people.pane.invalidate();
+            }
+            (WorkerTold::People { report, vault }, MacScreen::Vault(v)) => {
+                let read_only = matches!(report, SharingReport::View(_) | SharingReport::Fingerprint { .. });
+                if let Some((old, new)) = v.people.hear(report) {
+                    // The record came home under another id, and stays open.
+                    if let Some(open) = v.open.as_mut().filter(|o| o.id == old) {
+                        open.id = new;
+                    }
+                }
+                if let Some(vault) = vault {
+                    v.replace(vault);
+                }
+                if !read_only {
+                    v.sends.read_history_again();
+                }
             }
             (WorkerTold::RefreshFailed(why), MacScreen::Vault(v)) => {
                 v.sync = Sync::Failed;
@@ -806,6 +841,9 @@ impl MacWindow {
                     open.guarded = !right;
                     open.trouble =
                         (!right).then(|| t("login.err_bad_master_password").to_string());
+                    if let Some(step) = open.then_let_in.take_if(|_| right) {
+                        v.people.go(&open.id, step);
+                    }
                     if right && open.then_edit {
                         if let Some(item) = v.vault.items.iter().find(|i| i.id == open.id) {
                             open.edit(item);
@@ -1111,6 +1149,9 @@ impl MacWindow {
                     None => {}
                 }
                 if let MacScreen::Vault(v) = &mut self.screen {
+                    for step in v.people.take_steps() {
+                        self.worker.ask(WorkerAsk::People(step));
+                    }
                     match v.transfer.draw(ui.ctx(), &v.vault.items, &self.dialogs) {
                         Some(TransferAsk::Import(job)) => self.worker.ask(WorkerAsk::Import(job)),
                         Some(TransferAsk::Export(to)) => {
@@ -1191,6 +1232,8 @@ impl eframe::App for MacWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::people::PersonStep;
+    use serde_json::json;
     use crate::vault_view::OpenItem;
     use crate::clip::tests::{over, TestBoard};
     use crate::session::tests::{vault_server, PASSWORD};
@@ -1202,7 +1245,7 @@ mod tests {
     use deskwarden_core::rest::notifications;
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
-    use deskwarden_ui::vault_window::record_ui;
+    use deskwarden_ui::vault_window::{record_ui, share_ui};
     use egui::{Modifiers, Pos2, Rect, Shape};
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
@@ -3046,5 +3089,147 @@ mod tests {
         idle(&mut run);
         purge.assert();
         assert!(!run.sees(t("trash.title")));
+    }
+
+    /// A window over an account that shares "Acme VPN" with Bob, knows Anna,
+    /// and may read "Their Wi-Fi", which someone else shares. Its files are in
+    /// the folder.
+    fn sharing(tag: &str) -> (TestWindow, ScratchDir) {
+        let dir = ScratchDir::new(tag);
+        let mut run = TestWindow::locked_with(&[open_one()], TouchId::system(None), Some(dir.join("remembered.json")));
+        fixtures::shares_both_ways(&mut run._server, &dir.join("sharing_state.json"), vec![open_one()]);
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.people.pane.view.as_ref().is_some_and(|view| view.available)));
+        (run, dir)
+    }
+
+    fn vault_mut(run: &mut TestWindow) -> &mut VaultScreen {
+        let MacScreen::Vault(v) = &mut run.window.screen else { panic!("locked") };
+        v
+    }
+
+    /// Presses `action` on the open item's SHARING card.
+    fn press_sharing(run: &mut TestWindow, action: DetailAction) -> Option<PersonStep> {
+        let v = vault_mut(run);
+        let id = v.open.as_ref().expect("an open item").id.clone();
+        let item = v.vault.items.iter().find(|i| i.id == id).expect("in the vault").clone();
+        v.people.press(action, &item, &v.vault.items)
+    }
+
+    #[test]
+    fn a_record_is_shared_with_someone_from_its_dialog() {
+        use deskwarden_core::test_http::Matcher;
+        let (mut run, dir) = sharing("mac-share");
+        let took = run
+            ._server
+            .mock("PUT", "/api/ciphers/s1/collections")
+            .match_body(Matcher::Json(json!({ "collectionIds": ["c-bob", "c-anna"] })))
+            .with_body(fixtures::shared_cipher("s1", "Acme VPN", &["c-bob", "c-anna"]).to_string())
+            .expect(1)
+            .create();
+        run.click("Acme VPN");
+        assert!(run.sees("bob@example.com"), "the card does not say who has it: {:?}", run.frame(vec![]));
+        assert_eq!(press_sharing(&mut run, DetailAction::ShareRecord), None);
+        run.settle();
+        type_text(&mut run, "anna@example.com");
+        run.click(share_ui::share_button());
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.people.pane.toast.is_some()));
+        took.assert();
+        assert!(vault_mut(&mut run).people.pane.dialog.is_none(), "the dialog stayed up over a share that worked");
+        let kept = deskwarden_core::sent_history::SentHistory::load(&dir.join("sent_history.json"));
+        assert_eq!(kept.entries.iter().map(|e| e.recipient.as_str()).collect::<Vec<_>>(), ["anna@example.com"]);
+        assert_eq!(vault_mut(&mut run).sends.history().entries.len(), 1, "the window does not know whom it shared with");
+    }
+
+    #[test]
+    fn a_refused_share_says_so_in_the_dialog_and_a_refused_stop_on_the_card() {
+        let (mut run, _dir) = sharing("mac-share-refused");
+        run._server.mock("PUT", "/api/ciphers/s1/collections").with_status(500).create();
+        run.click("Acme VPN");
+        press_sharing(&mut run, DetailAction::ShareRecord);
+        run.settle();
+        type_text(&mut run, "anna@example.com");
+        run.click(share_ui::share_button());
+        let error = |w: &MacWindow| match &w.screen {
+            MacScreen::Vault(v) => v.people.pane.dialog.as_ref().and_then(|d| d.error.clone()),
+            _ => None,
+        };
+        run.until(|w| error(w).is_some());
+        assert!(run.window.is_unlocked());
+        vault_mut(&mut run).people.pane.dialog = None;
+        press_sharing(&mut run, DetailAction::ConfirmStopSharing("bob@example.com".into()));
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.people.pane.notice.is_some()));
+        assert!(vault_mut(&mut run).people.pane.stopping.is_none(), "it still says it is stopping");
+        assert_eq!(run.open_of().id, "s1");
+    }
+
+    #[test]
+    fn the_shared_page_lists_the_people_and_a_link_is_asked_about_before_it_is_taken() {
+        let (mut run, _dir) = sharing("mac-shared-page");
+        run.click(t("sidebar.sends"));
+        assert!(run.sees("Acme VPN"), "what is shared with people is not on the page: {:?}", run.frame(vec![]));
+        run.click(t("sidebar.received"));
+        assert!(run.sees("Their Wi-Fi"), "what is shared with this account is not listed: {:?}", run.frame(vec![]));
+        vault_mut(&mut run).people.pane.paste = Zeroizing::new("not a link".into());
+        run.settle();
+        assert_eq!(vault_mut(&mut run).people.pane.paste.as_str(), "not a link", "the box lost what was typed");
+        assert!(!vault_mut(&mut run).people.is_asking());
+    }
+
+    #[test]
+    fn a_record_that_came_home_under_another_id_stays_open() {
+        let mut run = TestWindow::unlocked(&[open_one()]);
+        run.click("Ordinary");
+        let v = vault_mut(&mut run);
+        v.people.pane.stopping = Some(("o".into(), "bob@example.com".into()));
+        let mut vault = v.vault.clone();
+        vault.items[0].id = "home".into();
+        run.tell(WorkerTold::People {
+            report: SharingReport::Stopped { email: "bob@example.com".into(), result: Ok(Some("home".into())) },
+            vault: Some(vault),
+        });
+        assert_eq!(run.open_of().id, "home");
+    }
+
+    /// Letting someone back in reaches everything shared with them, so one
+    /// protected record among those asks for the master password.
+    #[test]
+    fn letting_someone_back_in_asks_first_when_they_had_a_protected_record() {
+        use deskwarden_core::rest::sharing::{PersonState, SharingView};
+        let mut run = TestWindow::unlocked(&[open_one(), protected()]);
+        run.click("Ordinary");
+        let view: SharingView = serde_json::from_value(json!({
+            "available": true, "reason": null, "rosterVisibleToRecipients": false, "canMintInvites": false,
+            "people": [{ "email": "bob@example.com", "state": PersonState::Gone }],
+            "records": [{ "itemId": "o", "people": ["bob@example.com"] }, { "itemId": "p", "people": ["bob@example.com"] }],
+            "received": [], "waiting": []
+        }))
+        .expect("a view");
+        vault_mut(&mut run).people.pane.view = Some(view);
+        let again = PersonStep::Reinvite("bob@example.com".into());
+        assert_eq!(press_sharing(&mut run, DetailAction::Reinvite("bob@example.com".into())), Some(again.clone()));
+        assert!(vault_mut(&mut run).people.take_steps().is_empty(), "it was sent before the password was given");
+        let open = vault_mut(&mut run).open.as_mut().unwrap();
+        (open.guarded, open.then_let_in) = (true, Some(again));
+        assert!(run.sees(share_ui::reinvite_label()), "the button does not say what it does");
+        run.window.hear(WorkerTold::Checked { item: "o".into(), right: false });
+        assert!(vault_mut(&mut run).people.take_steps().is_empty(), "a wrong password let someone in");
+        run.window.hear(WorkerTold::Checked { item: "o".into(), right: true });
+        assert_eq!(vault_mut(&mut run).people.take_steps().len(), 1);
+    }
+
+    #[test]
+    fn forgetting_someone_asks_only_when_something_is_shared_with_them() {
+        let (mut run, _dir) = sharing("mac-forget");
+        let v = vault_mut(&mut run);
+        let history = deskwarden_core::sent_history::SentHistory::default();
+        assert!(v.people.forget("nobody@example.com", None, &v.vault.items, &history, false), "there was nothing to ask about");
+        assert!(!v.people.forget("bob@example.com", None, &v.vault.items, &history, false));
+        assert!(v.people.is_asking());
+        run.settle();
+        assert!(run.sees(t("record.forget_keep")), "the question is not on screen: {:?}", run.frame(vec![]));
+        run.click(t("record.forget_keep"));
+        assert!(!vault_mut(&mut run).people.is_asking() && vault_mut(&mut run).people.take_steps().is_empty());
     }
 }

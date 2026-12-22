@@ -16,14 +16,18 @@ use deskwarden_ui::vault_window::record_ui::{self, RecordSend, RecordUiAction};
 use deskwarden_ui::vault_window::send_ui::{
     self, RecordTiles, SendDeleteView, SendUiAction, SendView,
 };
-use deskwarden_ui::vault_window::share_ui::PeopleRows;
+use deskwarden_ui::vault_window::share_ui;
 use deskwarden_ui::vault_window::sidebar::SendScope;
 use eframe::egui::{self, Ui};
 use zeroize::Zeroizing;
 
+use crate::people::People;
+
 /// The Shared page's own state, while it is on screen.
 #[derive(Default)]
 pub struct SharedScreen {
+    /// Shared with me, in place of what this account shares.
+    pub received: bool,
     /// The card whose detail is open.
     selected: Option<String>,
     /// The Send whose revoke is being asked about.
@@ -62,6 +66,13 @@ pub enum SharedAsk {
     OpenRecord(String),
     /// Leave the page to change this record's password.
     ChangePassword(String),
+}
+
+impl SharedScreen {
+    /// What this account shares, or what is shared with it.
+    pub fn showing(received: bool) -> Self {
+        Self { received, ..Self::default() }
+    }
 }
 
 impl SharedSends {
@@ -126,6 +137,31 @@ impl SharedSends {
         }
     }
 
+    /// Who was sent or shared what.
+    pub fn history(&self) -> &SentHistory {
+        &self.history
+    }
+
+    /// The sharing engine writes in the same file.
+    pub fn read_history_again(&mut self) {
+        if let Some(file) = &self.history_file {
+            self.history = SentHistory::load(file);
+        }
+    }
+
+    /// Nothing about this person is kept.
+    pub fn forget(&mut self, email: &str) {
+        self.change_history(|h| drop(h.forget(email)));
+    }
+
+    /// The ids of the Sends the server lists, once it has.
+    pub fn ids(&self) -> Option<Vec<String>> {
+        match &self.listed {
+            Some(Ok(sends)) => Some(sends.iter().map(|s| s.id.clone()).collect()),
+            _ => None,
+        }
+    }
+
     fn change_history(&mut self, change: impl Fn(&mut SentHistory)) {
         change(&mut self.history);
         if let Some(file) = &self.history_file {
@@ -136,8 +172,15 @@ impl SharedSends {
     }
 }
 
-/// The Shared page, filling `ui`.
-pub fn draw_page(ui: &mut Ui, sends: &mut SharedSends, items: &[VaultItem]) -> Option<SharedAsk> {
+/// The Shared page, filling `ui`: the links and people this account shares
+/// with, or what is shared with it.
+pub fn draw_page(
+    ui: &mut Ui,
+    sends: &mut SharedSends,
+    people: &mut People,
+    items: &[VaultItem],
+    trash: &[VaultItem],
+) -> Option<SharedAsk> {
     let screen = sends.screen.as_mut()?;
     let state = send_ui::pane_state(sends.listed.as_ref(), &SystemClock, &SystemZone);
     let state = send_ui::with_sent_facts(state, &sends.history);
@@ -147,17 +190,14 @@ pub fn draw_page(ui: &mut Ui, sends: &mut SharedSends, items: &[VaultItem]) -> O
         extending: screen.extending,
     };
     let records = RecordTiles { items, icons: None };
-    let mut people = PeopleRows::none();
-    let verdict = send_ui::draw_send_pane(
-        ui,
-        &state,
-        screen.notice.as_deref(),
-        delete,
-        SendView::Mine(SendScope::All),
-        &mut screen.selected,
-        records,
-        &mut people,
-    );
+    let (shares, received) = (people.shared(items, trash, &sends.history), people.received(items));
+    let about = screen.selected.as_deref().and_then(share_ui::parse_share_key).map(|(id, _)| id);
+    let about = about.filter(|_| !screen.received);
+    let view = if screen.received { SendView::Received(&[]) } else { SendView::Mine(SendScope::All) };
+    let (notice, selected) = (screen.notice.as_deref(), &mut screen.selected);
+    let verdict = people.with_rows(&shares, &received, about.as_deref(), |rows| {
+        send_ui::draw_send_pane(ui, &state, notice, delete, view, selected, records, rows)
+    });
     let busy = screen.busy.is_some();
     match verdict.into_action() {
         SendUiAction::None => None,
@@ -196,6 +236,7 @@ pub fn draw_composer(
     items: &[VaultItem],
     folders: &[Folder],
     advanced: bool,
+    people: &mut People,
 ) -> Option<SharedAsk> {
     let composer = sends.composer.as_mut()?;
     let item = items.iter().find(|i| i.id == composer.item_id);
@@ -214,9 +255,11 @@ pub fn draw_composer(
         &SystemClock,
         &SystemZone,
     );
-    // Forgetting someone from the suggestions takes what was sent to them.
+    // Forgetting someone from the suggestions takes back what they have.
     if let Some(email) = composer.draft.forget.take() {
-        sends.change_history(|h| drop(h.forget(&email)));
+        if people.forget(&email, sends.ids().as_deref(), items, &sends.history, false) {
+            sends.forget(&email);
+        }
     }
     let composer = sends.composer.as_mut()?;
     match answer {

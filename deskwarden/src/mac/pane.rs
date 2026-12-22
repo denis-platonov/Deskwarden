@@ -45,6 +45,8 @@ pub enum PaneAsk {
     AddTotp,
     /// Open the composer that sends the item as a link.
     Send,
+    /// Something about who the item is shared with.
+    Sharing(DetailAction),
     /// Open this web address in the browser.
     Open(String),
     /// Tell the user this, briefly.
@@ -88,20 +90,6 @@ pub fn totp_state(item: &VaultItem) -> TotpState {
     }
 }
 
-fn nobody() -> PeopleSharing<'static> {
-    PeopleSharing {
-        share_control: None,
-        people: &[],
-        confirming: None,
-        stopping: None,
-        fingerprint: None,
-        fingerprinting: None,
-        notice: None,
-        view_only_from: None,
-        view_only_unverified: false,
-    }
-}
-
 /// Everything the pane holds besides the item itself.
 pub struct PaneParts<'a> {
     pub folders: &'a [Folder],
@@ -110,6 +98,7 @@ pub struct PaneParts<'a> {
     pub breaches: &'a mut BreachCache,
     pub icon: Option<&'a TextureHandle>,
     pub settings: &'a Settings,
+    pub people: PeopleSharing<'a>,
 }
 
 /// Draws `item` read or edited, and says what was asked.
@@ -136,7 +125,7 @@ pub fn draw(ui: &mut Ui, item: &VaultItem, mode: &mut PaneMode, reveal: &mut Rev
                 parts.settings.check_breaches,
                 parts.settings.reveal_totp_seed,
                 parts.breaches,
-                nobody(),
+                parts.people,
                 parts.vault,
             );
             read_action(action, item, &totp, mode)
@@ -246,6 +235,15 @@ fn read_action(action: DetailAction, item: &VaultItem, totp: &TotpState, mode: &
         DetailAction::Delete => Some(PaneAsk::Delete),
         DetailAction::AddTotp => Some(PaneAsk::AddTotp),
         DetailAction::SendRecord => Some(PaneAsk::Send),
+        DetailAction::ShareRecord
+        | DetailAction::StopSharing(_)
+        | DetailAction::CancelStopSharing
+        | DetailAction::ConfirmStopSharing(_)
+        | DetailAction::Reinvite(_)
+        | DetailAction::ShowFingerprint(_)
+        | DetailAction::HideFingerprint
+        | DetailAction::ShareAnyway(_)
+        | DetailAction::StopReceiving(_) => Some(PaneAsk::Sharing(action)),
         _ => Some(not_yet()),
     }
 }

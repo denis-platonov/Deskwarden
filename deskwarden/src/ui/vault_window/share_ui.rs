@@ -956,17 +956,34 @@ pub fn request(
     tx: &mpsc::Sender<SharingReport>,
     call: SharingCall,
 ) -> bool {
-    if let SharingCall::Confirm { email, key_sha256 } = &call {
+    if !begin(pane, client.is_some(), &call) {
+        return false;
+    }
+    let Some(client) = client else { return false };
+    spawn_sharing_call(ctx.clone(), tx.clone(), client.clone(), call);
+    true
+}
+
+/// **[`request`] up to the sending**: every refusal, and what the pane
+/// remembers of a call that is about to go. `true` when the caller must now
+/// send it, and answer it through [`apply`].
+///
+/// Apart from [`request`] for an app with no daemon -- the Mac's, whose
+/// worker holds the sharing engine itself. `connected` is whether there is
+/// anything to send to.
+#[must_use]
+pub fn begin(pane: &mut SharingPane, connected: bool, call: &SharingCall) -> bool {
+    if let SharingCall::Confirm { email, key_sha256 } = call {
         if !pane.was_shown(email, key_sha256) {
             pane.say(check_fingerprint_first().to_string(), None);
             return false;
         }
     }
-    let Some(client) = client else {
+    if !connected {
         pane.say(sharing_unavailable().to_string(), None);
         return false;
-    };
-    match &call {
+    }
+    match call {
         SharingCall::View => pane.begin_view(),
         SharingCall::Fingerprint(_) if pane.fingerprinting.is_some() => {
             pane.say(fingerprint_busy().to_string(), None);
@@ -1007,7 +1024,6 @@ pub fn request(
         pane.notice = None;
         pane.notice_record = None;
     }
-    spawn_sharing_call(ctx.clone(), tx.clone(), client.clone(), call);
     true
 }
 
@@ -1026,6 +1042,17 @@ pub fn request_on(
     call: SharingCall,
 ) -> bool {
     let started = request(pane, client, ctx, tx, call);
+    if started && pane.busy {
+        pane.write_record = Some(record.to_string());
+    }
+    started
+}
+
+/// [`begin`], for a write about a person asked from a record's card, as
+/// [`request_on`] is to [`request`].
+#[must_use]
+pub fn begin_on(pane: &mut SharingPane, record: &str, connected: bool, call: &SharingCall) -> bool {
+    let started = begin(pane, connected, call);
     if started && pane.busy {
         pane.write_record = Some(record.to_string());
     }
@@ -1885,11 +1912,22 @@ fn band_job(head: &str, body: &str, width: f32) -> egui::text::LayoutJob {
 /// [`ShareDialogAction::CopyCode`] (so is the clipboard); `None` otherwise.
 pub fn answer_dialog(
     pane: &mut SharingPane,
-    mut dialog: ShareDialog,
+    dialog: ShareDialog,
     action: ShareDialogAction,
     client: Option<&SharingClient>,
     ctx: &egui::Context,
     tx: &mpsc::Sender<SharingReport>,
+) -> ShareDialogAction {
+    answer_dialog_with(pane, dialog, action, &mut |pane, call| request(pane, client, ctx, tx, call))
+}
+
+/// [`answer_dialog`], sending through `send`: [`request`], or [`begin`] and
+/// the caller's own way of sending. Its `false` means what theirs does.
+pub fn answer_dialog_with(
+    pane: &mut SharingPane,
+    mut dialog: ShareDialog,
+    action: ShareDialogAction,
+    send: &mut dyn FnMut(&mut SharingPane, SharingCall) -> bool,
 ) -> ShareDialogAction {
     let busy = dialog.in_flight || dialog.minting;
     match action {
@@ -1904,7 +1942,7 @@ pub fn answer_dialog(
                 org: OrgAnswer::Ask,
             };
             pane.dialog = Some(dialog);
-            if !request(pane, client, ctx, tx, call) {
+            if !send(pane, call) {
                 say_refusal_in_dialog(pane);
             }
             ShareDialogAction::None
@@ -1925,7 +1963,7 @@ pub fn answer_dialog(
                 org,
             };
             pane.dialog = Some(dialog);
-            if !request(pane, client, ctx, tx, call) {
+            if !send(pane, call) {
                 say_refusal_in_dialog(pane);
             }
             ShareDialogAction::None
@@ -1937,7 +1975,7 @@ pub fn answer_dialog(
                     dialog.minting = true;
                     dialog.error = None;
                     pane.dialog = Some(dialog);
-                    if !request(pane, client, ctx, tx, SharingCall::InviteCode { email, password }) {
+                    if !send(pane, SharingCall::InviteCode { email, password }) {
                         say_refusal_in_dialog(pane);
                     }
                 }

@@ -21,10 +21,13 @@ use deskwarden_core::vault_bridge::{NewItem, VaultError, VaultItem};
 use deskwarden_core::send_model::{CreatedSend, SendError, SendPlan, SendSummary, SystemClock};
 use deskwarden_core::vault_cache::VaultSnapshot;
 use deskwarden_core::rest::export::ExportProblem;
+use deskwarden_core::rest::sharing::SharingSetup;
 use deskwarden_ui::vault_window::import_formats::{self, Plan, Report, Sinks};
+use deskwarden_ui::vault_window::share_ui::SharingReport;
 use zeroize::Zeroizing;
 
 use crate::language::on_mac;
+use crate::people::{self, PeopleStep};
 use crate::touch::{TouchEnd, TouchId};
 
 /// What the user's device list calls this app, as on Windows.
@@ -66,6 +69,8 @@ pub enum WorkerAsk {
     Export(PathBuf, Option<PathBuf>),
     /// List the Sends, after making, revoking or extending one.
     Sends(SendStep),
+    /// Share a record, stop, or read who shares what.
+    People(PeopleStep),
     /// Nothing to answer: it makes the worker notice the new era.
     Forget,
 }
@@ -119,6 +124,8 @@ pub enum WorkerTold {
     /// list that could not be read is said in its place, and a link that was
     /// made is still handed over.
     Sends { done: SendDone, sends: Result<Vec<SendSummary>, SendError> },
+    /// The answer to `People`, and the vault after it where it changed.
+    People { report: SharingReport, vault: Option<VaultSnapshot> },
     /// An export ended: written to this file, or why not.
     Exported(PathBuf, Result<(), String>),
     /// The step was not done.
@@ -183,12 +190,13 @@ pub struct Worker {
 
 impl Worker {
     /// `wake` is called after every answer, so the window looks for it.
-    pub fn start(touch: TouchId, wake: impl Fn() + Send + 'static) -> Self {
+    /// `sharing` is where the sharing engine keeps its files.
+    pub fn start(touch: TouchId, sharing: SharingSetup, wake: impl Fn() + Send + 'static) -> Self {
         let (asks, todo) = channel();
         let (tell, told) = channel();
         let era = Arc::new(AtomicU64::new(0));
         let current = Arc::clone(&era);
-        std::thread::spawn(move || serve(touch, &todo, &tell, &current, &wake));
+        std::thread::spawn(move || serve(touch, sharing, &todo, &tell, &current, &wake));
         Self { asks, told, era }
     }
 
@@ -229,6 +237,7 @@ struct SignedInAs {
 
 struct WorkerState {
     touch: TouchId,
+    sharing: SharingSetup,
     who: Option<SignedInAs>,
     challenge: Option<Challenge>,
     backend: Option<RestBackend>,
@@ -236,12 +245,13 @@ struct WorkerState {
 
 fn serve(
     touch: TouchId,
+    sharing: SharingSetup,
     asks: &Receiver<(u64, WorkerAsk)>,
     tell: &Sender<(u64, WorkerTold)>,
     current: &AtomicU64,
     wake: &dyn Fn(),
 ) {
-    let mut held = WorkerState { touch, who: None, challenge: None, backend: None };
+    let mut held = WorkerState { touch, sharing, who: None, challenge: None, backend: None };
     let mut held_era = 0;
     while let Ok((era, ask)) = asks.recv() {
         if era != held_era {
@@ -531,6 +541,24 @@ impl WorkerState {
                     }
                 }
             }
+            WorkerAsk::People(step) => {
+                // Of a view that could not be read, the next one tells.
+                let failed = step.call.failed(t("mac.vault_unread"));
+                match people::carry_out(self.backend.as_ref()?, step) {
+                    Ok((report, vault)) => {
+                        self.keep_login();
+                        WorkerTold::People { report, vault }
+                    }
+                    Err(VaultError::Unauthorized) => {
+                        self.drop_all();
+                        WorkerTold::SignedOut
+                    }
+                    Err(e) => {
+                        log::warn!("the vault could not be read for sharing: {e:?}");
+                        WorkerTold::People { report: failed, vault: None }
+                    }
+                }
+            }
             WorkerAsk::Refresh => match self.backend.as_ref()?.list_vault() {
                 Ok(vault) => {
                     self.keep_login();
@@ -576,6 +604,7 @@ impl WorkerState {
     fn open(&mut self, authenticated: Authenticated, now: &dyn Fn(WorkerTold)) -> Result<WorkerTold, VaultError> {
         let who = self.who.as_ref().ok_or(VaultError::Unauthorized)?;
         let backend = RestBackend::new(RestClient::new(&who.server), authenticated);
+        backend.sharing_engine().set_up(self.sharing.clone());
         let vault = backend.list_vault()?;
         self.backend = Some(backend);
         now(WorkerTold::TouchKept(self.keep_login()));
@@ -724,7 +753,7 @@ pub(crate) mod tests {
     #[test]
     fn signing_in_opens_the_vault_without_what_is_trashed_or_archived() {
         let server = vault_server(&[]);
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         let vault = unlocked(&session);
@@ -737,7 +766,7 @@ pub(crate) mod tests {
     #[test]
     fn after_forgetting_nothing_can_be_read_and_late_answers_are_dropped() {
         let server = vault_server(&[]);
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         session.forget();
         // Answered by a worker that still held the backend.
@@ -762,7 +791,7 @@ pub(crate) mod tests {
             .with_status(400)
             .with_body(r#"{"error":"invalid_grant","error_description":"invalid_username_or_password"}"#)
             .create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::WrongPassword));
     }
@@ -780,7 +809,7 @@ pub(crate) mod tests {
             )
             .expect_at_least(0)
             .create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         let WorkerTold::NeedsCode(factors) = wait(&session) else { panic!("no second factor") };
         assert_eq!(factors, [SecondFactor::Authenticator]);
@@ -807,7 +836,7 @@ pub(crate) mod tests {
             .match_body(deskwarden_core::test_http::Matcher::PartialJson(serde_json::json!({ "id": "live-1" })))
             .with_body(fixtures::fixture_cipher_for("/api/ciphers/live-1"))
             .create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         let vault = unlocked(&session);
@@ -824,7 +853,7 @@ pub(crate) mod tests {
         let delete = server.mock("PUT", "/api/ciphers/live-1/delete").with_status(200).create();
         let restore = server.mock("PUT", "/api/ciphers/trash-1/restore").with_body("{}").create();
         let purge = server.mock("DELETE", "/api/ciphers/trash-1").with_status(200).create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -854,7 +883,7 @@ pub(crate) mod tests {
         server.mock("GET", "/api/sends").with_body(serde_json::json!({ "data": [row] }).to_string()).expect_at_least(0).create();
         let revoke = server.mock("DELETE", "/api/sends/s1").with_status(200).create();
         server.mock("DELETE", "/api/sends/gone").with_status(404).create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -874,7 +903,7 @@ pub(crate) mod tests {
         let gone = server.mock("DELETE", "/api/ciphers/a").with_status(200).create();
         server.mock("DELETE", "/api/ciphers/b").with_status(400).create();
         let kept = server.mock("DELETE", "/api/ciphers/c").with_status(200).expect(0).create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -888,7 +917,7 @@ pub(crate) mod tests {
     fn a_refused_delete_says_nothing_changed() {
         let mut server = vault_server(&[]);
         server.mock("PUT", "/api/ciphers/live-1/delete").with_status(400).create();
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -901,7 +930,7 @@ pub(crate) mod tests {
     #[test]
     fn the_master_password_is_checked_by_the_server() {
         let mut server = vault_server(&[]);
-        let session = Worker::start(TouchId::system(None), || {});
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -930,7 +959,7 @@ pub(crate) mod tests {
     fn a_kept_login_opens_the_vault_again_without_the_password() {
         let mut server = vault_server(&[]);
         let (_dir, file, touch_id) = finger();
-        let session = Worker::start(touch_id.clone(), || {});
+        let session = Worker::start(touch_id.clone(), SharingSetup::none(), || {});
         session.ask(sign_in_keeping(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         assert!(matches!(wait(&session), WorkerTold::TouchKept(true)));
@@ -944,7 +973,7 @@ pub(crate) mod tests {
             .expect_at_least(1)
             .create();
         let before = std::fs::read(&file).unwrap();
-        let session = Worker::start(touch_id, || {});
+        let session = Worker::start(touch_id, SharingSetup::none(), || {});
         session.ask(touch(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         assert_eq!(unlocked(&session).items.len(), 1);
@@ -957,7 +986,7 @@ pub(crate) mod tests {
         let server = vault_server(&[]);
         let (_dir, file, touch_id) = finger();
         std::fs::write(&file, b"somebody else's").unwrap();
-        let session = Worker::start(touch_id, || {});
+        let session = Worker::start(touch_id, SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
@@ -983,7 +1012,7 @@ pub(crate) mod tests {
         server.mock("GET", "/api/sync?excludeDomains=true").with_status(401).expect_at_least(0).create();
         let (_dir, file, touch_id) = finger();
         assert!(touch_id.store().unwrap().store_a_fixture_key().unwrap());
-        let session = Worker::start(touch_id, || {});
+        let session = Worker::start(touch_id, SharingSetup::none(), || {});
         session.ask(touch(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         assert!(matches!(wait(&session), WorkerTold::TouchKept(false)));
@@ -995,13 +1024,13 @@ pub(crate) mod tests {
     fn no_answer_from_the_server_or_the_finger_keeps_the_login_for_next_time() {
         let (_dir, file, touch_id) = finger();
         assert!(touch_id.store().unwrap().store_a_fixture_key().unwrap());
-        let session = Worker::start(touch_id, || {});
+        let session = Worker::start(touch_id, SharingSetup::none(), || {});
         session.ask(touch("http://127.0.0.1:1"));
         assert!(matches!(wait(&session), WorkerTold::Opening));
         assert!(matches!(wait(&session), WorkerTold::SignInFailed(_)));
         assert!(file.exists());
 
-        let session = Worker::start(crate::touch::tests::refused(file.clone()), || {});
+        let session = Worker::start(crate::touch::tests::refused(file.clone()), SharingSetup::none(), || {});
         session.ask(touch("http://127.0.0.1:1"));
         assert!(matches!(wait(&session), WorkerTold::TouchEnded(TouchEnd::Cancelled)));
         assert!(file.exists());
