@@ -2228,3 +2228,4 @@ mac.trash_moved = Teisaldatud prügikasti
 mac.trash_restored = Tagasi sinu hoidlas
 mac.trash_purged = Jäädavalt kustutatud
 mac.send_extended = Link kehtib nädala võrra kauem
+mac.camera_why = Deskwarden loeb QR-koodi, mida kaamera ees hoiate.

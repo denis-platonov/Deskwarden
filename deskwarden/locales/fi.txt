@@ -2228,3 +2228,4 @@ mac.trash_moved = Siirretty roskakoriin
 mac.trash_restored = Palautettu holviisi
 mac.trash_purged = Poistettu lopullisesti
 mac.send_extended = Linkki on voimassa viikon pidempään
+mac.camera_why = Deskwarden lukee QR-koodin, jota pidät kameran edessä.

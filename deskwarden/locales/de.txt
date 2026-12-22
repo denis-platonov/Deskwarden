@@ -2251,3 +2251,4 @@ mac.trash_moved = In den Papierkorb verschoben
 mac.trash_restored = Zurück in deinem Tresor
 mac.trash_purged = Endgültig gelöscht
 mac.send_extended = Der Link gilt eine Woche länger
+mac.camera_why = Deskwarden liest den QR-Code, den Sie vor die Kamera halten.

@@ -289,6 +289,7 @@ mod mac {
         fill: MenuItem,
         lock: MenuItem,
         sync: MenuItem,
+        quit: MenuItem,
     }
 
     impl Mac {
@@ -316,7 +317,7 @@ mod mac {
             let fill = MenuItem::with_id("fill", AnyApp::Fill.label(), true, None);
             let lock = MenuItem::with_id("lock", t("tray.lock"), false, None);
             let sync = MenuItem::with_id("sync", t("tray.sync"), false, None);
-            let quit = MenuItem::with_id("quit", "Quit Deskwarden", true, None);
+            let quit = MenuItem::with_id("quit", t("tray.quit"), true, None);
             let rule = PredefinedMenuItem::separator;
             let menu = Menu::with_items(&[&open, &fill, &rule(), &lock, &sync, &rule(), &quit])?;
             MenuEvent::set_event_handler(Some(move |event: MenuEvent| match event.id.0.as_str() {
@@ -335,7 +336,7 @@ mod mac {
                 .with_tooltip("Deskwarden")
                 .with_menu(Box::new(menu))
                 .build()?;
-            Ok(Self { _icon: icon, open, fill, lock, sync })
+            Ok(Self { _icon: icon, open, fill, lock, sync, quit })
         }
     }
 
@@ -373,6 +374,7 @@ mod mac {
             // The language may have changed.
             menu.lock.set_text(t("tray.lock"));
             menu.sync.set_text(t("tray.sync"));
+            menu.quit.set_text(t("tray.quit"));
             menu.lock.set_enabled(unlocked);
             menu.sync.set_enabled(unlocked);
             for (row, chord) in [(&menu.open, open), (&menu.fill, fill)] {

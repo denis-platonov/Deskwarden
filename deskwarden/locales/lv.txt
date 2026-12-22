@@ -2290,3 +2290,4 @@ mac.trash_moved = Pārvietots uz atkritni
 mac.trash_restored = Atjaunots glabātuvē
 mac.trash_purged = Neatgriezeniski dzēsts
 mac.send_extended = Saite darbosies nedēļu ilgāk
+mac.camera_why = Deskwarden nolasa QR kodu, ko turat kameras priekšā.

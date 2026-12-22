@@ -2348,3 +2348,4 @@ mac.trash_moved = Перемещено в корзину
 mac.trash_restored = Возвращено в хранилище
 mac.trash_purged = Удалено навсегда
 mac.send_extended = Ссылка будет работать на неделю дольше
+mac.camera_why = Deskwarden считывает QR-код, который вы подносите к камере.

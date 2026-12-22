@@ -2285,3 +2285,4 @@ mac.trash_moved = Mutat în coșul de gunoi
 mac.trash_restored = Pus înapoi în seif
 mac.trash_purged = Șters definitiv
 mac.send_extended = Linkul mai durează o săptămână
+mac.camera_why = Deskwarden citește codul QR pe care îl țineți în fața camerei.

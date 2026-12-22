@@ -2286,3 +2286,4 @@ mac.trash_moved = Премештено у смеће
 mac.trash_restored = Враћено у сеф
 mac.trash_purged = Трајно избрисано
 mac.send_extended = Веза важи недељу дана дуже
+mac.camera_why = Deskwarden чита QR код који држите испред камере.

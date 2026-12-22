@@ -2251,3 +2251,4 @@ mac.trash_moved = Naar de prullenbak verplaatst
 mac.trash_restored = Teruggezet in je kluis
 mac.trash_purged = Definitief verwijderd
 mac.send_extended = De link blijft een week langer geldig
+mac.camera_why = Deskwarden leest de QR-code die u voor de camera houdt.

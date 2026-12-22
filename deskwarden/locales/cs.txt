@@ -2286,3 +2286,4 @@ mac.trash_moved = Přesunuto do koše
 mac.trash_restored = Vráceno do trezoru
 mac.trash_purged = Trvale smazáno
 mac.send_extended = Odkaz platí o týden déle
+mac.camera_why = Deskwarden přečte QR kód, který podržíte před kamerou.

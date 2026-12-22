@@ -263,7 +263,7 @@ impl Demo {
         self.shot += 1;
         self.since = Instant::now();
         self.asked = false;
-        self.window.stop_trying();
+        self.window.close_dialogs();
         match SHOTS.get(self.shot) {
             None => self.dialog = Some(OpenDialog::ask(ctx)),
             Some(("5b-edit", Some(item))) => {

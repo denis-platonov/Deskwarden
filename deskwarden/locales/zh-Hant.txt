@@ -2166,3 +2166,4 @@ mac.trash_moved = 已移到垃圾桶
 mac.trash_restored = 已放回密碼庫
 mac.trash_purged = 已永久刪除
 mac.send_extended = 連結有效期延長一週
+mac.camera_why = Deskwarden 會讀取您對準相機的 QR 碼。

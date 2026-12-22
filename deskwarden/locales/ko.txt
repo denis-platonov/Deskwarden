@@ -2166,3 +2166,4 @@ mac.trash_moved = 휴지통으로 이동함
 mac.trash_restored = 보관함으로 되돌림
 mac.trash_purged = 완전히 삭제함
 mac.send_extended = 링크 기한이 일주일 늘어남
+mac.camera_why = 카메라에 비춘 QR 코드를 Deskwarden이 읽습니다.

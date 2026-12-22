@@ -2166,3 +2166,4 @@ mac.trash_moved = ゴミ箱に移動しました
 mac.trash_restored = 保管庫に戻しました
 mac.trash_purged = 完全に削除しました
 mac.send_extended = リンクの期限を 1 週間延ばしました
+mac.camera_why = カメラにかざしたQRコードをDeskwardenが読み取ります。

@@ -2228,3 +2228,4 @@ mac.trash_moved = Flyttet til papirkurven
 mac.trash_restored = Lagt tilbage i din boks
 mac.trash_purged = Slettet for altid
 mac.send_extended = Linket gælder en uge længere
+mac.camera_why = Deskwarden læser den QR-kode, du holder op foran kameraet.

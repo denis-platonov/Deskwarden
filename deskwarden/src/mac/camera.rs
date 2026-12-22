@@ -200,3 +200,21 @@ pub mod mac {
         Box::new(NoCamera)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use deskwarden_core::i18n::{available, t, with_language};
+
+    /// `bundle.sh` takes these words out of the language files, for macOS to
+    /// show when it asks whether the app may use the camera. They go into a
+    /// quoted line there.
+    #[test]
+    fn macos_can_say_in_every_language_what_the_camera_is_for() {
+        let bundle = include_str!("../../../scripts/mac/bundle.sh");
+        assert!(bundle.contains("mac\\.camera_why = "), "the bundle no longer reads them");
+        for language in available() {
+            let words = with_language(language.tag, || t("mac.camera_why"));
+            assert!(!words.is_empty() && !words.contains(['"', '\\', '<', '&', '{']), "{}: {words}", language.tag);
+        }
+    }
+}

@@ -2290,3 +2290,4 @@ mac.trash_moved = Perkelta į šiukšlinę
 mac.trash_restored = Grąžinta į saugyklą
 mac.trash_purged = Ištrinta visam laikui
 mac.send_extended = Nuoroda galios savaite ilgiau
+mac.camera_why = „Deskwarden“ nuskaito QR kodą, kurį laikote prieš kamerą.

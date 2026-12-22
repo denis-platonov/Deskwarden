@@ -8128,7 +8128,10 @@ fn add_2fa_row(ui: &mut egui::Ui, action: &mut DetailAction) {
     let title = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::ROW_TITLE, add_2fa_row_title(), p.blue_deep)));
     // Read before the fonts are: both lock the context.
     let words = add_2fa_detail_in(&ctx);
-    let detail = ctx.fonts_mut(|f| f.layout_job(tokens::job(tokens::SUBTITLE, words, p.text_faint)));
+    let mut job = tokens::job(tokens::SUBTITLE, words, p.text_faint);
+    // Between the tile and the chevron, on a second line where one is short.
+    job.wrap.max_width = (ui.available_width() - 40.0 - 56.0 - 28.0).max(0.0);
+    let detail = ctx.fonts_mut(|f| f.layout_job(job));
     let column_h = title.size().y + 2.0 + detail.size().y;
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), 32.0 + column_h.max(42.0)),

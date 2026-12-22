@@ -2224,3 +2224,4 @@ mac.trash_moved = A kukába helyezve
 mac.trash_restored = Visszakerült a széfbe
 mac.trash_purged = Véglegesen törölve
 mac.send_extended = A hivatkozás egy héttel tovább érvényes
+mac.camera_why = A Deskwarden beolvassa a kamera elé tartott QR-kódot.

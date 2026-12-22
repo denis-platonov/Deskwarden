@@ -217,7 +217,7 @@ impl MacWindow {
         } else if unlocked {
             // Said once there is a vault to say it over.
             if let Some(version) = updates.news() {
-                self.say = Some(format!("Deskwarden {version} is available, in Settings > About"));
+                self.say = Some(tf("prefs.update_available_status", &[("version", &version)]));
             }
         }
     }
@@ -436,10 +436,12 @@ impl MacWindow {
         }
     }
 
-    /// Closes the try-out, as its Close does.
-    pub fn stop_trying(&mut self) {
+    /// Closes the try-out and the sharing dialogs, as their Close does.
+    pub fn close_dialogs(&mut self) {
         if let MacScreen::Vault(v) = &mut self.screen {
             v.trying = None;
+            v.sends.composer = None;
+            v.people.pane.dialog = None;
         }
     }
 
@@ -2073,7 +2075,7 @@ mod tests {
         run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
         run.until(|w| w.is_unlocked());
         run.settle();
-        assert!(run.sees("Deskwarden 9.1.0 is available, in Settings > About"));
+        assert!(run.sees("Version 9.1.0 is available."));
     }
 
     const SCANNED: &str = "otpauth://totp/Shop:ann?secret=JBSWY3DPEHPK3PXP&issuer=Shop";
@@ -2112,6 +2114,16 @@ mod tests {
     fn looked(run: &mut TestWindow) {
         run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_some_and(|open| !open.scan.busy())));
         run.settle();
+    }
+
+    #[test]
+    fn the_add_a_code_row_keeps_its_words_clear_of_its_arrow_in_a_small_window() {
+        let mut run = TestWindow::unlocked(&[no_code()]);
+        run.size = egui::vec2(1024.0, 653.0);
+        run.click("No code yet");
+        run.settle();
+        let words = run.place(t("mac.add_code"));
+        assert!(words.right() < 962.0 && words.height() > 25.0, "{words:?}");
     }
 
     #[test]
@@ -3294,7 +3306,7 @@ mod tests {
         let trying = run.window.trying().unwrap();
         assert_eq!((trying.arrived.as_str(), &trying.failure), ("sample-user\tpw", &None));
         assert_eq!(*hands.typed.lock().unwrap(), ["here: sample-user<TAB>not-a-real-password"]);
-        run.window.stop_trying();
+        run.window.close_dialogs();
         run.settle();
         assert!(run.window.trying().is_none() && !run.sees("sample-user"));
     }

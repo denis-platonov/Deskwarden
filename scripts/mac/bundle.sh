@@ -52,6 +52,19 @@ languages=$(cd "$root/deskwarden/locales" && for file in *.txt; do
   echo "    <string>${file%.txt}</string>"
 done)
 
+# What macOS adds to its question about the camera, in each of them.
+camera_why() {
+  tr -d '\r' < "$root/deskwarden/locales/$1.txt" | sed -n 's/^mac\.camera_why = //p'
+}
+for file in "$root/deskwarden/locales"/*.txt; do
+  language=$(basename "$file" .txt)
+  why=$(camera_why "$language")
+  [ -n "$why" ] || { echo "$language does not say what the camera is for" >&2; exit 1; }
+  mkdir "$app/Contents/Resources/$language.lproj"
+  printf 'NSCameraUsageDescription = "%s";\n' "$why" > "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+  plutil -lint -s "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+done
+
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -73,7 +86,7 @@ $languages
   <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSCameraUsageDescription</key><string>To read the QR code of a one-time code you hold up to it.</string>
+  <key>NSCameraUsageDescription</key><string>$(camera_why en)</string>
   <key>NSCameraUseContinuityCameraDeviceType</key><true/>
 </dict>
 </plist>

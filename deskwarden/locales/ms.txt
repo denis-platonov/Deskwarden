@@ -2161,3 +2161,4 @@ mac.trash_moved = Dialihkan ke sampah
 mac.trash_restored = Dikembalikan ke peti besi anda
 mac.trash_purged = Dipadam selama-lamanya
 mac.send_extended = Pautan sah seminggu lebih lama
+mac.camera_why = Deskwarden membaca kod QR yang anda halakan ke kamera.

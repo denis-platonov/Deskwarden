@@ -2161,3 +2161,4 @@ mac.trash_moved = Đã chuyển vào thùng rác
 mac.trash_restored = Đã đưa lại vào kho
 mac.trash_purged = Đã xóa vĩnh viễn
 mac.send_extended = Liên kết có hiệu lực thêm một tuần
+mac.camera_why = Deskwarden đọc mã QR mà bạn đưa trước camera.

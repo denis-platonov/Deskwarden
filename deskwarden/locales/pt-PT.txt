@@ -2313,3 +2313,4 @@ mac.trash_moved = Movido para a lixeira
 mac.trash_restored = De volta ao seu cofre
 mac.trash_purged = Eliminado definitivamente
 mac.send_extended = A ligação dura mais uma semana
+mac.camera_why = O Deskwarden lê o código QR que mostrar à câmara.

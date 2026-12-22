@@ -2348,3 +2348,4 @@ mac.trash_moved = Przeniesiono do kosza
 mac.trash_restored = Przywrócono do sejfu
 mac.trash_purged = Usunięto na zawsze
 mac.send_extended = Link będzie działać tydzień dłużej
+mac.camera_why = Deskwarden odczytuje kod QR, który trzymasz przed kamerą.

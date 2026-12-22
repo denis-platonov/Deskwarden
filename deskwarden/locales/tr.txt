@@ -2224,3 +2224,4 @@ mac.trash_moved = Çöp kutusuna taşındı
 mac.trash_restored = Kasanıza geri kondu
 mac.trash_purged = Kalıcı olarak silindi
 mac.send_extended = Bağlantı bir hafta daha geçerli
+mac.camera_why = Deskwarden, kameraya tuttuğunuz QR kodunu okur.
