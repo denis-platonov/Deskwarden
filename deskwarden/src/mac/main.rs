@@ -37,6 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ctx = cc.egui_ctx.clone();
             let source = updates.and_then(|to| deskwarden_mac::update::Source::system(to, move || ctx.request_repaint()));
             let window = window.update_from(source);
+            let ctx = cc.egui_ctx.clone();
+            let window = window.listen_with(Box::new(move || {
+                let ctx = ctx.clone();
+                deskwarden_core::rest::notifications::HubListener::for_this_process_waking(move || ctx.request_repaint())
+            }));
             // The real lookup, named here and nowhere else in this app.
             Ok(Box::new(window.scan_with(deskwarden_ui::breach_scan::live_check())))
         }),

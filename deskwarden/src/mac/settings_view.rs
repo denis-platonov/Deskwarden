@@ -400,7 +400,10 @@ fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who
     });
     group(ui, Some(t("settings.group_sync")), |ui| {
         card(ui, |ui| {
-            let tip = t("mac.sync_tip");
+            let (title, sub, tip) = (t("prefs.sync_push_label"), t("prefs.sync_push_sub"), t("prefs.sync_push_tip"));
+            switch_row(ui, title, sub, tip, &mut s.sync_push, true);
+            row_rule(ui);
+            let tip = t("prefs.sync_poll_enabled_tip");
             let (title, sub) = (t("prefs.sync_poll_enabled_label"), t("prefs.sync_poll_enabled_sub"));
             switch_row(ui, title, sub, tip, &mut s.sync_polling, true);
             row_rule(ui);

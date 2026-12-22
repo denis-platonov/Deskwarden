@@ -1021,7 +1021,7 @@ pub fn empty_trash_id() -> egui::Id {
 }
 
 /// The note, and (with something to empty) the button; true when pressed.
-fn trash_band(ui: &mut egui::Ui, any: bool) -> bool {
+pub fn trash_band(ui: &mut egui::Ui, any: bool) -> bool {
     let p = tokens::palette(ui.ctx());
     let mut pressed = false;
     egui::Frame::new().inner_margin(Margin { left: 24, right: 24, top: 0, bottom: 12 }).show(ui, |ui| {

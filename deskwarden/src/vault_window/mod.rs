@@ -29,7 +29,7 @@ pub use deskwarden_ui::vault_window::send_ui;
 pub use deskwarden_ui::vault_window::share_ui;
 pub use deskwarden_ui::vault_window::sequence_builder;
 pub use deskwarden_ui::vault_window::sign_in_steps;
-pub mod trash_modal;
+pub use deskwarden_ui::vault_window::trash_modal;
 pub use deskwarden_ui::vault_window::sidebar;
 pub use deskwarden_ui::vault_window::{is_safe_web_url, ModalSubject, LIST_WIDTH, LOADING_FRAME_INTERVAL, SIDEBAR_WIDTH};
 pub use crate::kit::splash;

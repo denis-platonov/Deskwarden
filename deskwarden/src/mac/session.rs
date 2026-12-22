@@ -91,7 +91,14 @@ pub enum WorkerTold {
     Kept(VaultSnapshot),
     KeepFailed(String),
     /// The vault and the Trash after `TrashStep`.
-    TrashRead { vault: VaultSnapshot, trash: Vec<VaultItem>, after: TrashStep },
+    TrashRead {
+        vault: VaultSnapshot,
+        trash: Vec<VaultItem>,
+        after: TrashStep,
+        /// `Empty` stopped at an item the server refused; those before it are
+        /// gone.
+        stopped: bool,
+    },
     /// `TrashStep` did not happen, and why.
     TrashFailed { after: TrashStep, why: String },
     /// What was done, and the Sends as the server lists them after it. A
@@ -149,6 +156,8 @@ pub enum TrashStep {
     Restore(String),
     /// Delete this item from the Trash for good.
     Purge(String),
+    /// Delete these for good: everything the Trash held when it was asked.
+    Empty(Vec<String>),
 }
 
 /// The window's end of the worker.
@@ -233,7 +242,7 @@ fn serve(
                 wake();
             }
         };
-        let answer = held.answer(ask, &now);
+        let answer = held.answer(ask, &now, &|| era == current.load(Ordering::SeqCst));
         if era != current.load(Ordering::SeqCst) {
             // Locked while this was being answered.
             held.drop_all();
@@ -253,8 +262,9 @@ impl WorkerState {
         (self.who, self.challenge, self.backend) = (None, None, None);
     }
 
-    /// `now` says something before the answer is ready.
-    fn answer(&mut self, ask: WorkerAsk, now: &dyn Fn(WorkerTold)) -> Option<WorkerTold> {
+    /// `now` says something before the answer is ready. `wanted` is false once
+    /// the vault was locked meanwhile.
+    fn answer(&mut self, ask: WorkerAsk, now: &dyn Fn(WorkerTold), wanted: &dyn Fn() -> bool) -> Option<WorkerTold> {
         Some(match ask {
             WorkerAsk::Forget => return None,
             WorkerAsk::SignIn { server, email, device, password, keep } => {
@@ -350,11 +360,22 @@ impl WorkerState {
             }
             WorkerAsk::Trash(step) => {
                 let backend = self.backend.as_ref()?;
+                let mut stopped = false;
                 let done = match &step {
                     TrashStep::Read => Ok(()),
                     TrashStep::Delete(id) => backend.delete_item(id),
                     TrashStep::Restore(id) => backend.restore_item(id),
                     TrashStep::Purge(id) => backend.purge_item(id),
+                    // One at a time, up to the first refusal, as on Windows.
+                    TrashStep::Empty(ids) => match ids.iter().take_while(|_| wanted()).try_for_each(|id| backend.purge_item(id)) {
+                        Err(VaultError::Unauthorized) => Err(VaultError::Unauthorized),
+                        Err(e) => {
+                            log::warn!("the Trash was not emptied: {e:?}");
+                            stopped = true;
+                            Ok(())
+                        }
+                        Ok(()) => Ok(()),
+                    },
                 };
                 // The vault is read first, so the Trash costs nothing more:
                 // the backend keeps the sync while the server's revision holds.
@@ -362,7 +383,7 @@ impl WorkerState {
                 match read {
                     Ok((vault, trash)) => {
                         self.keep_login();
-                        WorkerTold::TrashRead { vault, trash, after: step }
+                        WorkerTold::TrashRead { vault, trash, after: step, stopped }
                     }
                     Err(VaultError::Unauthorized) => {
                         self.drop_all();
@@ -740,7 +761,7 @@ pub(crate) mod tests {
         assert!(matches!(wait(&session), WorkerTold::Opening));
         unlocked(&session);
         session.ask(WorkerAsk::Trash(TrashStep::Read));
-        let WorkerTold::TrashRead { vault, trash, after } = wait(&session) else { panic!("the Trash was not read") };
+        let WorkerTold::TrashRead { vault, trash, after, .. } = wait(&session) else { panic!("the Trash was not read") };
         assert_eq!(after, TrashStep::Read);
         assert_eq!(trash.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["trash-1"]);
         assert!(vault.items.iter().all(|i| i.id != "trash-1"), "a trashed item is not in the vault");
@@ -777,6 +798,22 @@ pub(crate) mod tests {
         revoke.assert();
         session.ask(WorkerAsk::Sends(SendStep::Revoke("gone".into())));
         assert!(matches!(wait(&session), WorkerTold::SendFailed { step: SendKind::Revoke, .. }));
+    }
+
+    #[test]
+    fn emptying_the_trash_goes_up_to_the_first_refusal_and_reads_it_again() {
+        let mut server = vault_server(&[]);
+        let gone = server.mock("DELETE", "/api/ciphers/a").with_status(200).create();
+        server.mock("DELETE", "/api/ciphers/b").with_status(400).create();
+        let kept = server.mock("DELETE", "/api/ciphers/c").with_status(200).expect(0).create();
+        let session = Worker::start(TouchId::system(None), || {});
+        session.ask(sign_in(&server.url()));
+        assert!(matches!(wait(&session), WorkerTold::Opening));
+        unlocked(&session);
+        session.ask(WorkerAsk::Trash(TrashStep::Empty(["a", "b", "c"].map(String::from).to_vec())));
+        assert!(matches!(wait(&session), WorkerTold::TrashRead { stopped: true, .. }));
+        gone.assert();
+        kept.assert();
     }
 
     #[test]

@@ -2169,7 +2169,6 @@ mac.keys_need_more = Håll också ned ⌃, ⌥ eller ⌘, annars kan ingen app s
 mac.keys_refused = macOS tillät inte de här tangenterna. Välj andra.
 mac.keys_work = Fungerar i alla appar
 mac.keys_taken = De tangenterna används redan för ”{name}”. Välj andra.
-mac.sync_tip = Letar efter ändringar från andra Bitwarden-appar medan valvet är öppet, när du går tillbaka till det och med intervallet nedan. Om det är av uppdateras valvet ändå när det öppnas och när du synkroniserar själv.
 mac.settings_unsaved = Dina inställningar kunde inte sparas, så de gäller tills du avslutar.
 mac.update_installing = Installerar version {version}.
 mac.update_installing_button = Installerar...

@@ -408,6 +408,16 @@ pub struct Feed {
     pub still_current: Box<dyn Fn(&Ticket) -> bool + Send>,
 }
 
+impl Feed {
+    /// Whatever backend was last [`publish`]ed.
+    fn published() -> Self {
+        Self {
+            tickets: Box::new(published_ticket),
+            still_current: Box::new(|ticket| ticket.generation == published_generation()),
+        }
+    }
+}
+
 /// Every wait the listener makes, as one value so a test can shrink them.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
@@ -457,6 +467,9 @@ struct Shared {
     /// may have missed something, and a sync is what Bitwarden's own clients
     /// do on reconnecting for the same reason.
     inbox: Mutex<Inbox>,
+    /// Called when something lands, for a window that does not draw on its
+    /// own. See [`HubListener::for_this_process_waking`].
+    wake: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -482,10 +495,19 @@ impl Shared {
         let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
         inbox.announced.push(announced);
         inbox.last = Some(Instant::now());
+        drop(inbox);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn notice_sends(&self) {
         self.inbox.lock().unwrap_or_else(PoisonError::into_inner).sends = Some(Instant::now());
+        self.wake();
     }
 
     fn notice_sharing(&self) {
@@ -522,13 +544,15 @@ impl HubListener {
         if let Some(poll) = crate::daemon_link::feed_poll() {
             return Self::following(poll, Timing::PRODUCTION);
         }
-        Self::start(
-            Feed {
-                tickets: Box::new(published_ticket),
-                still_current: Box::new(|ticket| ticket.generation == published_generation()),
-            },
-            Timing::PRODUCTION,
-        )
+        Self::start(Feed::published(), Timing::PRODUCTION)
+    }
+
+    /// The websocket listener of [`Self::for_this_process`], for the Mac's
+    /// window, which sleeps until something wakes it: `wake` is called as
+    /// each push lands. What landed is still not settled then; see
+    /// [`Self::waiting`].
+    pub fn for_this_process_waking(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_shared(Feed::published(), Timing::PRODUCTION, Shared { wake: Some(Box::new(wake)), ..Shared::default() })
     }
 
     /// **A listener fed by a change feed rather than a websocket** -- the
@@ -556,7 +580,11 @@ impl HubListener {
     }
 
     pub fn start(feed: Feed, timing: Timing) -> Self {
-        let shared = Arc::new(Shared::default());
+        Self::start_shared(feed, timing, Shared::default())
+    }
+
+    fn start_shared(feed: Feed, timing: Timing, shared: Shared) -> Self {
+        let shared = Arc::new(shared);
         let thread_shared = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("notifications-hub".to_string())
@@ -582,6 +610,14 @@ impl HubListener {
         let inbox = self.shared.inbox.lock().unwrap_or_else(PoisonError::into_inner);
         !inbox.announced.is_empty()
             && inbox.last.is_none_or(|at| now.saturating_duration_since(at) >= self.settle)
+    }
+
+    /// How long to wait before asking [`Self::settled`] and
+    /// [`Self::sends_changed`] again, while anything has landed that neither
+    /// has answered yet.
+    pub fn waiting(&self) -> Option<Duration> {
+        let inbox = self.shared.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        (!inbox.announced.is_empty() || inbox.sends.is_some()).then_some(self.settle)
     }
 
     /// Every announcement waiting, in arrival order, and an empty inbox.

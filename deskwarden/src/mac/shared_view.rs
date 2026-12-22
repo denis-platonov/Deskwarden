@@ -81,6 +81,12 @@ impl SharedSends {
         }
     }
 
+    /// Nothing is being asked or done on the page that a new list would sweep
+    /// away.
+    pub fn may_be_read_again(&self) -> bool {
+        self.screen.as_ref().is_none_or(|s| s.confirming.is_none() && s.busy.is_none())
+    }
+
     /// The server's answer to a step.
     pub fn listed(&mut self, sends: Result<Vec<SendSummary>, SendError>) {
         self.listed = Some(sends);

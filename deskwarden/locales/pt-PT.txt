@@ -2254,7 +2254,6 @@ mac.keys_need_more = Mantenha também premida ⌃, ⌥ ou ⌘, ou nenhuma aplica
 mac.keys_refused = O macOS não permitiu essas teclas. Escolha outras.
 mac.keys_work = Funciona em qualquer aplicação
 mac.keys_taken = Essas teclas já são de “{name}”. Escolha outras.
-mac.sync_tip = Procura alterações feitas noutras aplicações Bitwarden enquanto o cofre está aberto, quando volta a ele e no intervalo abaixo. Desativado, o cofre continua a ser atualizado ao abrir e quando sincroniza.
 mac.settings_unsaved = Não foi possível guardar as suas definições; valem até sair.
 mac.update_installing = A instalar a versão {version}.
 mac.update_installing_button = A instalar...

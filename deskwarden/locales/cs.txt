@@ -2227,7 +2227,6 @@ mac.keys_need_more = Podržte také ⌃, ⌥ nebo ⌘, jinak by tuto klávesu ne
 mac.keys_refused = macOS tyto klávesy nepovolil. Vyberte jiné.
 mac.keys_work = Funguje v každé aplikaci
 mac.keys_taken = Tyto klávesy už patří k „{name}“. Vyberte jiné.
-mac.sync_tip = Hledá změny z jiných aplikací Bitwarden, dokud je trezor otevřený, když se k němu vrátíte a v intervalu níže. Když je to vypnuté, trezor se dál aktualizuje při otevření a při ruční synchronizaci.
 mac.settings_unsaved = Nastavení se nepodařilo uložit, takže platí jen do ukončení aplikace.
 mac.update_installing = Instaluje se verze {version}.
 mac.update_installing_button = Instaluje se...

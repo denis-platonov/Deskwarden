@@ -2254,7 +2254,6 @@ mac.keys_need_more = Maintenez aussi ⌃, ⌥ ou ⌘, sinon plus aucune app ne p
 mac.keys_refused = macOS n'a pas autorisé ces touches. Choisissez-en d'autres.
 mac.keys_work = Fonctionne dans toutes les apps
 mac.keys_taken = Ces touches servent déjà à « {name} ». Choisissez-en d'autres.
-mac.sync_tip = Recherche les modifications faites dans d'autres apps Bitwarden tant que le coffre est ouvert, quand vous y revenez et à l'intervalle ci-dessous. Si c'est désactivé, le coffre se met toujours à jour à l'ouverture et quand vous synchronisez vous-même.
 mac.settings_unsaved = Vos réglages n'ont pas pu être enregistrés ; ils durent jusqu'à ce que vous quittiez l'app.
 mac.update_installing = Installation de la version {version}.
 mac.update_installing_button = Installation...

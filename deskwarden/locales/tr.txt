@@ -2165,7 +2165,6 @@ mac.keys_need_more = ⌃, ⌥ veya ⌘ tuşunu da basılı tutun, yoksa hiçbir 
 mac.keys_refused = macOS bu tuşlara izin vermedi. Başka tuşlar seçin.
 mac.keys_work = Her uygulamada çalışır
 mac.keys_taken = Bu tuşlar zaten kullanılıyor: “{name}”. Başka tuşlar seçin.
-mac.sync_tip = Kasa açıkken, ona geri döndüğünüzde ve aşağıdaki aralıkla diğer Bitwarden uygulamalarında yapılan değişiklikleri denetler. Kapalıyken kasa yine açıldığında ve siz eşitlediğinizde güncellenir.
 mac.settings_unsaved = Ayarlarınız kaydedilemedi, bu yüzden siz çıkana kadar geçerli.
 mac.update_installing = Sürüm {version} yükleniyor.
 mac.update_installing_button = Yükleniyor...

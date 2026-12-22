@@ -2102,7 +2102,6 @@ mac.keys_need_more = Tahan juga ⌃, ⌥ atau ⌘, jika tidak tiada aplikasi dap
 mac.keys_refused = macOS tidak membenarkan kekunci ini. Pilih yang lain.
 mac.keys_work = Berfungsi dalam mana-mana aplikasi
 mac.keys_taken = Kekunci itu sudah digunakan untuk “{name}”. Pilih yang lain.
-mac.sync_tip = Menyemak perubahan daripada aplikasi Bitwarden lain semasa peti besi terbuka, apabila anda kembali kepadanya dan pada selang di bawah. Jika dimatikan, peti besi masih dikemas kini apabila dibuka dan apabila anda menyegerakkan.
 mac.settings_unsaved = Tetapan anda tidak dapat disimpan, jadi ia kekal sehingga anda keluar.
 mac.update_installing = Memasang versi {version}.
 mac.update_installing_button = Memasang...

@@ -2192,7 +2192,6 @@ mac.keys_need_more = Halte zusätzlich ⌃, ⌥ oder ⌘ gedrückt, sonst könnt
 mac.keys_refused = macOS hat diese Tasten nicht erlaubt. Wähle andere.
 mac.keys_work = Funktioniert in jeder App
 mac.keys_taken = Diese Tasten gehören schon zu „{name}“. Wähle andere.
-mac.sync_tip = Sucht nach Änderungen aus anderen Bitwarden-Apps, solange der Tresor offen ist: wenn du zu ihm zurückkehrst und im Abstand unten. Ausgeschaltet wird der Tresor weiterhin beim Öffnen und beim Synchronisieren von Hand aktualisiert.
 mac.settings_unsaved = Deine Einstellungen konnten nicht gespeichert werden und gelten nur, bis du die App beendest.
 mac.update_installing = Version {version} wird installiert.
 mac.update_installing_button = Wird installiert...

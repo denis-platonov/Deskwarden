@@ -13,6 +13,7 @@ use deskwarden_core::favicon;
 use deskwarden_core::fill_choice::FillChoice;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::look::ThemeChoice;
+use deskwarden_core::rest::notifications::HubListener;
 use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
 use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
 use deskwarden_ui::brand_mark;
@@ -36,7 +37,7 @@ use crate::look;
 use crate::panel::{self, Panel};
 use crate::qr::Reader;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
-use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
+use crate::session::{SendDone, SendKind, SendStep, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
 use crate::transfer::TransferAsk;
 use crate::update::{Source, Updates};
@@ -82,6 +83,10 @@ pub struct MacWindow {
     breach_check: Option<BreachCheck>,
     /// The app's own updates. See [`Self::update_from`].
     updates: Option<Updates>,
+    /// Starts hearing of changes from the server. See [`Self::listen_with`].
+    listener: Option<Listener>,
+    /// The connection, while the vault is open and Settings wants it.
+    hub: Option<HubListener>,
     dialogs: Dialogs,
     codes: Reader,
     /// The menu bar and the rest of it. Without one, closing the window quits.
@@ -99,6 +104,9 @@ pub struct MacWindow {
     /// When the window was last put out of sight, until it comes forward.
     hidden: Cell<Option<Instant>>,
 }
+
+/// Opens a connection the server announces changes over.
+pub type Listener = Box<dyn Fn() -> HubListener>;
 
 enum MacScreen {
     SignIn(SignInForm),
@@ -138,6 +146,8 @@ impl MacWindow {
             say: None,
             breach_check: None,
             updates: None,
+            listener: None,
+            hub: None,
             dialogs: Dialogs::system(move || dialog_waker.request_repaint()),
             codes: Reader::system(move || code_waker.request_repaint()),
             desktop: None,
@@ -171,6 +181,13 @@ impl MacWindow {
     /// a scan button that starts nothing, so no test and no demo asks anyone.
     pub fn scan_with(mut self, check: BreachCheck) -> Self {
         self.breach_check = Some(check);
+        self
+    }
+
+    /// How this app hears of changes made elsewhere. **Only `main` says**, for
+    /// the same reason: a window without it only asks, on its interval.
+    pub fn listen_with(mut self, listener: Listener) -> Self {
+        self.listener = Some(listener);
         self
     }
 
@@ -466,6 +483,44 @@ impl MacWindow {
         self.follow_the_update(ctx, now);
         self.icons.collect(ctx);
         self.sync_if_due(ctx.input(|i| i.focused), now);
+        self.follow_the_server(ctx, now);
+    }
+
+    /// Reads again what the server says has changed, once a burst of it is
+    /// over. The connection lives as long as the vault is open.
+    fn follow_the_server(&mut self, ctx: &egui::Context, now: SystemTime) {
+        let wanted = self.settings.sync_push && self.is_unlocked();
+        if !wanted {
+            self.hub = None;
+        } else if self.hub.is_none() {
+            self.hub = self.listener.as_ref().map(|listen| listen());
+        }
+        let (Some(hub), MacScreen::Vault(v)) = (&self.hub, &mut self.screen) else { return };
+        // What cannot be read now is kept, and asked about again.
+        if let Some(settle) = hub.waiting() {
+            ctx.request_repaint_after(settle.max(Duration::from_millis(100)));
+        }
+        if v.sync == Sync::Busy {
+            return;
+        }
+        if hub.settled(Instant::now()) {
+            // The whole vault answers for each of them: the backend keeps what
+            // it has while the account's revision has not moved.
+            hub.take();
+            v.sync = Sync::Busy;
+            self.last_sync = now;
+            self.worker.ask(WorkerAsk::Refresh);
+            return;
+        }
+        // A list never read has nothing to bring up to date.
+        let read = v.sends.listed.is_some();
+        if read && !v.sends.may_be_read_again() {
+            return;
+        }
+        if hub.sends_changed(Instant::now()) && read {
+            v.sync = Sync::Busy;
+            self.worker.ask(WorkerAsk::Sends(SendStep::Read));
+        }
     }
 
     fn answer(&mut self, ctx: &egui::Context, call: Call, now: SystemTime) {
@@ -623,6 +678,10 @@ impl MacWindow {
         let had_focus = std::mem::replace(&mut self.had_focus, focused);
         let came_back = focused && !had_focus;
         let Some(every) = self.settings.sync_poll_interval() else { return };
+        // The server says by itself what has changed.
+        if self.hub.as_ref().is_some_and(HubListener::is_live) {
+            return;
+        }
         let MacScreen::Vault(v) = &mut self.screen else { return };
         // A clock set back starts the wait over.
         let Ok(waited) = now.duration_since(self.last_sync) else {
@@ -768,7 +827,7 @@ impl MacWindow {
                 // The login was typed meanwhile, and the window is gone.
                 None => self.say = Some(why),
             },
-            (WorkerTold::TrashRead { vault, trash, after }, MacScreen::Vault(v)) => {
+            (WorkerTold::TrashRead { vault, trash, after, stopped }, MacScreen::Vault(v)) => {
                 v.sync = Sync::Done;
                 v.replace(vault);
                 v.set_trash(trash);
@@ -786,6 +845,8 @@ impl MacWindow {
                     TrashStep::Delete(_) => Some(t("mac.trash_moved").into()),
                     TrashStep::Restore(_) => Some(t("mac.trash_restored").into()),
                     TrashStep::Purge(_) => Some(t("mac.trash_purged").into()),
+                    TrashStep::Empty(_) if stopped => Some(t("trash.empty_failed").into()),
+                    TrashStep::Empty(_) => Some(deskwarden_ui::vault_window::trash_modal::emptied_toast().into()),
                 };
             }
             (WorkerTold::Exported(to, went), MacScreen::Vault(v)) => v.transfer.exported(&to, went),
@@ -1049,6 +1110,7 @@ mod tests {
     use deskwarden_core::i18n::t;
     use deskwarden_core::rest::api::SecondFactor;
     use deskwarden_core::rest::backend::fixtures;
+    use deskwarden_core::rest::notifications;
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
     use egui::{Modifiers, Pos2, Rect, Shape};
@@ -1584,6 +1646,67 @@ mod tests {
         run.window.sync_if_due(false, start);
         run.window.sync_if_due(true, start + SYNC_GAP);
         assert!(busy(&run));
+    }
+
+    /// A window whose server connection is the test's own, and connected.
+    fn listening(ciphers: &[serde_json::Value]) -> (TestWindow, notifications::fixtures::SendPushes) {
+        let mut run = TestWindow::unlocked(ciphers);
+        let (hub, server) = notifications::fixtures::a_listener_the_test_can_push_to();
+        server.go_live(true);
+        let hub = Cell::new(Some(hub));
+        run.window.listener = Some(Box::new(move || hub.take().expect("one connection")));
+        run.settle();
+        (run, server)
+    }
+
+    fn busy(run: &TestWindow) -> bool {
+        matches!(&run.window.screen, MacScreen::Vault(v) if v.sync == Sync::Busy)
+    }
+
+    #[test]
+    fn a_change_the_server_tells_of_is_read_at_once_and_polling_rests_meanwhile() {
+        let (mut run, server) = listening(&[]);
+        let later = run.window.last_sync + run.window.settings.sync_poll_interval().unwrap();
+        run.window.sync_if_due(true, later);
+        assert!(!busy(&run), "it asked although the server tells");
+        server.hear_vault(notifications::Announcement::Whole);
+        run.frame(vec![]);
+        assert!(busy(&run) && server.vault_announcements_waiting() == 0);
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sync == Sync::Done));
+        server.go_live(false);
+        run.window.sync_if_due(true, run.window.last_sync + Duration::from_secs(24 * 3600));
+        assert!(busy(&run), "with the connection down nobody asks");
+    }
+
+    #[test]
+    fn a_changed_send_is_read_again_only_if_the_list_was_read_before() {
+        let (mut run, server) = listening(&[]);
+        run._server.mock("GET", "/api/sends").with_body(r#"{"data":[]}"#).expect_at_least(1).create();
+        server.hear_one();
+        run.frame(vec![]);
+        assert!(!busy(&run), "it read a list nobody has looked at");
+        if let MacScreen::Vault(v) = &mut run.window.screen {
+            v.sends.listed = Some(Ok(vec![]));
+        }
+        run.frame(vec![]);
+        assert!(!busy(&run), "an answered push was answered again");
+        server.hear_one();
+        run.frame(vec![]);
+        assert!(busy(&run));
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.sync == Sync::Done));
+    }
+
+    #[test]
+    fn the_connection_ends_with_the_lock_and_with_the_switch() {
+        let (mut run, _server) = listening(&[]);
+        assert!(run.window.hub.is_some());
+        run.window.settings.sync_push = false;
+        run.frame(vec![]);
+        assert!(run.window.hub.is_none(), "it listens although Settings says not to");
+        let (mut run, _server) = listening(&[]);
+        run.window.lock(None);
+        run.frame(vec![]);
+        assert!(run.window.hub.is_none(), "it listens for a locked vault");
     }
 
     #[test]
@@ -2582,5 +2705,25 @@ mod tests {
         purge.assert();
         run.click(t("sidebar.all_items"));
         assert!(run.sees("Ordinary"));
+    }
+
+    #[test]
+    fn the_whole_trash_is_emptied_only_after_the_question() {
+        let mut run = TestWindow::unlocked(&[open_one(), trashed()]);
+        let purge = run._server.mock("DELETE", "/api/ciphers/g").with_status(200).create();
+        run.click(t("sidebar.trash"));
+        idle(&mut run);
+        run.click(t("list.empty_trash"));
+        run.settle();
+        run.click(t("trash.cancel"));
+        run.settle();
+        assert!(run.window.is_unlocked() && !run.sees(t("trash.title")), "Cancel did not close it");
+        run.click(t("list.empty_trash"));
+        run.settle();
+        assert!(run.sees(t("trash.title")));
+        run.click(t("trash.confirm"));
+        idle(&mut run);
+        purge.assert();
+        assert!(!run.sees(t("trash.title")));
     }
 }

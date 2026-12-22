@@ -2231,7 +2231,6 @@ mac.keys_need_more = Taip pat laikykite nuspaudę ⌃, ⌥ arba ⌘, kitaip joki
 mac.keys_refused = „macOS“ neleido šių klavišų. Pasirinkite kitus.
 mac.keys_work = Veikia bet kurioje programoje
 mac.keys_taken = Šie klavišai jau užimti: „{name}“. Pasirinkite kitus.
-mac.sync_tip = Ieško pakeitimų, padarytų kitose „Bitwarden“ programose, kol saugykla atidaryta, kai prie jos grįžtate ir toliau nurodytu intervalu. Išjungus saugykla vis tiek atnaujinama ją atidarius ir kai sinchronizuojate patys.
 mac.settings_unsaved = Nustatymų nepavyko įrašyti, todėl jie galios, kol išeisite.
 mac.update_installing = Diegiama {version} versija.
 mac.update_installing_button = Diegiama...

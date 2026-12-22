@@ -2169,7 +2169,6 @@ mac.keys_need_more = Hoia all ka ⌃, ⌥ või ⌘, muidu ei saaks ükski rakend
 mac.keys_refused = macOS ei lubanud neid klahve. Vali teised.
 mac.keys_work = Töötab igas rakenduses
 mac.keys_taken = Need klahvid on juba kasutusel: „{name}“. Vali teised.
-mac.sync_tip = Otsib teistes Bitwardeni rakendustes tehtud muudatusi, kui hoidla on avatud, kui selle juurde naased ja allpool oleva vahega. Väljalülitatuna uueneb hoidla ikka avamisel ja siis, kui ise sünkroonid.
 mac.settings_unsaved = Seadeid ei saanud salvestada, seega kehtivad need väljumiseni.
 mac.update_installing = Versiooni {version} paigaldamine.
 mac.update_installing_button = Paigaldamine...

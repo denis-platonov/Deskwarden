@@ -2102,7 +2102,6 @@ mac.keys_need_more = Hãy giữ thêm ⌃, ⌥ hoặc ⌘, nếu không sẽ kh�
 mac.keys_refused = macOS không cho phép các phím này. Hãy chọn phím khác.
 mac.keys_work = Dùng được trong mọi ứng dụng
 mac.keys_taken = Các phím đó đã dùng cho “{name}”. Hãy chọn phím khác.
-mac.sync_tip = Kiểm tra thay đổi từ các ứng dụng Bitwarden khác khi kho đang mở, khi bạn quay lại kho và theo khoảng thời gian bên dưới. Khi tắt, kho vẫn cập nhật lúc mở và khi bạn tự đồng bộ.
 mac.settings_unsaved = Không thể lưu cài đặt nên chúng chỉ có hiệu lực đến khi bạn thoát.
 mac.update_installing = Đang cài đặt phiên bản {version}.
 mac.update_installing_button = Đang cài đặt...

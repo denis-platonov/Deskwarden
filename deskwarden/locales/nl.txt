@@ -2192,7 +2192,6 @@ mac.keys_need_more = Houd ook ⌃, ⌥ of ⌘ ingedrukt, anders kan geen app die
 mac.keys_refused = macOS stond deze toetsen niet toe. Kies andere.
 mac.keys_work = Werkt in elke app
 mac.keys_taken = Die toetsen zijn al voor ‘{name}’. Kies andere.
-mac.sync_tip = Zoekt naar wijzigingen uit andere Bitwarden-apps zolang de kluis open is, als je ernaar terugkeert en met de tussentijd hieronder. Staat dit uit, dan wordt de kluis nog steeds bijgewerkt bij het openen en als je zelf synchroniseert.
 mac.settings_unsaved = Je instellingen konden niet worden bewaard en gelden dus tot je stopt.
 mac.update_installing = Versie {version} wordt geïnstalleerd.
 mac.update_installing_button = Installeren...

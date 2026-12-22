@@ -2226,7 +2226,6 @@ mac.keys_need_more = Mantén premuda també ⌃, ⌥ o ⌘, o cap app no podria 
 mac.keys_refused = macOS no ha permès aquestes tecles. Tria'n unes altres.
 mac.keys_work = Funciona en qualsevol app
 mac.keys_taken = Aquestes tecles ja són de «{name}». Tria'n unes altres.
-mac.sync_tip = Cerca canvis fets en altres apps de Bitwarden mentre la caixa forta és oberta, quan hi tornes i amb l'interval de sota. Si està desactivat, la caixa forta es continua actualitzant en obrir-se i quan sincronitzes tu.
 mac.settings_unsaved = No s'ha pogut desar la configuració, així que dura fins que surtis.
 mac.update_installing = S'està instal·lant la versió {version}.
 mac.update_installing_button = S'està instal·lant...

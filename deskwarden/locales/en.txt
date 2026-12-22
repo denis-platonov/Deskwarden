@@ -2225,7 +2225,6 @@ mac.keys_need_more = Hold ⌃, ⌥ or ⌘ as well, or no app could type that key
 mac.keys_refused = macOS didn't allow these keys. Choose others.
 mac.keys_work = Works in any app
 mac.keys_taken = Those keys are already “{name}”. Choose others.
-mac.sync_tip = Checks for changes made in other Bitwarden apps while the vault is open, when you switch back to it and on the interval below. Off, the vault still updates when it opens and when you press Sync.
 mac.settings_unsaved = Your settings couldn't be saved, so they last until you quit.
 mac.update_installing = Installing version {version}.
 mac.update_installing_button = Installing...

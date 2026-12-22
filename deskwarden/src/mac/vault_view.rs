@@ -12,8 +12,10 @@ use deskwarden_ui::breach::BreachCache;
 use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::vault_window::delete_modal::{self, DeleteConfirmAction, DeleteConfirmState, DeleteKind};
 use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
+use deskwarden_ui::vault_window::item_list;
 use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
 use deskwarden_ui::vault_window::sidebar::OutOfVault;
+use deskwarden_ui::vault_window::trash_modal::{self, EmptyTrashAnswer};
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
 use deskwarden_ui::kit::modal::{Dialog, ModalOutcome};
@@ -79,6 +81,8 @@ pub struct VaultScreen {
     pub delete: Option<DeleteConfirmState>,
     /// Its answer is on the way to the server.
     pub deleting: bool,
+    /// What Empty trash would delete, while it asks.
+    pub emptying: Option<Vec<String>>,
     /// The Sends: the Shared page and the composer.
     pub sends: SharedSends,
     /// Password health, and the breach scan.
@@ -199,6 +203,7 @@ impl VaultScreen {
             trash_entries: Vec::new(),
             delete: None,
             deleting: false,
+            emptying: None,
             sends: SharedSends::default(),
             health: Health::default(),
             transfer: Transfer::default(),
@@ -498,7 +503,11 @@ pub fn draw(
             HealthAction::ChangePassword(id) => v.open_from_page(&id, true),
         }
     } else {
-        part(list, &mut |ui| draw_list(ui, v, icons, server));
+        part(list, &mut |ui| {
+            if draw_list(ui, v, icons, server) {
+                v.emptying = v.trash.as_ref().map(|trash| trash.iter().map(|i| i.id.clone()).collect());
+            }
+        });
         part(pane, &mut |ui| {
             if let Some(asked) = draw_pane(ui, v, icons, settings, server) {
                 ask = Some(asked);
@@ -506,6 +515,9 @@ pub fn draw(
         });
     }
     if let Some(asked) = draw_delete(ui.ctx(), v) {
+        ask = Some(asked);
+    }
+    if let Some(asked) = draw_emptying(ui.ctx(), v) {
         ask = Some(asked);
     }
     if let Some(asked) = draw_add_code(ui.ctx(), v) {
@@ -523,6 +535,22 @@ pub fn draw(
 /// is what the last scan found.
 fn draw_health(ui: &mut Ui, report: &HealthReport, settings: &Settings) -> HealthAction {
     password_health::draw_password_health(ui, report, settings.check_breaches)
+}
+
+/// The question before the Trash is emptied, while it is open.
+fn draw_emptying(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
+    let count = v.emptying.as_ref()?.len();
+    match trash_modal::draw(ctx, count) {
+        EmptyTrashAnswer::Open => None,
+        EmptyTrashAnswer::Cancel => {
+            v.emptying = None;
+            None
+        }
+        EmptyTrashAnswer::Confirm => {
+            v.deleting = true;
+            v.emptying.take().map(|ids| VaultAsk::Trash(TrashStep::Empty(ids)))
+        }
+    }
 }
 
 /// The question before a delete, while it is open. Its answer is sent once.
@@ -852,7 +880,8 @@ fn search_field(ui: &mut Ui, rect: Rect, value: &mut String) {
     );
 }
 
-fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &str) {
+/// The list. True when Empty trash was pressed.
+fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &str) -> bool {
     let p = palette(ui.ctx());
     ui.spacing_mut().item_spacing.y = 0.0;
     let title = v.title();
@@ -870,15 +899,12 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         let after = rect.left() + words.size().x + 10.0;
         ui.painter().galley(rect.min, words, p.ink);
         ui.painter().galley(pos2(after, base - tokens::baseline(&count)), count, p.text_label);
-        if in_trash {
-            ui.add_space(6.0);
-            ui.label(tokens::job(tokens::SUBTITLE, t("list.trash_note"), p.text_faint));
-        }
         if let Some(trouble) = &v.trouble {
             ui.add_space(10.0);
             auth::field_error(ui, trouble);
         }
     });
+    let empty = in_trash && item_list::trash_band(ui, !found.is_empty() && !v.deleting);
     if found.is_empty() {
         let (head, under) = if in_trash && v.query.trim().is_empty() {
             (t("list.trash_empty"), t("list.trash_empty_detail"))
@@ -893,7 +919,7 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
             ui.add_space(4.0);
             ui.label(tokens::job(tokens::SUBTITLE, under, p.text_faint));
         });
-        return;
+        return empty;
     }
     ui.spacing_mut().item_spacing.y = LIST_GAP;
     let mut picked = None;
@@ -927,6 +953,7 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
         open.guarded &= !in_trash;
         v.open = Some(open);
     }
+    empty
 }
 
 fn draw_pane(

@@ -2196,7 +2196,6 @@ mac.keys_need_more = Hold også ⌃, ⌥ eller ⌘ nede, ellers kan ingen app sk
 mac.keys_refused = macOS tillot ikke disse tastene. Velg noen andre.
 mac.keys_work = Virker i alle apper
 mac.keys_taken = De tastene brukes allerede til «{name}». Velg noen andre.
-mac.sync_tip = Ser etter endringer fra andre Bitwarden-apper mens hvelvet er åpent, når du går tilbake til det og med intervallet nedenfor. Når dette er av, oppdateres hvelvet fortsatt når det åpnes og når du synkroniserer selv.
 mac.settings_unsaved = Innstillingene dine kunne ikke lagres, så de gjelder til du avslutter.
 mac.update_installing = Installerer versjon {version}.
 mac.update_installing_button = Installerer...

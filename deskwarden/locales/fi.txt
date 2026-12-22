@@ -2169,7 +2169,6 @@ mac.keys_need_more = Pidä myös ⌃, ⌥ tai ⌘ painettuna, muuten mikään ap
 mac.keys_refused = macOS ei sallinut näitä näppäimiä. Valitse toiset.
 mac.keys_work = Toimii kaikissa apeissa
 mac.keys_taken = Nuo näppäimet ovat jo käytössä: ”{name}”. Valitse toiset.
-mac.sync_tip = Etsii muissa Bitwarden-apeissa tehtyjä muutoksia holvin ollessa auki, kun palaat siihen ja alla olevin välein. Kun tämä on pois päältä, holvi päivittyy silti avattaessa ja kun synkronoit itse.
 mac.settings_unsaved = Asetuksiasi ei voitu tallentaa, joten ne ovat voimassa lopettamiseen asti.
 mac.update_installing = Asennetaan versiota {version}.
 mac.update_installing_button = Asennetaan...

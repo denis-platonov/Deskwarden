@@ -2107,7 +2107,6 @@ mac.keys_need_more = ⌃、⌥、⌘ のどれかも一緒に押してくださ�
 mac.keys_refused = macOS がこのキーを許可しませんでした。別のキーを選んでください。
 mac.keys_work = どのアプリでも使えます
 mac.keys_taken = そのキーはすでに「{name}」で使われています。別のキーを選んでください。
-mac.sync_tip = 保管庫を開いている間、保管庫に戻ったときと下の間隔で、ほかの Bitwarden アプリでの変更を確認します。オフでも、保管庫を開いたときと手動で同期したときに更新されます。
 mac.settings_unsaved = 設定を保存できなかったため、終了するまでの間だけ有効です。
 mac.update_installing = バージョン {version} をインストールしています。
 mac.update_installing_button = インストール中...

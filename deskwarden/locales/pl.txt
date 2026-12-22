@@ -2289,7 +2289,6 @@ mac.keys_need_more = Przytrzymaj też ⌃, ⌥ lub ⌘, inaczej żadna aplikacja
 mac.keys_refused = macOS nie zezwolił na te klawisze. Wybierz inne.
 mac.keys_work = Działa w każdej aplikacji
 mac.keys_taken = Te klawisze są już używane: „{name}”. Wybierz inne.
-mac.sync_tip = Szuka zmian z innych aplikacji Bitwarden, gdy sejf jest otwarty: po powrocie do niego i w odstępach podanych niżej. Po wyłączeniu sejf nadal aktualizuje się przy otwarciu i przy ręcznej synchronizacji.
 mac.settings_unsaved = Nie udało się zapisać ustawień, więc obowiązują do zamknięcia aplikacji.
 mac.update_installing = Instalowanie wersji {version}.
 mac.update_installing_button = Instalowanie...

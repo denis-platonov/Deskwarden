@@ -2226,7 +2226,6 @@ mac.keys_need_more = Ține apăsat și ⌃, ⌥ sau ⌘, altfel nicio aplicație
 mac.keys_refused = macOS nu a permis aceste taste. Alege altele.
 mac.keys_work = Funcționează în orice aplicație
 mac.keys_taken = Acele taste sunt deja pentru „{name}”. Alege altele.
-mac.sync_tip = Caută modificări făcute în alte aplicații Bitwarden cât timp seiful este deschis, când revii la el și la intervalul de mai jos. Dezactivat, seiful se actualizează în continuare la deschidere și când sincronizezi tu.
 mac.settings_unsaved = Configurările nu au putut fi salvate, așa că țin până ieși din aplicație.
 mac.update_installing = Se instalează versiunea {version}.
 mac.update_installing_button = Se instalează...

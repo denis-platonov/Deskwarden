@@ -2254,7 +2254,6 @@ mac.keys_need_more = Mantén pulsada también ⌃, ⌥ o ⌘, o ninguna app podr
 mac.keys_refused = macOS no permitió esas teclas. Elige otras.
 mac.keys_work = Funciona en cualquier app
 mac.keys_taken = Esas teclas ya son de «{name}». Elige otras.
-mac.sync_tip = Busca cambios hechos en otras apps de Bitwarden mientras la caja fuerte está abierta, cuando vuelves a ella y con el intervalo de abajo. Si está desactivado, la caja fuerte se sigue actualizando al abrirse y cuando sincronizas tú.
 mac.settings_unsaved = No se pudieron guardar tus ajustes, así que duran hasta que salgas.
 mac.update_installing = Instalando la versión {version}.
 mac.update_installing_button = Instalando...

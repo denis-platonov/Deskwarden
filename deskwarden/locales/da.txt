@@ -2169,7 +2169,6 @@ mac.keys_need_more = Hold også ⌃, ⌥ eller ⌘ nede, ellers kan ingen app sk
 mac.keys_refused = macOS tillod ikke disse taster. Vælg nogle andre.
 mac.keys_work = Virker i alle apps
 mac.keys_taken = De taster bruges allerede til “{name}”. Vælg nogle andre.
-mac.sync_tip = Leder efter ændringer fra andre Bitwarden-apps, mens boksen er åben, når du vender tilbage til den, og med intervallet nedenfor. Er det slået fra, opdateres boksen stadig, når den åbnes, og når du selv synkroniserer.
 mac.settings_unsaved = Dine indstillinger kunne ikke gemmes, så de gælder, til du slutter.
 mac.update_installing = Installerer version {version}.
 mac.update_installing_button = Installerer...

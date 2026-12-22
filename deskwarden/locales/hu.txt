@@ -2165,7 +2165,6 @@ mac.keys_need_more = Tartsa lenyomva a ⌃, ⌥ vagy ⌘ billentyűt is, külön
 mac.keys_refused = A macOS nem engedélyezte ezeket a billentyűket. Válasszon másikat.
 mac.keys_work = Bármelyik appban működik
 mac.keys_taken = Ezek a billentyűk már foglaltak: „{name}”. Válasszon másikat.
-mac.sync_tip = Más Bitwarden-appok módosításait keresi, amíg a széf nyitva van, amikor visszatér hozzá, és az alábbi időközönként. Kikapcsolva a széf továbbra is frissül megnyitáskor és kézi szinkronizáláskor.
 mac.settings_unsaved = A beállításokat nem sikerült menteni, ezért kilépésig érvényesek.
 mac.update_installing = A(z) {version} verzió telepítése.
 mac.update_installing_button = Telepítés...

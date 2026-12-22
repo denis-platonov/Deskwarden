@@ -24,6 +24,7 @@ pub mod share_ui;
 pub mod sidebar;
 pub mod sign_in_steps;
 pub mod top_bar;
+pub mod trash_modal;
 
 pub const SIDEBAR_WIDTH: f32 = 252.0;
 

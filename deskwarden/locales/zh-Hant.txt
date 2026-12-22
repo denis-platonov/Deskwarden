@@ -2107,7 +2107,6 @@ mac.keys_need_more = 請同時按住 ⌃、⌥ 或 ⌘，否則任何應用程�
 mac.keys_refused = macOS 不允許使用這些按鍵。請選擇其他按鍵。
 mac.keys_work = 在任何應用程式中都可用
 mac.keys_taken = 這些按鍵已用於「{name}」。請選擇其他按鍵。
-mac.sync_tip = 密碼庫打開期間，在您返回密碼庫時以及按下方的間隔檢查其他 Bitwarden 應用程式中的變更。關閉後，密碼庫仍會在打開時和您手動同步時更新。
 mac.settings_unsaved = 無法儲存您的設定，因此僅在結束前有效。
 mac.update_installing = 正在安裝版本 {version}。
 mac.update_installing_button = 正在安裝...

@@ -2107,7 +2107,6 @@ mac.keys_need_more = ⌃, ⌥ 또는 ⌘도 함께 누르세요. 그러지 않�
 mac.keys_refused = macOS가 이 키를 허용하지 않았습니다. 다른 키를 선택하세요.
 mac.keys_work = 모든 앱에서 작동합니다
 mac.keys_taken = 이 키는 이미 ‘{name}’에 사용됩니다. 다른 키를 선택하세요.
-mac.sync_tip = 보관함이 열려 있는 동안 보관함으로 돌아올 때와 아래 간격마다 다른 Bitwarden 앱에서 변경한 내용을 확인합니다. 꺼도 보관함을 열 때와 직접 동기화할 때는 업데이트됩니다.
 mac.settings_unsaved = 설정을 저장할 수 없어 종료할 때까지만 유지됩니다.
 mac.update_installing = 버전 {version} 설치 중입니다.
 mac.update_installing_button = 설치 중...

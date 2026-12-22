@@ -2231,7 +2231,6 @@ mac.keys_need_more = Turiet arī ⌃, ⌥ vai ⌘, citādi neviena lietotne neva
 mac.keys_refused = macOS neatļāva šos taustiņus. Izvēlieties citus.
 mac.keys_work = Darbojas jebkurā lietotnē
 mac.keys_taken = Šie taustiņi jau ir aizņemti: “{name}”. Izvēlieties citus.
-mac.sync_tip = Meklē citās Bitwarden lietotnēs veiktas izmaiņas, kamēr glabātuve ir atvērta, kad pie tās atgriežaties un ar tālāk norādīto intervālu. Ja izslēgts, glabātuve joprojām tiek atjaunināta, to atverot un kad sinhronizējat paši.
 mac.settings_unsaved = Iestatījumus neizdevās saglabāt, tāpēc tie ir spēkā līdz iziešanai.
 mac.update_installing = Tiek instalēta versija {version}.
 mac.update_installing_button = Instalē...
