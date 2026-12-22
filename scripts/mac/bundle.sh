@@ -45,10 +45,10 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Deskwarden.icns"
 
 # What macOS's own dialogs may speak, and what System Settings offers for this
-# app alone. The app's Serbian is in Latin letters.
+# app alone.
 languages=$(cd "$root/deskwarden/locales" && for file in *.txt; do
   echo "    <string>${file%.txt}</string>"
-done | sed 's/>sr</>sr-Latn</')
+done)
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

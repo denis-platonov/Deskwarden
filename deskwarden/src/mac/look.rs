@@ -117,11 +117,48 @@ pub fn title_bar(ui: &Ui, full: Rect) {
 
 #[cfg(test)]
 mod tests {
+    use super::{egui, theme, FontData};
+    use std::sync::Arc;
+
+    /// How much ink each letter of `text` takes in `face` alone; `None` for one
+    /// it has not. egui's own `has_glyph` says no to every letter of a font
+    /// that is by itself, so each is held against the sign for a missing one.
+    fn ink_of(face: &Arc<FontData>, text: &str) -> Vec<Option<u64>> {
+        let mut alone = egui::FontDefinitions::default();
+        alone.font_data.insert("own".into(), face.clone());
+        alone.families.insert(egui::FontFamily::Proportional, vec!["own".into()]);
+        let ctx = egui::Context::default();
+        ctx.set_fonts(alone);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let place = |letter: char| {
+            let font = egui::FontId::proportional(64.0);
+            let galley = ctx.fonts_mut(|f| f.layout_no_wrap(letter.into(), font, egui::Color32::WHITE));
+            let drawn = galley.rows[0].glyphs[0].uv_rect;
+            (drawn.min, drawn.max)
+        };
+        let missing = place('\u{E123}');
+        let each = |letter| {
+            let (min, max) = place(letter);
+            let atlas = ctx.fonts(|f| f.image());
+            let dots = (min[1]..max[1]).flat_map(|y| (min[0]..max[0]).map(move |x| (x as usize, y as usize)));
+            let ink: u64 = dots.map(|dot| u64::from(atlas[dot].a())).sum();
+            ((min, max) != missing && ink > 0).then_some(ink)
+        };
+        text.chars().map(each).collect()
+    }
+
+    #[test]
+    fn a_letter_a_font_lacks_is_told_from_one_it_has() {
+        let fonts = theme::font_definitions_for(&[]);
+        let own = &fonts.families[&egui::FontFamily::Proportional][0];
+        let found = ink_of(&fonts.font_data[own], "A\u{5bc6}g\u{be44}");
+        assert_eq!(found.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true, false]);
+    }
+
     /// On a Mac only: the signs are in `FALLBACK`, which is macOS's own.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_macs_key_signs_can_be_drawn() {
-        use super::{egui, theme};
         let ctx = egui::Context::default();
         super::apply(&ctx);
         let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
@@ -137,7 +174,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn each_script_has_its_own_faces_and_the_heavier_ones_are_heavier() {
-        use super::{egui, i18n, theme};
+        use super::i18n;
         for (tag, text) in [
             ("el", "\u{39a}\u{3c9}\u{3b4}\u{3b9}\u{3ba}\u{3cc}\u{3c2}"),
             ("ja", "\u{30d1}\u{30b9}\u{30ef}\u{30fc}\u{30c9}\u{4fdd}\u{7ba1}\u{5eab}"),
@@ -153,26 +190,9 @@ mod tests {
             for family in weights {
                 let own = fonts.families[&family].iter().find(|name| name.starts_with("System-"));
                 let own = own.unwrap_or_else(|| panic!("{tag}: no face of its own in {family:?}"));
-                // That face and no other, so that nothing stands in for it.
-                let mut alone = egui::FontDefinitions::default();
-                alone.font_data.insert("own".into(), fonts.font_data[own].clone());
-                alone.families.insert(egui::FontFamily::Proportional, vec!["own".into()]);
-                let ctx = egui::Context::default();
-                ctx.set_fonts(alone);
-                let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
-                let font = egui::FontId::proportional(64.0);
-                for letter in text.chars() {
-                    assert!(ctx.fonts_mut(|f| f.has_glyph(&font, letter)), "{tag}: {own} has no {letter:?}");
-                }
-                let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), font, egui::Color32::WHITE));
-                let atlas = ctx.fonts(|f| f.image());
-                let mut ink = 0u64;
-                for glyph in galley.rows.iter().flat_map(|row| &row.glyphs) {
-                    let ([x0, y0], [x1, y1]) = (glyph.uv_rect.min, glyph.uv_rect.max);
-                    for (y, x) in (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y, x))) {
-                        ink += u64::from(atlas[(x as usize, y as usize)].a());
-                    }
-                }
+                let each = ink_of(&fonts.font_data[own], text);
+                assert!(each.iter().all(Option::is_some), "{tag}: {own} lacks some of {text}: {each:?}");
+                let ink: u64 = each.into_iter().flatten().sum();
                 println!("{tag} {own}: {ink}");
                 inks.push(ink);
             }
