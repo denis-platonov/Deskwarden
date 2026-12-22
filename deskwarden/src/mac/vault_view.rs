@@ -15,7 +15,8 @@ use deskwarden_ui::item_look::row_look;
 use deskwarden_ui::vault_window::delete_modal::{self, DeleteConfirmAction, DeleteConfirmState, DeleteKind};
 use deskwarden_ui::vault_window::detail::{self, DetailAction, RevealState};
 use deskwarden_ui::vault_window::detail_edit::EditDraft;
-use deskwarden_ui::vault_window::item_list::{self, ItemListAction};
+use deskwarden_ui::vault_window::item_list::{self, ItemListAction, RowPeople};
+use deskwarden_ui::vault_window::send_ui;
 use deskwarden_ui::vault_window::new_item_modal::{self, ChooserAnswer};
 use deskwarden_ui::vault_window::share_ui;
 use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
@@ -1203,6 +1204,9 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
     }
     ui.spacing_mut().item_spacing.y = LIST_GAP;
     let mut picked = None;
+    let people = RowPeople::from_view(v.people.pane.view.as_ref());
+    // By name: a Send is a copy, with no link back to its record.
+    let sent = send_ui::shared_names(v.sends.listed.as_ref(), &SystemClock);
     ScrollArea::vertical().auto_shrink(false).show_rows(ui, item_row::ROW_TILE_HEIGHT, found.len(), |ui, range| {
         for entry in &found[range] {
             let item = &listed[entry.index];
@@ -1213,11 +1217,18 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &entry.name)
             });
+            let mut tags = entry.tags.clone();
+            if people.from(&item.id).is_some() {
+                tags.push(card::TagKind::ViewOnly);
+            }
+            if !in_trash && (people.shared.contains(&item.id) || sent.contains(&item.name)) {
+                tags.push(card::TagKind::Shared);
+            }
             let row = item_row::Row {
                 look: &row_look(item, picture.as_ref()),
                 title: &entry.name,
                 subtitle: &entry.subtitle,
-                tags: &entry.tags,
+                tags: &tags,
             };
             let rect = band.shrink2(vec2(LIST_PAD, 0.0));
             item_row::paint(ui, rect, &row, on, motion::Pose::REST, response.hovered());

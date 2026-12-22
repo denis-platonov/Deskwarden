@@ -10966,6 +10966,11 @@ fn edit_header(
     // avatar, so the title and Save keep their room.
     let show_cancel = row.width() >= 560.0;
     let show_avatar = row.width() >= 420.0;
+    // And with the avatar the pencil, and some of the name's size: what is
+    // left between Back and Save would not hold a short name otherwise. The
+    // name is still edited by clicking it.
+    let show_pencil = show_avatar;
+    let title_size = if show_avatar { 28.0 } else { 22.0 };
     // Back.
     let back_rect = egui::Rect::from_min_size(egui::pos2(row.left(), row.center().y - 22.0), egui::Vec2::splat(44.0));
     let back = ui
@@ -11098,7 +11103,7 @@ fn edit_header(
     let name_w = ctx.fonts_mut(|f| {
         f.layout_no_wrap(
             shown.to_owned(),
-            egui::FontId::new(28.0, egui::FontFamily::Name(theme::EXTRABOLD.into())),
+            egui::FontId::new(title_size, egui::FontFamily::Name(theme::EXTRABOLD.into())),
             p.ink,
         )
         .size()
@@ -11106,9 +11111,10 @@ fn edit_header(
     });
     let pencil_x = (left + name_w + 8.0 + 4.0 + 8.0).min(right - 30.0);
     let pencil = egui::Rect::from_min_size(egui::pos2(pencil_x, top + kind_galley.size().y + 2.0 + 3.0), egui::Vec2::splat(30.0));
+    let field_right = if show_pencil { pencil.left() - 8.0 } else { right + 8.0 };
     let field = egui::Rect::from_min_max(
         egui::pos2(left - 8.0, top + kind_galley.size().y + 2.0),
-        egui::pos2(pencil.left() - 8.0, top + kind_galley.size().y + 2.0 + title_h),
+        egui::pos2(field_right, top + kind_galley.size().y + 2.0 + title_h),
     );
     // Esc in the title ends the editing of the title, not the editor: egui
     // drops the field's focus on Esc before the form's own Esc check runs,
@@ -11125,11 +11131,11 @@ fn edit_header(
     let title = field_ui.add(
         egui::TextEdit::singleline(&mut draft.name)
             .id(edit_title_id())
-            .font(egui::FontId::new(28.0, egui::FontFamily::Name(theme::EXTRABOLD.into())))
+            .font(egui::FontId::new(title_size, egui::FontFamily::Name(theme::EXTRABOLD.into())))
             .text_color(p.ink)
             .hint_text(
                 egui::RichText::new(if creating { crate::i18n::t("edit.give_name") } else { crate::i18n::t("edit.untitled") })
-                    .font(egui::FontId::new(28.0, egui::FontFamily::Name(theme::EXTRABOLD.into()))),
+                    .font(egui::FontId::new(title_size, egui::FontFamily::Name(theme::EXTRABOLD.into()))),
             )
             .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
             .desired_width(field.width()),
@@ -11148,11 +11154,14 @@ fn edit_header(
     }
     let focused_now = title.has_focus();
     ctx.data_mut(|d| d.insert_temp(was_focused_id, focused_now));
-    let pencil_response = ui.interact(pencil, ui.id().with("edit-title-pencil"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.painter().rect_filled(pencil, egui::CornerRadius::same(9), p.blue_wash);
-    kit::icon::stroke(ui.painter(), egui::Rect::from_center_size(pencil.center(), egui::Vec2::splat(15.0)), kit::icon::glyph::EDIT, 2.0, p.blue);
-    kit::tips::hint(ui, &pencil_response, crate::i18n::t("edit.rename"), &["F2"]);
-    if pencil_response.clicked() || ctx.input(|i| i.key_pressed(egui::Key::F2)) {
+    let pencil_clicked = show_pencil && {
+        let pencil_response = ui.interact(pencil, ui.id().with("edit-title-pencil"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(pencil, egui::CornerRadius::same(9), p.blue_wash);
+        kit::icon::stroke(ui.painter(), egui::Rect::from_center_size(pencil.center(), egui::Vec2::splat(15.0)), kit::icon::glyph::EDIT, 2.0, p.blue);
+        kit::tips::hint(ui, &pencil_response, crate::i18n::t("edit.rename"), &["F2"]);
+        pencil_response.clicked()
+    };
+    if pencil_clicked || ctx.input(|i| i.key_pressed(egui::Key::F2)) {
         ctx.memory_mut(|m| m.request_focus(edit_title_id()));
     }
     action

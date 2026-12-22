@@ -1301,7 +1301,7 @@ mod tests {
     use deskwarden_ui::vault_window::detail::TotpState;
     use deskwarden_ui::vault_window::detail_edit::{app_sequence_rehearse, sequence_edit_button, AppMatchDraft};
     use deskwarden_ui::item_icon;
-    use deskwarden_ui::vault_window::{icon_modal, record_ui, sequence_builder, share_ui};
+    use deskwarden_ui::vault_window::{icon_modal, item_list, record_ui, sequence_builder, share_ui};
     use crate::icon_pick::IconPick;
     use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
@@ -3285,6 +3285,41 @@ mod tests {
         assert_eq!(form.name, "Renamed");
         // And its own Save keeps the picture.
         assert_eq!(item_icon::chosen_icon(&form.apply_to(&item)), Some(blue));
+    }
+
+    #[test]
+    fn the_list_says_which_items_are_shared_and_which_are_someone_elses() {
+        use deskwarden_core::rest::sharing::{PersonEntry, PersonState, ReceivedEntry, RecordEntry, SharingView};
+        let mut run = TestWindow::unlocked(&[named("a", "Mine", 0), named("b", "Asked", 0), named("c", "Theirs", 0)]);
+        let tags = |run: &mut TestWindow, words: &str| run.frame(vec![]).iter().filter(|(text, _)| text == words).count();
+        let shared = tags(&mut run, item_list::shared_pill());
+        assert_eq!(tags(&mut run, item_list::view_only_chip()), 0);
+        let person = |email: &str, state| PersonEntry { email: email.into(), state, expires_at: None, authenticated: true };
+        let record = |id: &str, who: &str| RecordEntry { item_id: id.into(), people: vec![who.into()] };
+        vault_mut(&mut run).people.pane.view = Some(SharingView {
+            available: true,
+            people: vec![person("bob@x.io", PersonState::Shared), person("eve@x.io", PersonState::Invited)],
+            records: vec![record("a", "bob@x.io"), record("b", "eve@x.io")],
+            received: vec![ReceivedEntry { item_id: "c".into(), from: "ann@x.io".into(), verified: true, organization_id: "o".into() }],
+            ..SharingView::default()
+        });
+        // Only invited is not shared yet.
+        assert_eq!(tags(&mut run, item_list::shared_pill()), shared + 1);
+        assert_eq!(tags(&mut run, item_list::view_only_chip()), 1);
+    }
+
+    #[test]
+    fn a_short_name_is_whole_in_the_form_of_a_small_window() {
+        let mut run = TestWindow::unlocked(&[named("g", "GitHub", 0)]);
+        run.size = egui::vec2(1024.0, 653.0);
+        run.click("GitHub");
+        // Its button is a picture alone at this size.
+        run.window.edit_open_item();
+        run.settle();
+        let on_screen = run.frame(vec![]);
+        let save = on_screen.iter().find(|(text, _)| text == t("edit.save_button")).expect("Save").1;
+        let name = on_screen.iter().find(|(text, at)| text == "GitHub" && at.left() > 632.0).expect("the name").1;
+        assert!(name.right() < save.left() - 28.0, "{name:?} runs under {save:?}");
     }
 
     /// A window that may type, and what it typed.
