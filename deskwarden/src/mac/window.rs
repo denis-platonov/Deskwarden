@@ -4,8 +4,9 @@
 //! Locking drops everything: the items, the keys and the session. Unlocking is
 //! signing in again, or Touch ID where the user has set it up.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use deskwarden_core::favicon;
 use deskwarden_core::fill_choice::FillChoice;
@@ -31,6 +32,7 @@ use crate::fill_view::{self, FillAsk, FillScreen};
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::look;
+use crate::panel::{self, Panel};
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
@@ -84,6 +86,10 @@ pub struct MacWindow {
     filler: Option<Filler>,
     /// A login is being chosen for another app, or will be once unlocked.
     fill: Option<FillScreen>,
+    /// The window is small for it. See [`panel`].
+    panel: Option<Panel>,
+    /// When the window was last put out of sight, until it comes forward.
+    hidden: Cell<Option<Instant>>,
 }
 
 enum MacScreen {
@@ -128,6 +134,8 @@ impl MacWindow {
             starts_hidden: false,
             filler: None,
             fill: None,
+            panel: None,
+            hidden: Cell::new(None),
         };
         window.obey_settings(ctx);
         window
@@ -317,6 +325,7 @@ impl MacWindow {
     pub fn hide(&self) {
         if let Some(desktop) = &self.desktop {
             desktop.hide();
+            self.hidden.set(Some(Instant::now()));
         }
     }
 
@@ -375,6 +384,9 @@ impl MacWindow {
         }
         self.follow_the_typing(ctx);
         let unlocked = self.is_unlocked();
+        // Unlocking first has its own screen, which is not a small one.
+        let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| screen.target.over);
+        panel::follow(&mut self.panel, wanted, self.hidden.get(), ctx);
         if let Some(desktop) = &mut self.desktop {
             desktop.follow(unlocked, &self.settings.shortcuts);
             // Login Items may have been changed in System Settings meanwhile.
@@ -428,6 +440,7 @@ impl MacWindow {
     fn come_forward(&mut self, ctx: &egui::Context, now: SystemTime) {
         self.last_active = now;
         self.ask_for_finger = true;
+        self.hidden.set(None);
         if let Some(desktop) = &self.desktop {
             desktop.show();
         }
@@ -456,6 +469,7 @@ impl MacWindow {
             Some(FillAsk::Cancel) => {
                 self.fill = None;
                 self.hide();
+                ui.ctx().request_repaint();
             }
             Some(FillAsk::Allow) => {
                 if let Some(filler) = &self.filler {
@@ -514,7 +528,10 @@ impl MacWindow {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         if asked_to || !choosing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) {
+            // Closing the panel is choosing nothing.
+            self.fill = None;
             self.hide();
+            ctx.request_repaint();
         }
         // eframe puts the window up after drawing it once.
         if self.starts_hidden {
@@ -964,7 +981,6 @@ mod tests {
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
     use egui::{Modifiers, Pos2, Rect, Shape};
-    use std::time::Instant;
 
     const SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
 
@@ -972,6 +988,9 @@ mod tests {
         ctx: egui::Context,
         window: MacWindow,
         board: TestBoard,
+        /// The window's, and what it asked of macOS.
+        size: egui::Vec2,
+        said: Vec<ViewportCommand>,
         /// Seconds, a tenth more each frame.
         time: f64,
         _server: MockServer,
@@ -995,7 +1014,7 @@ mod tests {
             let ctx = egui::Context::default();
             let board = TestBoard::default();
             let window = MacWindow::new(&ctx, store, over(&board, Duration::from_secs(60)), touch);
-            let mut run = Self { ctx, window, board, time: 0.0, _server: server };
+            let mut run = Self { ctx, window, board, size: SIZE, said: Vec::new(), time: 0.0, _server: server };
             run.settle();
             run
         }
@@ -1013,7 +1032,7 @@ mod tests {
             self.time += 0.1;
             let input = egui::RawInput {
                 time: Some(self.time),
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 events,
                 ..Default::default()
             };
@@ -1022,6 +1041,8 @@ mod tests {
                 window.keep_house(&ui.ctx().clone());
                 window.draw(ui);
             });
+            let asked = output.viewport_output.values().flat_map(|view| view.commands.iter().cloned());
+            self.said.extend(asked);
             let mut out = Vec::new();
             output.shapes.iter().for_each(|s| texts(&s.shape, &mut out));
             out
@@ -1929,6 +1950,64 @@ mod tests {
             "name": fixtures::enc(deskwarden_core::mac_apps::MAC_APPS_FIELD), "value": fixtures::enc(value), "type": 0
         });
         fixtures::cipher(id, name, &serde_json::json!({ "reprompt": 0, "fields": [field] }))
+    }
+
+    #[test]
+    fn filling_makes_the_window_small_and_gives_it_back_once_it_is_out_of_sight() {
+        let (mut run, hands, _) = filling(TestWindow::unlocked(&[named("s", "Slack", 0)]));
+        let (small, large) = (ViewportCommand::InnerSize(panel::SIZE), ViewportCommand::InnerSize(SIZE));
+        assert!(run.said.contains(&small) && !run.said.contains(&large));
+        run.frame(vec![ENTER]);
+        run.frame(vec![]);
+        assert!(!run.said.contains(&large), "it grew before it was out of sight");
+        run.until(|w| w.panel.is_none());
+        assert!(run.said.contains(&large) && typed(&mut run, &hands).len() == 1);
+        assert_eq!(run.said.iter().filter(|said| **said == small).count(), 1);
+
+        // Opened by hand instead: at once, for it is in sight.
+        let ctx = run.ctx.clone();
+        run.window.answer(&ctx, Call::Fill, SystemTime::now());
+        run.settle();
+        assert!(run.window.panel.is_some());
+        run.window.answer(&ctx, Call::Open, SystemTime::now());
+        run.frame(vec![]);
+        assert!(run.window.panel.is_none());
+    }
+
+    #[test]
+    fn a_locked_window_keeps_its_size_until_it_is_unlocked() {
+        let (mut run, ..) = filling(TestWindow::locked(&[named("s", "Slack", 0)]));
+        assert!(run.window.panel.is_none() && run.window.fill.is_some());
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.panel.is_some());
+        run.window.lock(None);
+        run.frame(vec![]);
+        assert!(run.window.panel.is_none(), "the lock screen is the panel's size");
+    }
+
+    #[test]
+    fn everything_in_the_panel_fits_with_a_long_list() {
+        let logins: Vec<_> = (0..12)
+            .map(|n| {
+                let login = serde_json::json!({
+                    "username": fixtures::enc("ann"), "password": fixtures::enc("pw"), "totp": fixtures::enc("JBSWY3DPEHPK3PXP")
+                });
+                fixtures::cipher(&format!("s{n}"), &format!("Slack {n}"), &serde_json::json!({ "reprompt": 0, "login": login }))
+            })
+            .collect();
+        let (mut run, ..) = filling(TestWindow::unlocked(&logins));
+        run.size = panel::SIZE;
+        run.settle();
+        let cancel = run.place(t("totp.cancel"));
+        let switch = run.place("Offer this login first in Slack");
+        assert!(cancel.bottom() < panel::SIZE.y - 12.0 && switch.bottom() < cancel.top(), "{switch:?} {cancel:?}");
+        let (first, last) = (run.place("Username + Tab + Password"), run.place("TOTP"));
+        assert!((first.center().y - last.center().y).abs() < 2.0, "the buttons are on two rows: {first:?} {last:?}");
+        assert!(last.right() < panel::SIZE.x - 24.0);
+        let whole = |(words, at): &(String, Rect)| words.starts_with("Slack ") && at.bottom() < first.top() - 14.0;
+        let rows = run.frame(vec![]).iter().filter(|text| whole(text)).count();
+        assert!(rows >= 4, "only {rows} rows show");
     }
 
     #[test]

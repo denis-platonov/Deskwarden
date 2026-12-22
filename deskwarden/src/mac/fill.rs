@@ -19,6 +19,8 @@ use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
 use deskwarden_core::mac_apps::MacApp;
 use deskwarden_core::vault_bridge::VaultItem;
 
+use crate::panel::Place;
+
 /// How long the app has to come back to the front once this one is hidden.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const COMES_BACK: Duration = Duration::from_secs(3);
@@ -41,6 +43,8 @@ pub struct Target {
     pub page: Option<PageAddress>,
     /// `None` when the app would not say which window it is.
     pub window: Option<Window>,
+    /// Where that window is, for the panel to be put over it.
+    pub over: Option<Place>,
 }
 
 impl Target {
@@ -281,7 +285,10 @@ mod mac {
     use deskwarden_core::key_plan::ModSet;
     use deskwarden_core::key_sequence::KeyDef;
     use objc2_app_kit::NSWorkspace;
-    use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CFURL};
+    use eframe::egui::{pos2, vec2, Rect};
+    use objc2_core_foundation::{
+        CFArray, CFBoolean, CFDictionary, CFGetTypeID, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
+    };
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID};
 
     use super::*;
@@ -293,6 +300,11 @@ mod mac {
         fn AXUIElementCreateApplication(pid: i32) -> Option<NonNull<CFType>>;
         fn AXUIElementSetMessagingTimeout(element: &CFType, seconds: f32) -> i32;
         fn AXUIElementCopyAttributeValue(element: &CFType, name: &CFString, value: *mut *mut CFType) -> i32;
+        fn AXValueGetTypeID() -> usize;
+        fn AXValueGetValue(value: &CFType, kind: u32, into: *mut std::ffi::c_void) -> u8;
+        fn CGGetDisplaysWithPoint(point: CGPoint, most: u32, displays: *mut u32, found: *mut u32) -> i32;
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayBounds(display: u32) -> CGRect;
     }
 
     /// One window of another app, as macOS tells them apart.
@@ -379,6 +391,42 @@ mod mac {
         attribute(element, name)?.downcast_ref::<CFString>().map(ToString::to_string)
     }
 
+    /// Where `window` is, and its screen.
+    fn place(window: &Window) -> Option<Place> {
+        // macOS's numbers for a point and a size.
+        let (mut at, mut size) = (CGPoint { x: 0.0, y: 0.0 }, CGSize { width: 0.0, height: 0.0 });
+        read(&window.0, "AXPosition", 1, &mut at)?;
+        read(&window.0, "AXSize", 2, &mut size)?;
+        let rect = |at: CGPoint, size: CGSize| {
+            Rect::from_min_size(pos2(at.x as f32, at.y as f32), vec2(size.width as f32, size.height as f32))
+        };
+        let window = rect(at, size);
+        let middle = CGPoint { x: at.x + size.width / 2.0, y: at.y + size.height / 2.0 };
+        let (mut display, mut found) = (0, 0);
+        // SAFETY: room for one display, and one is asked for.
+        let went = unsafe { CGGetDisplaysWithPoint(middle, 1, &mut display, &mut found) };
+        if went != 0 || found == 0 {
+            // SAFETY: takes nothing.
+            display = unsafe { CGMainDisplayID() };
+        }
+        // SAFETY: any number is taken; one that is no display is an empty one.
+        let screen = unsafe { CGDisplayBounds(display) };
+        Some(Place { window, screen: rect(screen.origin, screen.size) })
+    }
+
+    /// Reads one of an element's measures. `T` is what macOS calls `kind`.
+    fn read<T>(element: &CFType, name: &'static str, kind: u32, into: &mut T) -> Option<()> {
+        let value = attribute(element, name)?;
+        // SAFETY: takes nothing.
+        if CFGetTypeID(Some(&value)) != unsafe { AXValueGetTypeID() } {
+            return None;
+        }
+        // SAFETY: `value` is an `AXValue`, which is copied out only where it
+        // holds the kind asked for, and `into` has that kind's shape.
+        let went = unsafe { AXValueGetValue(&value, kind, std::ptr::from_mut(into).cast()) };
+        (went != 0).then_some(())
+    }
+
     fn address(page: &CFType) -> Option<String> {
         let url = attribute(page, "AXURL")?;
         url.downcast_ref::<CFURL>().map(|url| url.string().to_string())
@@ -425,6 +473,7 @@ mod mac {
                 browser,
                 title,
                 page,
+                over: window.as_ref().and_then(place),
                 window,
             })
         }
@@ -540,7 +589,7 @@ pub(crate) mod tests {
 
     pub(crate) fn slack() -> Target {
         let bundle = Some("com.example.slack".into());
-        Target { pid: 7, app: "Slack".into(), bundle, browser: false, title: "Sign in".into(), page: None, window: None }
+        Target { pid: 7, app: "Slack".into(), bundle, browser: false, title: "Sign in".into(), page: None, window: None, over: None }
     }
 
     pub(crate) fn pretend() -> Arc<Pretend> {

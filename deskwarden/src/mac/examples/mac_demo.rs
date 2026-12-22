@@ -108,6 +108,8 @@ struct Demo {
     dialog: Option<OpenDialog>,
     /// After that: leaving the Mac, both ways.
     leaving: Option<Leaving>,
+    /// The window's size before Fill made it small.
+    large: [usize; 2],
 }
 
 /// macOS's open dialog, opened as the app opens it and closed again, to show
@@ -288,7 +290,7 @@ impl Demo {
             Some(("5n-fill", _)) => {
                 let (app, title) = ("GitHub Desktop".into(), "Sign in to GitHub".into());
                 let bundle = Some("com.github.GitHubClient".into());
-                self.window.start_filling(Target { pid: 0, app, bundle, browser: false, title, page: None, window: None }, true);
+                self.window.start_filling(Target { pid: 0, app, bundle, browser: false, title, page: None, window: None, over: None }, true);
             }
             Some(("6-locked", _)) => self.window.lock(Some("Locked after 15 minutes of no activity")),
             Some((_, None)) => self.window.sign_in_setting_up_touch(&self.server.url(), fixtures::EMAIL, "master"),
@@ -332,6 +334,13 @@ impl eframe::App for Demo {
             })
         });
         if let Some(picture) = picture {
+            // Fill makes the window small, and gives it back as it was.
+            match *name {
+                "5m-import" => self.large = picture.size,
+                "5n-fill" => assert!(picture.size[0] < self.large[0] * 2 / 3, "Fill took the whole window: {:?}", picture.size),
+                "6-locked" => assert_eq!(picture.size, self.large, "the window did not get its size back"),
+                _ => {}
+            }
             save(&self.into.join(format!("{name}.png")), &picture);
             self.next(&ctx);
         }
@@ -367,7 +376,7 @@ fn main() -> eframe::Result {
             let desktop = Desktop::system(move || ctx.request_repaint());
             println!("opens at login: {:?}", desktop.as_ref().map(|d| d.at_login));
             let window = MacWindow::new(&cc.egui_ctx, None, Clip::system(), touch).on_desktop(desktop);
-            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None }))
+            Ok(Box::new(Demo { window, server: vault(), into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2] }))
         }),
     )
 }

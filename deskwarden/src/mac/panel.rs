@@ -1,0 +1,126 @@
+//! The window while a login is being chosen for another app: small, and over
+//! that app. It is the one window there is, so what it was is put back when
+//! the choosing ends, once nobody can see it change.
+
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, pos2, vec2, Pos2, Rect, Vec2, ViewportCommand};
+
+use crate::look;
+
+/// In points at the text size in force.
+pub const SIZE: Vec2 = vec2(600.0, 680.0);
+/// What macOS needs to put an app out of sight.
+const HIDES_IN: Duration = Duration::from_millis(300);
+/// Kept clear at the sides, and at the top for the menu bar.
+const EDGE: Vec2 = vec2(8.0, 40.0);
+
+/// Where the other app's window is, and the screen most of it is on. In
+/// macOS's points, from the top left of the main screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub window: Rect,
+    pub screen: Rect,
+}
+
+impl Place {
+    /// The top left of a panel of `size`: over the middle of the window, a
+    /// little high, and all of it on the screen.
+    fn over(&self, size: Vec2) -> Pos2 {
+        let wanted = pos2(self.window.center().x - size.x / 2.0, self.window.top() + (self.window.height() - size.y) / 3.0);
+        let first = self.screen.min + EDGE;
+        let last = self.screen.max - size - vec2(EDGE.x, EDGE.x);
+        // The top left wins on a screen too small for it.
+        wanted.min(last).max(first)
+    }
+}
+
+/// What the window was before it became the panel.
+pub struct Panel {
+    size: Vec2,
+    at: Option<Pos2>,
+    over: Option<Place>,
+}
+
+/// Makes the window the panel while `wanted` names a place, or no place that
+/// could be told, and puts it back after. `hidden` is when it was put out of
+/// sight, if it was. Once a frame.
+pub fn follow(held: &mut Option<Panel>, wanted: Option<Option<Place>>, hidden: Option<Instant>, ctx: &egui::Context) {
+    let send = |command| ctx.send_viewport_cmd(command);
+    // egui multiplies by the text size, and macOS's points know nothing of it.
+    let zoom = ctx.zoom_factor();
+    let put_over = |place: Place| {
+        let at = place.over(SIZE * zoom);
+        send(ViewportCommand::OuterPosition(pos2(at.x / zoom, at.y / zoom)));
+    };
+    match (held.as_mut(), wanted) {
+        (None, Some(over)) => {
+            let (inner, outer, full) = ctx.input(|i| {
+                let view = i.viewport();
+                (view.inner_rect, view.outer_rect, view.fullscreen == Some(true))
+            });
+            // It has a screen to itself, and nothing to be small over.
+            if full {
+                return;
+            }
+            let size = inner.map_or_else(|| ctx.content_rect().size(), |inner| inner.size());
+            send(ViewportCommand::MinInnerSize(SIZE));
+            send(ViewportCommand::InnerSize(SIZE));
+            match (over, outer) {
+                (Some(place), _) => put_over(place),
+                (None, Some(outer)) => send(ViewportCommand::OuterPosition(outer.center() - SIZE / 2.0)),
+                (None, None) => {}
+            }
+            *held = Some(Panel { size, at: outer.map(|outer| outer.min), over });
+        }
+        // Asked again, over another window.
+        (Some(panel), Some(over)) if panel.over != over => {
+            panel.over = over;
+            if let Some(place) = over {
+                put_over(place);
+            }
+        }
+        (Some(panel), None) => {
+            if let Some(left) = hidden.and_then(|at| HIDES_IN.checked_sub(at.elapsed())).filter(|left| !left.is_zero()) {
+                ctx.request_repaint_after(left);
+                return;
+            }
+            send(ViewportCommand::InnerSize(panel.size.max(look::SMALLEST)));
+            if let Some(at) = panel.at {
+                send(ViewportCommand::OuterPosition(at));
+            }
+            send(ViewportCommand::MinInnerSize(look::SMALLEST));
+            *held = None;
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(pos2(x, y), vec2(w, h))
+    }
+
+    #[test]
+    fn the_panel_is_over_the_window_and_never_off_its_screen() {
+        let size = vec2(600.0, 680.0);
+        let main = rect(0.0, 0.0, 1440.0, 900.0);
+        let over = |window, screen| Rect::from_min_size(Place { window, screen }.over(size), size);
+        let middle = over(rect(200.0, 60.0, 1000.0, 800.0), main);
+        assert_eq!(middle, rect(400.0, 100.0, 600.0, 680.0));
+        // A second screen to the left and above.
+        let left = rect(-1920.0, -200.0, 1920.0, 1080.0);
+        for screen in [main, left] {
+            for corner in [screen.min, screen.max - vec2(200.0, 100.0), pos2(screen.right() - 100.0, screen.top())] {
+                let panel = over(Rect::from_min_size(corner, vec2(200.0, 100.0)), screen);
+                assert!(screen.contains_rect(panel), "{panel:?} is not on {screen:?}");
+                assert!(panel.top() >= screen.top() + 40.0, "under the menu bar");
+            }
+        }
+        let small = rect(0.0, 0.0, 500.0, 500.0);
+        assert_eq!(over(small, small).min, pos2(8.0, 40.0));
+    }
+}

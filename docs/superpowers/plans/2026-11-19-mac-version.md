@@ -124,7 +124,9 @@ Each is one Windows module today; each gets a macOS twin.
   - The address is never logged. CI signs in to a made-up page in real Safari and Chrome, whose title and fields claim to be another site.
 - **M5c, 2026-12-21: a login can be kept for an app.** A switch under the Fill buttons, "Offer this login first in Slack", writes the app's bundle identifier on the login. That login then comes before every guess; one matched on Windows to `Slack.exe` comes next. Not in a browser, where a login has its websites, and not for an item this account may only read.
   - **A field of its own, `deskwarden:mac-apps`, not a key in `deskwarden:app-match`:** a released Windows build would drop an unknown key when it saved the match, and a login kept only for a Mac app has no executable to name. Every build hides `deskwarden:` fields and writes them back.
-  - **Next in M5:** filling fields without typing, a small panel in place of the whole window, and saying so when an app's secure input refuses the keys.
+- **M5d, 2026-12-21: Fill is a small panel over the app.** The one window there is becomes 600 by 680 over the other app's window, on that app's screen, and gets its size and place back once it is out of sight. Closing it chooses nothing. While locked the window stays large, for the password. CI's pictures fail if the panel is not small or the size does not come back.
+  - Not changed: over a full-screen app, macOS still switches to the Space this window is on.
+  - **Next in M5:** filling fields without typing, and saying so when an app's secure input refuses the keys.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 

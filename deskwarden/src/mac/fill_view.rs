@@ -17,12 +17,16 @@ use zeroize::Zeroizing;
 use crate::fill::Target;
 use crate::icons::SiteIcons;
 use crate::items::ListEntry;
+use crate::look;
 use crate::pane::PaneMode;
+use crate::panel;
 use crate::vault_view::{self, OpenItem, VaultScreen};
 
 const WIDTH: f32 = 560.0;
 /// Rows on show before the list scrolls.
 const ROWS: f32 = 5.0;
+/// What is under the list: one row of buttons, the switch and Cancel.
+const BELOW: f32 = 146.0;
 
 pub struct FillScreen {
     pub target: Target,
@@ -118,8 +122,14 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
             None => Some(FillAsk::Cancel),
         };
     }
+    // The top edge moves it. A double click there does not make it large.
+    let strip = Rect::from_min_size(full.min, vec2(full.width(), look::TITLE_BAR));
+    if ui.interact(strip, ui.id().with("panel-bar"), Sense::drag()).drag_started() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
     let width = WIDTH.min(full.width() - 48.0);
-    let top = full.top() + (full.height() * 0.12).max(48.0);
+    // Lower down only in a window that could not be made the panel.
+    let top = full.top() + if full.height() > panel::SIZE.y { full.height() * 0.12 } else { 44.0 };
     let area = Rect::from_min_max(egui::pos2(full.center().x - width / 2.0, top), egui::pos2(full.center().x + width / 2.0, full.bottom() - 24.0));
     let mut asked = None;
     ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
@@ -207,8 +217,11 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
     }
     let moved = screen.at != was;
     let tall = item_row::ROW_TILE_HEIGHT + 4.0;
+    // Whole rows, and room below for the buttons, the switch and Cancel.
+    let below = if fill_choices(rows[screen.at].1).len() > 4 { BELOW + controls::ROW.height + 8.0 } else { BELOW };
+    let shown = ((ui.available_height() - below) / tall).floor().clamp(2.0, ROWS);
     ui.spacing_mut().item_spacing.y = 4.0;
-    ScrollArea::vertical().max_height(tall * ROWS).auto_shrink([false, true]).show(ui, |ui| {
+    ScrollArea::vertical().max_height(tall * shown).auto_shrink([false, true]).show(ui, |ui| {
         for (i, (entry, item)) in rows.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), item_row::ROW_TILE_HEIGHT), Sense::click());
             let on = i == screen.at;
@@ -237,7 +250,7 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (i, choice) in choices.iter().enumerate() {
             let kind = if i == 0 { controls::ButtonKind::Primary } else { controls::ButtonKind::Outline };
-            if controls::button(ui, kind, controls::LARGE, &choice.label(), None).clicked() {
+            if controls::button(ui, kind, controls::ROW, &choice.label(), None).clicked() {
                 chosen = Some(choice.clone());
             }
         }
