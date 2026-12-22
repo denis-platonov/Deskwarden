@@ -164,6 +164,12 @@ impl SavedPasskey {
         }))
     }
 
+    /// Whether it counts its uses. Those made here do not; one brought from
+    /// elsewhere may.
+    pub fn counts(&self) -> bool {
+        self.counter > 0
+    }
+
     /// What websites know it by.
     pub fn id(&self) -> Vec<u8> {
         id_bytes(&self.credential_id).unwrap_or_default()
@@ -179,7 +185,7 @@ impl SavedPasskey {
     pub fn sign_in(&mut self, client_data_hash: &[u8; 32], verified: bool) -> Result<PasskeyAnswer, PasskeyTrouble> {
         // Bitwarden's rule: one that starts at nothing never counts, because
         // several devices share it.
-        let save_first = self.counter > 0;
+        let save_first = self.counts();
         let counter = if save_first { self.counter.checked_add(1).ok_or(PasskeyTrouble::Failed)? } else { 0 };
         let authenticator_data = authenticator_data(&self.rp_id, verified, counter, None);
         let signed = [authenticator_data.as_slice(), client_data_hash].concat();

@@ -153,6 +153,10 @@
 //! success. Both sides of it are argued in
 //! [`crate::rest::api::RestClient::delete_folder`].
 
+mod passkeys;
+
+pub use passkeys::{FoundPasskey, PasskeyFailure};
+
 use std::sync::{Arc, Mutex};
 
 use zeroize::Zeroizing;
@@ -980,6 +984,19 @@ impl RestBackend {
         Ok(written.item)
     }
 
+    /// A new item as [`Self::write_through`] takes one.
+    fn composed(new_item: &NewItem) -> Result<VaultItem, VaultError> {
+        let mut payload = new_item.to_payload();
+        // `VaultItem::id` is not optional, and a create has no id yet.
+        // `encrypt_item` removes an empty one from the body rather than
+        // sending `""`, which is the shape the API wants.
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("id".to_string(), serde_json::Value::String(String::new()));
+        }
+        serde_json::from_value(payload)
+            .map_err(|e| VaultError::Parse(format!("the new item's own payload: {e}")))
+    }
+
     /// The whole live vault: neither trashed nor archived.
     ///
     /// **This is a filter and it has to be**, and it is the one place the two
@@ -1208,15 +1225,7 @@ impl VaultBackend for RestBackend {
     fn create_item(&self, new_item: &NewItem) -> Result<VaultItem, VaultError> {
         let keys = self.keys_only()?;
 
-        let mut payload = new_item.to_payload();
-        // `VaultItem::id` is not optional, and a create has no id yet.
-        // `encrypt_item` removes an empty one from the body rather than
-        // sending `""`, which is the shape the API wants.
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("id".to_string(), serde_json::Value::String(String::new()));
-        }
-        let item: VaultItem = serde_json::from_value(payload)
-            .map_err(|e| VaultError::Parse(format!("the new item's own payload: {e}")))?;
+        let item = Self::composed(new_item)?;
 
         let fresh = DecryptedItem::newly_composed(item.clone());
         self.write_through(&fresh, item, &keys, |client, state, cipher| {
