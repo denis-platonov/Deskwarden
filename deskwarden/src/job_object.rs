@@ -1392,6 +1392,9 @@ mod tests {
         ("mac/examples/mac_demo.rs", 1),
         ("mac/fill.rs", 1),
         ("mac/icons.rs", 1),
+        // Takes a picture of the screens, or waits for a file to be chosen,
+        // and reads the QR codes in it. Ends with its one answer.
+        ("mac/qr.rs", 1),
         ("mac/session.rs", 1),
         ("injector/mod.rs", 1),
         ("injector/sequence.rs", 1),

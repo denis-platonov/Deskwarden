@@ -130,7 +130,11 @@ Each is one Windows module today; each gets a macOS twin.
   - **Not by setting the box's value,** as Windows does: AppKit tells an app nothing of a value set that way, so its Sign in button may stay off.
   - Typed as before from where the keyboard is: in a browser or any window with a page in it, with no password box or more than one, and where the window could not be gone through in 0.6 s.
   - CI fills in a made-up window (`sign_in_form.swift`) whose keyboard starts in the wrong box.
-  - **Next in M5:** saying so when an app's secure input refuses the keys.
+  - Secure input was listed next here. It stops an app from reading keys, not from typing them: CI types into Safari's password boxes. Nothing is left to say.
+- **M5f, 2026-12-21: the panel is as tall as what is in it,** up to 600 by 680. Its top edge stays where it is.
+- **M6a, 2026-12-21: a one-time code's QR code is read off the screens or out of a picture.** Two buttons over the key field: "Scan the screen" (macOS 14 and later, with Deskwarden's own windows left out) and "Open a picture". `scripts/mac/read_qr.swift` reads them with macOS's own detector, so no crate is added. Two different codes in sight are never chosen between. `check-qr.sh` tries both in CI.
+  - Needs the Screen Recording permission, which macOS grants only to a restarted app, and which **an unsigned build may lose with every new version**, as Accessibility is.
+  - **Next in M6:** the camera, then the rehearsal window.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.
   - CI keeps each Mac's `.dmg` unzipped, named with the version and the Mac.
 

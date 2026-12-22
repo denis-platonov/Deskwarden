@@ -26,6 +26,7 @@ pub mod items;
 pub mod look;
 pub mod pane;
 pub mod panel;
+pub mod qr;
 pub mod session;
 pub mod settings_view;
 pub mod shared_view;

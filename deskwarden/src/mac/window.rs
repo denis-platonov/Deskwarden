@@ -33,6 +33,7 @@ use crate::health_view::Health;
 use crate::icons::SiteIcons;
 use crate::look;
 use crate::panel::{self, Panel};
+use crate::qr::Reader;
 use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
@@ -76,6 +77,7 @@ pub struct MacWindow {
     /// See [`Self::scan_with`].
     breach_check: Option<BreachCheck>,
     dialogs: Dialogs,
+    codes: Reader,
     /// The menu bar and the rest of it. Without one, closing the window quits.
     desktop: Option<Desktop>,
     /// Quit was chosen in the menu bar, so closing is quitting.
@@ -109,7 +111,7 @@ impl MacWindow {
         let settings = load_settings(settings_file.as_deref());
         let remembered = store.as_deref().map_or_else(Remembered::fresh, Remembered::load);
         let offer = offer(&touch, &remembered);
-        let (waker, icon_waker, dialog_waker) = (ctx.clone(), ctx.clone(), ctx.clone());
+        let (waker, icon_waker, dialog_waker, code_waker) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone());
         let mut window = Self {
             worker: Worker::start(touch.clone(), move || waker.request_repaint()),
             icons: SiteIcons::start(move || icon_waker.request_repaint()),
@@ -129,6 +131,7 @@ impl MacWindow {
             say: None,
             breach_check: None,
             dialogs: Dialogs::system(move || dialog_waker.request_repaint()),
+            codes: Reader::system(move || code_waker.request_repaint()),
             desktop: None,
             quitting: false,
             starts_hidden: false,
@@ -884,6 +887,11 @@ impl MacWindow {
                     Some(VaultAsk::Save(item)) => self.worker.ask(WorkerAsk::Save(item)),
                     Some(VaultAsk::Move(item, folder)) => self.worker.ask(WorkerAsk::Move(item, folder)),
                     Some(VaultAsk::PickExport) => v.transfer.ask_where_to_export(&self.dialogs),
+                    Some(VaultAsk::Scan(look)) => {
+                        if let Some(open) = &mut v.open {
+                            open.scan.start(look, &self.codes, &self.dialogs);
+                        }
+                    }
                     Some(VaultAsk::Sends(step)) => {
                         v.sync = Sync::Busy;
                         self.worker.ask(WorkerAsk::Sends(step));
@@ -922,7 +930,7 @@ impl MacWindow {
 }
 
 /// What the details screen's Add 2FA row says under its title on the Mac.
-const ADD_CODE_DETAIL: &str = "Paste the key a site shows beside its QR code";
+const ADD_CODE_DETAIL: &str = "Scan the QR code a site shows, or paste its key";
 
 /// What `file` holds. Where nothing has been chosen yet, the theme is macOS's
 /// own.
@@ -1531,6 +1539,57 @@ mod tests {
         idle_save(&mut run);
         put.assert();
         assert!(run.open_of().totp.is_none(), "the form stayed after the save");
+    }
+
+    const SCANNED: &str = "otpauth://totp/Shop:ann?secret=JBSWY3DPEHPK3PXP&issuer=Shop";
+
+    /// The form for the login with no code, on a Mac whose screens and
+    /// pictures hold what is given.
+    fn adding(screens: crate::qr::Codes, picture: crate::qr::Codes) -> TestWindow {
+        let mut run = TestWindow::unlocked(&[no_code()]);
+        run.window.codes = Reader::answered_by(move || screens.clone(), move |_| picture.clone());
+        run.click("No code yet");
+        run.click(ADD_CODE_DETAIL);
+        run
+    }
+
+    /// Until the looking has ended.
+    fn looked(run: &mut TestWindow) {
+        run.until(|w| matches!(&w.screen, MacScreen::Vault(v) if v.open.as_ref().is_some_and(|open| !open.scan.busy())));
+        run.settle();
+    }
+
+    #[test]
+    fn a_code_on_the_screen_is_read_into_the_form_and_not_yet_saved() {
+        let mut run = adding(Ok(vec![Zeroizing::new(SCANNED.into())]), Ok(vec![]));
+        run.click(vault_view::SCAN_SCREEN);
+        looked(&mut run);
+        let form = run.open_of().totp.as_ref().expect("the form closed");
+        assert!(form.scanned && *form.typed == SCANNED);
+        assert!(run.sees(deskwarden_ui::totp_form::draw::match_prompt()), "no live code to compare");
+        assert!(!run.open_of().saving);
+    }
+
+    #[test]
+    fn a_scan_that_finds_nothing_says_so_and_leaves_what_was_typed() {
+        let mut run = adding(Err(crate::qr::Miss::NotAllowed), Ok(vec![]));
+        let field = run.place("JBSW Y3DP EHPK 3PXP").center();
+        run.click_at(field);
+        type_text(&mut run, "JBSW Y3DP EHPK 3PXP");
+        run.click(vault_view::SCAN_SCREEN);
+        looked(&mut run);
+        let open = run.open_of();
+        assert!(open.scan.trouble.as_ref().is_some_and(|why| why.contains("System Settings")));
+        assert_eq!(open.totp.as_ref().unwrap().typed.as_str(), "JBSW Y3DP EHPK 3PXP");
+        // No file chosen is not a fault.
+        run.window.dialogs = Dialogs::answered_by(|_| None);
+        run.click(vault_view::SCAN_PICTURE);
+        looked(&mut run);
+        assert!(run.open_of().scan.trouble.is_none());
+        run.window.dialogs = Dialogs::answered_by(|_| Some("code.png".into()));
+        run.click(vault_view::SCAN_PICTURE);
+        looked(&mut run);
+        assert!(run.open_of().scan.trouble.as_ref().is_some_and(|why| why.contains("No QR code in that picture")));
     }
 
     #[test]

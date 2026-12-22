@@ -30,10 +30,15 @@ use crate::icons::SiteIcons;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
+use crate::qr::{Look, Scan};
 use crate::session::{SendStep, TrashStep};
 use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
 use crate::transfer::Transfer;
 use crate::settings_view::{self, SettingsAsk, SettingsScreen, Who};
+
+/// The two ways to give a one-time code without typing it.
+pub const SCAN_SCREEN: &str = "Scan the screen";
+pub const SCAN_PICTURE: &str = "Open a picture";
 
 const RAIL_WIDTH: f32 = 252.0;
 const TOP_BAR: f32 = 72.0;
@@ -101,6 +106,8 @@ pub struct OpenItem {
     pub trouble: Option<String>,
     /// The form adding a one-time code to it, while it is open.
     pub totp: Option<TotpForm>,
+    /// The QR code being looked for, for that form.
+    pub scan: Scan,
     /// The save on its way is that form's: it writes the code and nothing
     /// else, and an edit form open underneath stays open.
     pub code_write: bool,
@@ -139,6 +146,8 @@ pub enum VaultAsk {
     Move(VaultItem, Option<String>),
     /// Delete the login Touch ID opens.
     TouchOff,
+    /// Look for a QR code, for the form that adds a one-time code.
+    Scan(Look),
     /// Open a web address in the browser.
     Open(String),
     /// Say this, briefly.
@@ -158,6 +167,7 @@ impl OpenItem {
             checking: false,
             trouble: None,
             totp: None,
+            scan: Scan::default(),
             code_write: false,
             then_edit: false,
         }
@@ -289,6 +299,7 @@ impl VaultScreen {
         let mut form = TotpForm::opening(&item.id, &item.name, totp_form::item_has_code(item));
         form.typed = Zeroizing::new(key.to_string());
         open.totp = Some(form);
+        open.scan = Scan::default();
     }
 
     /// Where the item with `id` is: in the vault, or in the Trash (true).
@@ -550,6 +561,29 @@ fn shared_ask(v: &mut VaultScreen, asked: SharedAsk) -> Option<VaultAsk> {
     })
 }
 
+/// The ways to give a one-time code without typing, and what became of the
+/// last one.
+fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
+    let mut look = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let each = (ui.available_width() - 10.0) / 2.0;
+        ui.add_enabled_ui(!scan.busy(), |ui| {
+            for (words, way) in [(SCAN_SCREEN, Look::Screens), (SCAN_PICTURE, Look::Picture)] {
+                ui.allocate_ui(vec2(each, controls::ROW.height), |ui| {
+                    if controls::button_filling(ui, controls::ButtonKind::Outline, controls::ROW, words).clicked() {
+                        look = Some(way);
+                    }
+                });
+            }
+        });
+    });
+    if let Some(trouble) = &scan.trouble {
+        auth::field_error(ui, trouble);
+    }
+    look
+}
+
 /// The form adding a one-time code, while it is open. Save writes the item as
 /// the vault holds it now, with only its code changed.
 fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
@@ -557,7 +591,13 @@ fn draw_add_code(ctx: &egui::Context, v: &mut VaultScreen) -> Option<VaultAsk> {
     let form = open.totp.as_mut()?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     ctx.request_repaint_after(std::time::Duration::from_secs(1));
-    match totp_form::draw_form_modal(ctx, form, now) {
+    open.scan.collect(form);
+    let (scan, mut look) = (&open.scan, None);
+    let answer = totp_form::draw_form_modal(ctx, form, now, |ui| look = draw_ways(ui, scan));
+    if let Some(look) = look {
+        return Some(VaultAsk::Scan(look));
+    }
+    match answer {
         FormAction::Save if !open.saving => {
             let uri = totp_form::uri_to_write(form)?;
             // Gone since the form opened: it closes with nothing written.

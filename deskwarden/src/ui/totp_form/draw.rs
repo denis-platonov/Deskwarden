@@ -134,11 +134,17 @@ pub fn layout_wrapped(ui: &egui::Ui, role: Role, text: &str, ink: Color32, width
 /// **The whole dialog for an app with no picker**: the title, the `?` tip,
 /// "For {item}", and the form, whose first answer is Cancel. Esc, the close
 /// mark and the scrim answer [`FormAction::Cancel`]; nothing saves but a
-/// press of Save.
-pub fn draw_form_modal(ctx: &egui::Context, state: &mut TotpForm, now_unix: u64) -> FormAction {
+/// press of Save. `above` draws the app's other ways to give a code.
+pub fn draw_form_modal(
+    ctx: &egui::Context,
+    state: &mut TotpForm,
+    now_unix: u64,
+    above: impl FnOnce(&mut egui::Ui),
+) -> FormAction {
     let sub = crate::i18n::tf("totp.for_item", &[("name", &state.item_name)]);
     let (outcome, action) = Dialog::new(ID, WIDTH).title(picker_title()).sub(&sub).title_tip(tip(), TIP_WIDTH).show(ctx, |ui| {
         ui.spacing_mut().item_spacing.y = GAP;
+        above(ui);
         draw_add_form(ui, state, now_unix, cancel_label())
     });
     match (action, outcome) {
@@ -582,7 +588,7 @@ mod tests {
         for (i, step) in [0.1, 0.2, 0.3].into_iter().enumerate() {
             let events = if i == 2 { events.clone() } else { vec![] };
             painted = Some(testing::frame(ctx, base + step, SCREEN, events, |ui| {
-                action = draw_form_modal(ui.ctx(), form, 1_700_000_000);
+                action = draw_form_modal(ui.ctx(), form, 1_700_000_000, |_| ());
             }));
         }
         (painted.expect("a frame"), action)

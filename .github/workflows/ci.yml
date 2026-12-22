@@ -347,6 +347,13 @@ jobs:
           bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe || failed=1
           exit "$failed"
 
+      - name: Read a QR code off the screen
+        timeout-minutes: 10
+        working-directory: deskwarden
+        run: |
+          cargo build -p deskwarden-mac --example qr_probe
+          bash ../scripts/mac/check-qr.sh target/debug/examples/qr_probe target/mac-pictures
+
       # The Secure Enclave without an Apple developer account, as far as a
       # machine with nobody's finger on it can show.
       - name: Try the Secure Enclave
