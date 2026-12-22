@@ -2078,6 +2078,7 @@ mac.server_trouble = サーバーで問題が起きています（{code}）。�
 mac.server_no_email = サーバーがコードをメールで送れませんでした。もう一度試すか、別の方法を使ってください。
 mac.server_said = サーバーからの応答: {words}
 mac.server_unclear = サーバーの応答を理解できませんでした。
+mac.api_key_refused = サーバーがこの API キーを受け付けませんでした。両方の値を確認してください。
 mac.code_refused = そのコードは受け付けられませんでした。もう一度お試しください。
 mac.save_unreachable = サーバーに接続できないため、何も保存されませんでした。もう一度お試しください。
 mac.save_refused = サーバーが変更を受け付けなかったため、何も保存されませんでした。

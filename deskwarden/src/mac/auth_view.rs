@@ -57,6 +57,8 @@ pub enum SignInAsk {
     SubmitAndSetUpTouch,
     Touch,
     TouchOff,
+    /// The form for the account's API key.
+    ApiKey,
 }
 
 pub struct SignInForm {
@@ -188,6 +190,10 @@ fn whole_form(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
         if touch_button(ui, form, t("mac.touch_log_in")) {
             ask = Some(SignInAsk::SubmitAndSetUpTouch);
         }
+    }
+    ui.add_space(FORM_GAP);
+    if auth::link(ui, t("api_key.use_api_key")).clicked() {
+        ask = Some(SignInAsk::ApiKey);
     }
     if !form.focused && !form.busy {
         let first = if form.email.is_empty() {
@@ -327,6 +333,105 @@ fn lock_stage(ui: &mut Ui, form: &mut SignInForm) -> Option<SignInAsk> {
     ask
 }
 
+/// Signing in with the account's API key: its two halves, and the password
+/// that opens the vault. For a second step this app cannot do.
+#[derive(Default)]
+pub struct KeySignIn {
+    pub server: String,
+    pub email: String,
+    pub id: String,
+    pub secret: String,
+    pub password: String,
+    pub busy: bool,
+    /// What went wrong, and whether it was the password.
+    pub trouble: Option<(bool, String)>,
+    reveal: (bool, bool),
+    focused: bool,
+}
+
+impl Drop for KeySignIn {
+    fn drop(&mut self) {
+        self.id.zeroize();
+        self.secret.zeroize();
+        self.password.zeroize();
+    }
+}
+
+impl KeySignIn {
+    pub fn of(server: String, email: String) -> Self {
+        let mut form = Self::default();
+        (form.server, form.email) = (server, email);
+        form
+    }
+
+    pub fn fail(&mut self, password: bool, why: impl Into<String>) {
+        self.busy = false;
+        self.trouble = Some((password, why.into()));
+    }
+
+    fn is_filled(&self) -> bool {
+        ![&self.id, &self.secret, &self.password].iter().any(|typed| typed.trim().is_empty())
+    }
+}
+
+/// What the API key form asks for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyAsk {
+    Submit,
+    Back,
+}
+
+pub fn api_key(ui: &mut Ui, form: &mut KeySignIn) -> Option<KeyAsk> {
+    let full = ui.max_rect();
+    look::title_bar(ui, full);
+    let mut ask = None;
+    auth::split_plain(ui, full, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ask = key_stage(ui, form);
+    });
+    ask
+}
+
+fn key_stage(ui: &mut Ui, form: &mut KeySignIn) -> Option<KeyAsk> {
+    let width = ui.available_width();
+    auth::stage_title(ui, t("api_key.key_pair_title"));
+    ui.add_space(6.0);
+    auth::subtitle(ui, t("api_key.key_pair_hint"));
+    ui.add_space(FORM_GAP);
+    let (bad_key, bad_password) = match &form.trouble {
+        Some((password, _)) => (!password, *password),
+        None => (false, false),
+    };
+    let first = Id::new("mac-key-id");
+    ui.add_enabled_ui(!form.busy, |ui| {
+        auth::label(ui, t("api_key.client_id"));
+        ui.add_space(FIELD_LABEL_GAP);
+        auth::field_text(ui, first, &mut form.id, "", width, bad_key, None);
+        ui.add_space(FORM_GAP);
+        auth::label(ui, t("api_key.client_secret"));
+        ui.add_space(FIELD_LABEL_GAP);
+        auth::field_secret(ui, Id::new("mac-key-secret"), &mut form.secret, &mut form.reveal.0, "", width, bad_key);
+        ui.add_space(FORM_GAP);
+        auth::label(ui, t("login.master_password_label"));
+        ui.add_space(FIELD_LABEL_GAP);
+        auth::field_secret(ui, Id::new("mac-key-password"), &mut form.password, &mut form.reveal.1, "", width, bad_password);
+    });
+    under(ui, form.trouble.as_ref().map(|(_, why)| why.clone()));
+    ui.add_space(FORM_GAP);
+    if !std::mem::replace(&mut form.focused, true) {
+        ui.memory_mut(|m| m.request_focus(first));
+    }
+    let label = if form.busy { t("login.checking") } else { t("login.log_in") };
+    let ready = form.is_filled() && !form.busy;
+    let pressed = ui.add_enabled_ui(form.is_filled(), |ui| auth::submit_button(ui, label, form.busy, width).clicked()).inner;
+    let go = ready && (pressed || ui.input(|i| i.key_pressed(Key::Enter)));
+    ui.add_space(STAGE_GAP);
+    if auth::link_big(ui, t("second_factor.back")).clicked() {
+        return Some(KeyAsk::Back);
+    }
+    go.then_some(KeyAsk::Submit)
+}
+
 pub struct CodeForm {
     factors: Vec<SecondFactor>,
     chosen: Option<SecondFactor>,
@@ -347,6 +452,8 @@ pub enum CodeAsk {
     Submit(SecondFactor),
     SendEmail,
     Back,
+    /// The form for the account's API key.
+    ApiKey,
 }
 
 impl CodeForm {
@@ -393,7 +500,11 @@ fn code_stage(ui: &mut Ui, form: &mut CodeForm) -> Option<CodeAsk> {
             t("mac.no_second_step"),
         );
         ui.add_space(STAGE_GAP);
-        return auth::link_big(ui, t("second_factor.back")).clicked().then_some(CodeAsk::Back);
+        return match auth::link_row(ui, &[t("second_factor.back"), t("api_key.use_api_key")]) {
+            Some(0) => Some(CodeAsk::Back),
+            Some(_) => Some(CodeAsk::ApiKey),
+            None => None,
+        };
     };
     let key = matches!(chosen, SecondFactor::YubiKey);
     let (tile, heading, hint) = match &chosen {

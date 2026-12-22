@@ -2136,6 +2136,7 @@ mac.server_trouble = Sunucuda şu anda bir sorun var ({code}). Daha sonra yenide
 mac.server_no_email = Sunucu e-postayla kod gönderemedi. Yeniden deneyin veya başka bir yöntem kullanın.
 mac.server_said = Sunucunun yanıtı: {words}
 mac.server_unclear = Sunucunun yanıtı anlaşılamadı.
+mac.api_key_refused = Sunucu bu API anahtarını kabul etmedi. İki parçasını da kontrol edin.
 mac.code_refused = Bu kod kabul edilmedi. Yeniden deneyin.
 mac.save_unreachable = Sunucuya ulaşılamadı, bu yüzden hiçbir şey kaydedilmedi. Yeniden deneyin.
 mac.save_refused = Sunucu değişikliği kabul etmedi, bu yüzden hiçbir şey kaydedilmedi.

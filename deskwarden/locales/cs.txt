@@ -2198,6 +2198,7 @@ mac.server_trouble = Server má právě problém ({code}). Zkuste to později.
 mac.server_no_email = Server nemohl poslat kód e-mailem. Zkuste to znovu nebo použijte jinou metodu.
 mac.server_said = Server odpověděl: {words}
 mac.server_unclear = Odpovědi serveru nebylo rozumět.
+mac.api_key_refused = Server tento klíč API nepřijal. Zkontrolujte obě jeho části.
 mac.code_refused = Tento kód nebyl přijat. Zkuste to znovu.
 mac.save_unreachable = Server není dostupný, takže se nic neuložilo. Zkuste to znovu.
 mac.save_refused = Server změnu nepřijal, takže se nic neuložilo.

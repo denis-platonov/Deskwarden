@@ -2196,6 +2196,7 @@ mac.server_trouble = The server has a problem right now ({code}). Try again late
 mac.server_no_email = The server couldn't email a code. Try again, or use another method.
 mac.server_said = The server said: {words}
 mac.server_unclear = The server's answer wasn't understood.
+mac.api_key_refused = The server didn't accept that API key. Check both halves of it.
 mac.code_refused = That code wasn't accepted. Try again.
 mac.save_unreachable = The server couldn't be reached, so nothing was saved. Try again.
 mac.save_refused = The server didn't take the change, so nothing was saved.

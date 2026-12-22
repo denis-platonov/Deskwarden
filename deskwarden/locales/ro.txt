@@ -2197,6 +2197,7 @@ mac.server_trouble = Serverul are o problemă acum ({code}). Încearcă mai târ
 mac.server_no_email = Serverul nu a putut trimite un cod pe e-mail. Încearcă din nou sau folosește altă metodă.
 mac.server_said = Serverul a răspuns: {words}
 mac.server_unclear = Răspunsul serverului nu a fost înțeles.
+mac.api_key_refused = Serverul nu a acceptat această cheie API. Verifică ambele părți ale ei.
 mac.code_refused = Codul nu a fost acceptat. Încearcă din nou.
 mac.save_unreachable = Serverul nu a putut fi contactat, așa că nu s-a salvat nimic. Încearcă din nou.
 mac.save_refused = Serverul nu a acceptat modificarea, așa că nu s-a salvat nimic.

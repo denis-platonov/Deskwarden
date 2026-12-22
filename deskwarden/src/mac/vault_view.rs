@@ -747,9 +747,12 @@ fn shared_ask(v: &mut VaultScreen, asked: SharedAsk) -> Option<VaultAsk> {
         SharedAsk::Revoke(id) => VaultAsk::Sends(SendStep::Revoke(id)),
         SharedAsk::Extend(id) => VaultAsk::Sends(SendStep::Extend(id)),
         SharedAsk::CopyLink(link) => VaultAsk::CopyLink(link),
-        SharedAsk::Note(words) => VaultAsk::Note(words),
         SharedAsk::OpenRecord(id) => {
             v.open_from_page(&id, false);
+            return None;
+        }
+        SharedAsk::ChangePassword(id) => {
+            v.open_from_page(&id, true);
             return None;
         }
     })

@@ -2073,6 +2073,7 @@ mac.server_trouble = Server sedang bermasalah ({code}). Coba lagi nanti.
 mac.server_no_email = Server tidak dapat mengirim kode lewat email. Coba lagi, atau gunakan cara lain.
 mac.server_said = Server menjawab: {words}
 mac.server_unclear = Jawaban server tidak dapat dipahami.
+mac.api_key_refused = Server tidak menerima kunci API itu. Periksa kedua bagiannya.
 mac.code_refused = Kode itu tidak diterima. Coba lagi.
 mac.save_unreachable = Server tidak dapat dijangkau, jadi tidak ada yang disimpan. Coba lagi.
 mac.save_refused = Server tidak menerima perubahan, jadi tidak ada yang disimpan.

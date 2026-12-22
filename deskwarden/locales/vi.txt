@@ -2073,6 +2073,7 @@ mac.server_trouble = Máy chủ đang gặp sự cố ({code}). Hãy thử lại
 mac.server_no_email = Máy chủ không thể gửi mã qua email. Hãy thử lại hoặc dùng cách khác.
 mac.server_said = Máy chủ trả lời: {words}
 mac.server_unclear = Không hiểu được câu trả lời của máy chủ.
+mac.api_key_refused = Máy chủ không chấp nhận khóa API đó. Hãy kiểm tra cả hai phần.
 mac.code_refused = Mã đó không được chấp nhận. Hãy thử lại.
 mac.save_unreachable = Không thể kết nối với máy chủ nên chưa lưu gì. Hãy thử lại.
 mac.save_refused = Máy chủ không nhận thay đổi nên chưa lưu gì.

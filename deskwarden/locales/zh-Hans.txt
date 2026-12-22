@@ -2078,6 +2078,7 @@ mac.server_trouble = 服务器目前有问题（{code}）。请稍后重试。
 mac.server_no_email = 服务器无法通过电子邮件发送验证码。请重试，或使用其他方式。
 mac.server_said = 服务器返回：{words}
 mac.server_unclear = 无法理解服务器的回应。
+mac.api_key_refused = 服务器未接受该 API 密钥。请检查它的两个部分。
 mac.code_refused = 该验证码未被接受。请重试。
 mac.save_unreachable = 无法连接服务器，因此未保存任何内容。请重试。
 mac.save_refused = 服务器未接受更改，因此未保存任何内容。

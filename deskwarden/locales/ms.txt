@@ -2073,6 +2073,7 @@ mac.server_trouble = Pelayan menghadapi masalah sekarang ({code}). Cuba lagi nan
 mac.server_no_email = Pelayan tidak dapat menghantar kod melalui e-mel. Cuba lagi, atau gunakan cara lain.
 mac.server_said = Pelayan menjawab: {words}
 mac.server_unclear = Jawapan pelayan tidak difahami.
+mac.api_key_refused = Pelayan tidak menerima kunci API itu. Semak kedua-dua bahagiannya.
 mac.code_refused = Kod itu tidak diterima. Cuba lagi.
 mac.save_unreachable = Pelayan tidak dapat dihubungi, jadi tiada apa-apa disimpan. Cuba lagi.
 mac.save_refused = Pelayan tidak menerima perubahan, jadi tiada apa-apa disimpan.

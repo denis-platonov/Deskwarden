@@ -2140,6 +2140,7 @@ mac.server_trouble = Palvelimella on juuri nyt ongelma ({code}). Yritä myöhemm
 mac.server_no_email = Palvelin ei voinut lähettää koodia sähköpostilla. Yritä uudelleen tai käytä toista tapaa.
 mac.server_said = Palvelin vastasi: {words}
 mac.server_unclear = Palvelimen vastausta ei ymmärretty.
+mac.api_key_refused = Palvelin ei hyväksynyt API-avainta. Tarkista sen molemmat osat.
 mac.code_refused = Koodia ei hyväksytty. Yritä uudelleen.
 mac.save_unreachable = Palvelimeen ei saatu yhteyttä, joten mitään ei tallennettu. Yritä uudelleen.
 mac.save_refused = Palvelin ei hyväksynyt muutosta, joten mitään ei tallennettu.

@@ -2260,6 +2260,7 @@ mac.server_trouble = Strežnik ima trenutno težavo ({code}). Poskusite pozneje.
 mac.server_no_email = Strežnik ni mogel poslati kode po e-pošti. Poskusite znova ali uporabite drug način.
 mac.server_said = Strežnik je odgovoril: {words}
 mac.server_unclear = Odgovora strežnika ni bilo mogoče razumeti.
+mac.api_key_refused = Strežnik ni sprejel tega ključa API. Preverite oba njegova dela.
 mac.code_refused = Ta koda ni bila sprejeta. Poskusite znova.
 mac.save_unreachable = Strežnik ni dosegljiv, zato ni bilo nič shranjeno. Poskusite znova.
 mac.save_refused = Strežnik ni sprejel spremembe, zato ni bilo nič shranjeno.

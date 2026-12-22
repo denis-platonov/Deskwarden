@@ -2198,6 +2198,7 @@ mac.server_trouble = Poslužitelj trenutačno ima problem ({code}). Pokušajte p
 mac.server_no_email = Poslužitelj nije mogao poslati kod e-poštom. Pokušajte ponovno ili upotrijebite drugi način.
 mac.server_said = Poslužitelj je odgovorio: {words}
 mac.server_unclear = Odgovor poslužitelja nije bio razumljiv.
+mac.api_key_refused = Poslužitelj nije prihvatio taj API ključ. Provjerite oba njegova dijela.
 mac.code_refused = Taj kod nije prihvaćen. Pokušajte ponovno.
 mac.save_unreachable = Poslužitelj nije dostupan, pa ništa nije spremljeno. Pokušajte ponovno.
 mac.save_refused = Poslužitelj nije prihvatio promjenu, pa ništa nije spremljeno.

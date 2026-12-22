@@ -2140,6 +2140,7 @@ mac.server_trouble = Servern har problem just nu ({code}). Försök igen senare.
 mac.server_no_email = Servern kunde inte mejla en kod. Försök igen eller använd en annan metod.
 mac.server_said = Servern svarade: {words}
 mac.server_unclear = Serverns svar gick inte att förstå.
+mac.api_key_refused = Servern godtog inte API-nyckeln. Kontrollera båda delarna av den.
 mac.code_refused = Koden godtogs inte. Försök igen.
 mac.save_unreachable = Servern kunde inte nås, så inget sparades. Försök igen.
 mac.save_refused = Servern godtog inte ändringen, så inget sparades.

@@ -2140,6 +2140,7 @@ mac.server_trouble = Serveril on praegu probleem ({code}). Proovi hiljem uuesti.
 mac.server_no_email = Server ei saanud koodi e-postiga saata. Proovi uuesti või kasuta teist viisi.
 mac.server_said = Server vastas: {words}
 mac.server_unclear = Serveri vastusest ei saadud aru.
+mac.api_key_refused = Server ei võtnud seda API-võtit vastu. Kontrolli selle mõlemat poolt.
 mac.code_refused = Seda koodi ei võetud vastu. Proovi uuesti.
 mac.save_unreachable = Serveriga ei saanud ühendust, seega ei salvestatud midagi. Proovi uuesti.
 mac.save_refused = Server ei võtnud muudatust vastu, seega ei salvestatud midagi.

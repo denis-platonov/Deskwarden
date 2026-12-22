@@ -2136,6 +2136,7 @@ mac.server_trouble = A kiszolgálónak most gondja van ({code}). Próbálja kés
 mac.server_no_email = A kiszolgáló nem tudott kódot küldeni e-mailben. Próbálja újra, vagy használjon más módszert.
 mac.server_said = A kiszolgáló válasza: {words}
 mac.server_unclear = A kiszolgáló válasza nem volt érthető.
+mac.api_key_refused = A kiszolgáló nem fogadta el ezt az API-kulcsot. Ellenőrizze mindkét részét.
 mac.code_refused = Ezt a kódot nem fogadta el a kiszolgáló. Próbálja újra.
 mac.save_unreachable = A kiszolgáló nem érhető el, ezért semmi sem lett mentve. Próbálja újra.
 mac.save_refused = A kiszolgáló nem fogadta el a módosítást, ezért semmi sem lett mentve.

@@ -27,7 +27,7 @@ use deskwarden_ui::settings_screen::Page;
 use eframe::egui::{self, Ui, ViewportCommand};
 use zeroize::Zeroizing;
 
-use crate::auth_view::{self, CodeAsk, CodeForm, SignInAsk, SignInForm, Spot, TouchOffer};
+use crate::auth_view::{self, CodeAsk, CodeForm, KeyAsk, KeySignIn, SignInAsk, SignInForm, Spot, TouchOffer};
 use crate::clip::{self, Clip};
 use crate::desktop::{self, AnyApp, Call, Desktop};
 use crate::dialogs::Dialogs;
@@ -113,6 +113,7 @@ pub type Listener = Box<dyn Fn() -> HubListener>;
 enum MacScreen {
     SignIn(SignInForm),
     Code(CodeForm),
+    ApiKey(KeySignIn),
     Vault(Box<VaultScreen>),
 }
 
@@ -736,6 +737,11 @@ impl MacWindow {
                 let key = if form.locked { "login.err_bad_master_password" } else { "login.err_bad_credentials" };
                 form.fail(Spot::Password, t(key));
             }
+            (WorkerTold::WrongPassword, MacScreen::ApiKey(form)) => form.fail(true, t("login.err_bad_master_password")),
+            (WorkerTold::SignInFailed(why), MacScreen::ApiKey(form)) => {
+                self.opening = false;
+                form.fail(false, why);
+            }
             (WorkerTold::SignInFailed(why), MacScreen::SignIn(form)) => {
                 self.opening = false;
                 form.fail(Spot::Anywhere, why);
@@ -944,17 +950,10 @@ impl MacWindow {
         if form.busy {
             return;
         }
-        let email = form.email.trim().to_string();
-        if email.is_empty() {
-            return form.fail(Spot::Email, t("login.enter_email"));
-        }
-        if form.password.is_empty() {
+        if !form.email.trim().is_empty() && form.password.is_empty() {
             return form.fail(Spot::Password, t("login.enter_password"));
         }
-        let server = match server_address(form.address()) {
-            Ok(server) => server,
-            Err(refusal) => return form.fail(Spot::Server, refusal.message()),
-        };
+        let Some((server, email)) = account_in(form) else { return };
         form.busy = true;
         form.trouble = None;
         let password = Zeroizing::new(std::mem::take(&mut form.password));
@@ -964,6 +963,27 @@ impl MacWindow {
         let keep = set_up_touch || self.remembered.touch;
         let device = self.remembered.device.clone();
         self.worker.ask(WorkerAsk::SignIn { server, email, device, password, keep });
+    }
+
+    /// Leaves the form for the API key's, which needs the same account.
+    fn ask_for_api_key(&mut self) {
+        let MacScreen::SignIn(form) = &mut self.screen else { return };
+        if let Some((server, email)) = account_in(form) {
+            self.screen = MacScreen::ApiKey(KeySignIn::of(server, email));
+        }
+    }
+
+    fn submit_api_key(&mut self) {
+        let MacScreen::ApiKey(form) = &mut self.screen else { return };
+        (form.busy, form.trouble) = (true, None);
+        let (server, email) = (form.server.clone(), form.email.clone());
+        let id = form.id.trim().to_string();
+        let secret = Zeroizing::new(form.secret.trim().to_string());
+        let password = Zeroizing::new(form.password.clone());
+        self.remembered.signing_in(&server, &email);
+        self.remember();
+        let device = self.remembered.device.clone();
+        self.worker.ask(WorkerAsk::ApiKey { server, email, device, id, secret, password });
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
@@ -980,6 +1000,7 @@ impl MacWindow {
                     Some(SignInAsk::Submit) => self.submit_sign_in(false),
                     Some(SignInAsk::SubmitAndSetUpTouch) => self.submit_sign_in(true),
                     Some(SignInAsk::Touch) => self.unlock_with_touch(),
+                    Some(SignInAsk::ApiKey) => self.ask_for_api_key(),
                     Some(SignInAsk::TouchOff) => self.worker.ask(WorkerAsk::TouchOff),
                     None if self.ask_for_finger => self.unlock_with_touch(),
                     None => {}
@@ -990,6 +1011,12 @@ impl MacWindow {
                 let ask = auth_view::code(ui, form);
                 match ask {
                     Some(CodeAsk::Back) => self.lock(None),
+                    // Who is signing in was remembered on the way here.
+                    Some(CodeAsk::ApiKey) => {
+                        self.worker.forget();
+                        let Remembered { server, email, .. } = self.remembered.clone();
+                        self.screen = MacScreen::ApiKey(KeySignIn::of(server, email));
+                    }
                     Some(CodeAsk::SendEmail) => {
                         (form.busy, form.trouble, form.sent) = (true, None, false);
                         self.worker.ask(WorkerAsk::EmailCode);
@@ -1002,6 +1029,11 @@ impl MacWindow {
                     None => {}
                 }
             }
+            MacScreen::ApiKey(form) => match auth_view::api_key(ui, form) {
+                Some(KeyAsk::Back) => self.lock(None),
+                Some(KeyAsk::Submit) => self.submit_api_key(),
+                None => {}
+            },
             MacScreen::Vault(v) => {
                 let Remembered { email, server, .. } = &self.remembered;
                 let touch = match (self.touch.ready(), self.remembered.touch) {
@@ -1090,6 +1122,23 @@ fn load_settings(file: Option<&Path>) -> Settings {
     match file.filter(|path| path.exists()) {
         Some(path) => Settings::load(path),
         None => Settings { theme: ThemeChoice::System, ..Settings::default() },
+    }
+}
+
+/// The server and email the form names, or none once it has said what is
+/// wrong with them.
+fn account_in(form: &mut SignInForm) -> Option<(String, String)> {
+    let email = form.email.trim().to_string();
+    if email.is_empty() {
+        form.fail(Spot::Email, t("login.enter_email"));
+        return None;
+    }
+    match server_address(form.address()) {
+        Ok(server) => Some((server, email)),
+        Err(refusal) => {
+            form.fail(Spot::Server, refusal.message());
+            None
+        }
     }
 }
 
@@ -1438,6 +1487,66 @@ mod tests {
         assert!(run.sees(opening), "it fades rather than vanishing");
         run.settle();
         assert!(!run.sees(opening) && run.sees(t("sidebar.lock")));
+    }
+
+    /// The API key form, filled in, for the fixture account.
+    fn key_form(run: &mut TestWindow, password: &str) {
+        let server = run._server.url();
+        let mut form = KeySignIn::of(server, fixtures::EMAIL.into());
+        (form.id, form.secret, form.password) = (" user.1 ".into(), "SECRET".into(), password.into());
+        run.window.screen = MacScreen::ApiKey(form);
+        run.settle();
+        run.click(t("login.log_in"));
+    }
+
+    #[test]
+    fn an_account_with_duo_opens_with_its_api_key() {
+        let mut run = TestWindow::locked(&[open_one()]);
+        run.tell(WorkerTold::NeedsCode(vec![SecondFactor::Unsupported(2)]));
+        run.click(t("api_key.use_api_key"));
+        run.settle();
+        assert!(run.sees(t("api_key.client_id")));
+        let grant = run
+            ._server
+            .mock("POST", "/identity/connect/token")
+            .match_body(deskwarden_core::test_http::Matcher::Regex("grant_type=client_credentials.*client_id=user.1&".into()))
+            .with_body(r#"{"access_token":"AT-9","expires_in":3600,"token_type":"Bearer"}"#)
+            .create();
+        key_form(&mut run, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        grant.assert();
+        run.settle();
+        assert!(run.sees("Ordinary"));
+    }
+
+    #[test]
+    fn a_wrong_password_beside_a_right_key_is_said_and_the_key_stays() {
+        let mut run = TestWindow::locked(&[]);
+        key_form(&mut run, "not it");
+        run.until(|w| matches!(&w.screen, MacScreen::ApiKey(form) if form.trouble.is_some()));
+        let MacScreen::ApiKey(form) = &run.window.screen else { panic!("left the form") };
+        assert!(!form.busy && form.secret == "SECRET");
+        assert_eq!(form.trouble, Some((true, t("login.err_bad_master_password").into())));
+    }
+
+    #[test]
+    fn a_refused_api_key_is_said() {
+        let mut run = TestWindow::locked(&[]);
+        run._server.mock("POST", "/identity/connect/token").with_status(400).with_body(r#"{"error":"invalid_client"}"#).create();
+        key_form(&mut run, PASSWORD);
+        run.until(|w| matches!(&w.screen, MacScreen::ApiKey(form) if form.trouble.is_some()));
+        assert!(run.sees(t("mac.api_key_refused")));
+        run.click(t("second_factor.back"));
+        run.settle();
+        assert!(matches!(run.window.screen, MacScreen::SignIn(_)));
+    }
+
+    #[test]
+    fn the_api_key_form_needs_to_know_whose_it_is() {
+        let mut run = TestWindow::locked(&[]);
+        run.click(t("api_key.use_api_key"));
+        run.settle();
+        assert!(run.sees(t("login.enter_email")));
     }
 
     #[test]

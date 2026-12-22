@@ -1182,6 +1182,17 @@ impl RestClient {
         self.session_from(self.auth_agent.post(&url).send_form(&fields))
     }
 
+    /// The other half of signing in with [`Self::api_key_grant`]: the master
+    /// key `password` derives, once it has opened this account's user key. A
+    /// wrong password is [`RestError::Crypto`].
+    pub fn unlock_session(&self, email: &str, session: &Session, password: &[u8]) -> Result<MasterKey, RestError> {
+        let master_key = master_key(password, email, self.prelogin(email)?)?;
+        let profile = self.sync(session)?.profile.ok_or(RestError::Parse("the account profile"))?;
+        let sealed = profile.key.as_deref().ok_or(RestError::Parse("the protected user key"))?;
+        crate::rest::crypto::unwrap_user_key(&master_key.stretch(), &sealed.parse()?)?;
+        Ok(master_key)
+    }
+
     /// The one place the password grant is put on a wire, with or without a
     /// second factor on it.
     ///

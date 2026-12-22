@@ -2202,6 +2202,7 @@ mac.server_trouble = Serverim pašlaik ir problēma ({code}). Mēģiniet vēlāk
 mac.server_no_email = Serveris nevarēja nosūtīt kodu e-pastā. Mēģiniet vēlreiz vai izmantojiet citu veidu.
 mac.server_said = Serveris atbildēja: {words}
 mac.server_unclear = Servera atbildi neizdevās saprast.
+mac.api_key_refused = Serveris nepieņēma šo API atslēgu. Pārbaudiet abas tās daļas.
 mac.code_refused = Šis kods netika pieņemts. Mēģiniet vēlreiz.
 mac.save_unreachable = Neizdevās sasniegt serveri, tāpēc nekas netika saglabāts. Mēģiniet vēlreiz.
 mac.save_refused = Serveris nepieņēma izmaiņas, tāpēc nekas netika saglabāts.

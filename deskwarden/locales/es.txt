@@ -2225,6 +2225,7 @@ mac.server_trouble = El servidor tiene un problema en este momento ({code}). Int
 mac.server_no_email = El servidor no pudo enviar un código por correo. Inténtalo de nuevo o usa otro método.
 mac.server_said = El servidor respondió: {words}
 mac.server_unclear = No se entendió la respuesta del servidor.
+mac.api_key_refused = El servidor no aceptó esa clave API. Comprueba sus dos partes.
 mac.code_refused = Ese código no fue aceptado. Inténtalo de nuevo.
 mac.save_unreachable = No se pudo contactar con el servidor, así que no se guardó nada. Inténtalo de nuevo.
 mac.save_refused = El servidor no aceptó el cambio, así que no se guardó nada.

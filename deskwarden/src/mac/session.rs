@@ -38,6 +38,9 @@ pub enum WorkerAsk {
     Touch { server: String, email: String, device: String },
     /// Delete the login Touch ID opens.
     TouchOff,
+    /// Sign in with the account's personal API key. The password never
+    /// leaves: it only opens the vault.
+    ApiKey { server: String, email: String, device: String, id: String, secret: Zeroizing<String>, password: Zeroizing<String> },
     Code { factor: SecondFactor, code: Zeroizing<String> },
     EmailCode,
     Refresh,
@@ -318,6 +321,32 @@ impl WorkerState {
                     }
                     Err(e) => WorkerTold::SignInFailed(vault_message(&e)),
                 }
+            }
+            WorkerAsk::ApiKey { server, email, device, id, secret, password } => {
+                self.drop_all();
+                let device = Device::mac_desktop(device, DEVICE_NAME);
+                let client = RestClient::new(&server);
+                let session = match client.api_key_grant(&id, &secret, &device) {
+                    Ok(session) => session,
+                    Err(
+                        RestError::InvalidCredentials
+                        | RestError::Unauthorized
+                        | RestError::Rejected { .. }
+                        | RestError::Status(400),
+                    ) => return Some(WorkerTold::SignInFailed(t("mac.api_key_refused").into())),
+                    Err(e) => return Some(WorkerTold::SignInFailed(rest_message(&e))),
+                };
+                let master_key = match client.unlock_session(&email, &session, password.as_bytes()) {
+                    Ok(master_key) => master_key,
+                    Err(RestError::Crypto(_)) => return Some(WorkerTold::WrongPassword),
+                    Err(e) => return Some(WorkerTold::SignInFailed(rest_message(&e))),
+                };
+                // Nothing for Touch ID: this session cannot be renewed
+                // without the key, which is not kept.
+                self.who = Some(SignedInAs { server, email, device, keep: false });
+                now(WorkerTold::Opening);
+                self.open(Authenticated { session, master_key }, now)
+                    .unwrap_or_else(|e| WorkerTold::SignInFailed(vault_message(&e)))
             }
             WorkerAsk::TouchOff => {
                 // Asked while signed in, the next read must not keep it again.

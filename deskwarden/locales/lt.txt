@@ -2202,6 +2202,7 @@ mac.server_trouble = Serveris šiuo metu turi problemą ({code}). Bandykite vėl
 mac.server_no_email = Serveris negalėjo išsiųsti kodo el. paštu. Bandykite dar kartą arba naudokite kitą būdą.
 mac.server_said = Serveris atsakė: {words}
 mac.server_unclear = Serverio atsakymo suprasti nepavyko.
+mac.api_key_refused = Serveris nepriėmė šio API rakto. Patikrinkite abi jo dalis.
 mac.code_refused = Šis kodas nepriimtas. Bandykite dar kartą.
 mac.save_unreachable = Nepavyko pasiekti serverio, todėl niekas neįrašyta. Bandykite dar kartą.
 mac.save_refused = Serveris nepriėmė pakeitimo, todėl niekas neįrašyta.
