@@ -29,6 +29,7 @@ pub mod change_feed;
 pub mod chord;
 pub mod daemon_link;
 pub mod direct_login;
+pub mod download;
 pub mod favicon;
 pub mod fill_choice;
 pub mod fill_recall;

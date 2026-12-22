@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-09-10
+**Last updated:** 2026-12-21
 
 Deskwarden is a Windows companion application for Bitwarden-compatible
 vaults. It is unofficial and unaffiliated with Bitwarden, Inc.
@@ -213,6 +213,9 @@ it makes the same request to the same address. Switching the setting off asks
 Deskwarden not to contact GitHub on its own; pressing this button is you
 asking it to contact GitHub now. The page says so, between the switch and the
 button, so this is not a behaviour you have to come here to discover.
+
+**On the Mac** both are the same, in Settings → About, and what is fetched is
+the Mac app instead of the installer.
 
 **Neither check downloads anything.** A check reads the latest release's
 version number and its release notes and stops there. The installer is

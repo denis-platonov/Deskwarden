@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds touch_id.swift and read_qr.swift into the folder given as the first argument, and prints
+# Builds touch_id.swift, read_qr.swift and replace_app.swift into the folder given as the first argument, and prints
 # the RUSTFLAGS that link it. On a Mac nothing of `deskwarden-mac` links without.
 #
 #   export RUSTFLAGS=$(scripts/mac/touch-id.sh <folder>)
@@ -13,7 +13,7 @@ swiftc=$(xcrun --sdk macosx --find swiftc)
 
 "$swiftc" -O -parse-as-library -emit-library -static -module-name DeskwardenTouchID \
   -sdk "$sdk" -target "$(uname -m)-apple-macosx${MACOSX_DEPLOYMENT_TARGET:-13.0}" \
-  -o "$out/libdeskwarden_touch_id.a" "$here/touch_id.swift" "$here/read_qr.swift" >&2
+  -o "$out/libdeskwarden_touch_id.a" "$here/touch_id.swift" "$here/read_qr.swift" "$here/replace_app.swift" >&2
 
 # Where the linker finds what Swift's objects ask for: the system's own Swift,
 # and the compiler's small compatibility archives.

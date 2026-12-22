@@ -148,6 +148,8 @@ pub enum VaultAsk {
     TouchOff,
     /// Look for a QR code, for the form that adds a one-time code.
     Scan(Look),
+    /// Take the app's own update further.
+    Update,
     /// Open a web address in the browser.
     Open(String),
     /// Say this, briefly.
@@ -479,7 +481,8 @@ pub fn draw(
             Some(SettingsAsk::Export) => ask = Some(VaultAsk::PickExport),
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
             Some(SettingsAsk::AtLogin(on)) => ask = Some(VaultAsk::AtLogin(on)),
-            Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url.to_string())),
+            Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url)),
+            Some(SettingsAsk::Update) => ask = Some(VaultAsk::Update),
             None => {}
         }
     } else if v.sends.screen.is_some() {

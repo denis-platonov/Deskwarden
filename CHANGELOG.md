@@ -32,6 +32,9 @@ Builds from this section report their version with a `-dev` suffix -- see
 - How a login is ranked for an app, how a browser's address is checked against
   its page, and how a login is planned for typing are shared with the Mac
   app. What Windows offers and types is unchanged.
+- How a download is checked against GitHub's SHA-256 is shared with the Mac
+  app, which can now update itself. Windows' own updates are unchanged, and
+  each release gains two files for the Mac.
 
 ### Fixed
 

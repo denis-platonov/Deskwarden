@@ -33,5 +33,6 @@ pub mod shared_view;
 pub mod sign_in;
 pub mod touch;
 pub mod transfer;
+pub mod update;
 pub mod vault_view;
 pub mod window;

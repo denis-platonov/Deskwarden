@@ -1,10 +1,12 @@
 # .github/workflows/release.yml
 #
 # Builds deskwarden, packages it with Inno Setup, and publishes the Inno
-# Setup installer -- and nothing else -- as the release's single GitHub
-# Release asset whenever a "vX.Y.Z" tag is pushed.
+# Setup installer as the release's GitHub Release asset whenever a "vX.Y.Z"
+# tag is pushed. A second job then adds the Mac's two: a `.dmg` for people,
+# and `-mac-update.aar`, which the Mac app updates itself from
+# (`src/mac/update.rs`).
 #
-# ONE ASSET, AND WHY THE BARE EXECUTABLE IS NO LONGER ONE. Until 0.15.18 this
+# ONE WINDOWS ASSET, AND WHY THE BARE EXECUTABLE IS NO LONGER ONE. Until 0.15.18 this
 # workflow uploaded `Deskwarden.exe` beside the installer. Nothing ever read
 # it. The self-updater picks its asset BY NAME -- the first asset whose name
 # ends in `-installer.exe` (`updater::installer_from`), with the digest read
@@ -413,6 +415,36 @@ jobs:
           # list was for is now the "Full changelog" link, which points at a
           # file written for people rather than at a diff.
           body_path: release-body.md
+
+  # The Mac app, for Apple chips. After the Windows job, which makes the
+  # release: a Mac that asks in between sees a release with nothing for it
+  # and offers nothing. Signed ad hoc only, like every Mac build so far.
+  mac:
+    name: Mac app
+    needs: build-and-release
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app
+        run: bash scripts/mac/bundle.sh
+
+      - name: Open it as a double-click does
+        run: bash scripts/mac/check-opens.sh deskwarden/target/mac/Deskwarden.app
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd deskwarden/target/mac
+          mv Deskwarden.dmg "deskwarden-${TAG#v}-mac.dmg"
+          mv Deskwarden.aar "deskwarden-${TAG#v}-mac-update.aar"
+          gh release upload "$TAG" "deskwarden-${TAG#v}-mac.dmg" "deskwarden-${TAG#v}-mac-update.aar" --clobber
 
   # The Microsoft Store package, built as a workflow ARTIFACT and nothing
   # more. It is never uploaded to the Store, signed, or attached to the

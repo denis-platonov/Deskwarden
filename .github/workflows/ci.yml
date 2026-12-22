@@ -366,6 +366,13 @@ jobs:
       - name: Open it as a double-click does
         run: bash scripts/mac/check-opens.sh deskwarden/target/mac/Deskwarden.app deskwarden/target/mac-pictures
 
+      - name: Update an older copy to it
+        timeout-minutes: 10
+        working-directory: deskwarden
+        run: |
+          cargo build -p deskwarden-mac --example update_probe
+          bash ../scripts/mac/check-update.sh target/debug/examples/update_probe target/mac/Deskwarden.app target/mac/Deskwarden.aar
+
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v4

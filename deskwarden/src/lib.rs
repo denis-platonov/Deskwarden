@@ -65,6 +65,7 @@ pub mod browser_url;
 pub mod debug_leak_guard;
 /// The types a direct sign-in is described with; `login_ui` runs it.
 pub use deskwarden_core::direct_login;
+pub use deskwarden_core::download;
 pub mod bw_acquire;
 pub mod bw_path;
 pub mod bw_serve;

@@ -1396,6 +1396,8 @@ mod tests {
         // and reads the QR codes in it. Ends with its one answer.
         ("mac/qr.rs", 1),
         ("mac/session.rs", 1),
+        // One step of an update at a time: looking, fetching or installing.
+        ("mac/update.rs", 1),
         ("injector/mod.rs", 1),
         ("injector/sequence.rs", 1),
         // Seven. It was ten until the `bw status` spawns went: this file ran

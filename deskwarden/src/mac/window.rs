@@ -38,6 +38,7 @@ use crate::settings_view::{SettingsScreen, TouchNow, Who};
 use crate::session::{SendDone, SendKind, TrashStep, Worker, WorkerAsk, WorkerTold};
 use crate::shared_view::SharedSends;
 use crate::transfer::TransferAsk;
+use crate::update::{Source, Updates};
 use crate::sign_in::{server_address, Remembered};
 use crate::touch::{TouchEnd, TouchId};
 use crate::vault_view::{self, Sync, VaultAsk, VaultScreen};
@@ -76,6 +77,8 @@ pub struct MacWindow {
     say: Option<String>,
     /// See [`Self::scan_with`].
     breach_check: Option<BreachCheck>,
+    /// The app's own updates. See [`Self::update_from`].
+    updates: Option<Updates>,
     dialogs: Dialogs,
     codes: Reader,
     /// The menu bar and the rest of it. Without one, closing the window quits.
@@ -130,6 +133,7 @@ impl MacWindow {
             opening: false,
             say: None,
             breach_check: None,
+            updates: None,
             dialogs: Dialogs::system(move || dialog_waker.request_repaint()),
             codes: Reader::system(move || code_waker.request_repaint()),
             desktop: None,
@@ -149,6 +153,37 @@ impl MacWindow {
     pub fn scan_with(mut self, check: BreachCheck) -> Self {
         self.breach_check = Some(check);
         self
+    }
+
+    /// Where this app's updates come from. **Only `main` says**, for the same
+    /// reason: a window without it neither looks nor offers to.
+    pub fn update_from(mut self, source: Option<Source>) -> Self {
+        self.updates = source.map(Updates::from);
+        self
+    }
+
+    /// The daily look for an update, what has become of one, and making way
+    /// for the new copy once it is open.
+    fn follow_the_update(&mut self, ctx: &egui::Context, now: SystemTime) {
+        let unlocked = self.is_unlocked();
+        let Some(updates) = &mut self.updates else { return };
+        if self.settings.check_for_updates {
+            updates.look_if_due(now);
+        }
+        if updates.follow() {
+            self.quit(ctx);
+        } else if unlocked {
+            // Said once there is a vault to say it over.
+            if let Some(version) = updates.news() {
+                self.say = Some(format!("Deskwarden {version} is available, in Settings > About"));
+            }
+        }
+    }
+
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+        ctx.request_repaint();
     }
 
     /// Keeps the app in the menu bar when its window is closed, and answers
@@ -397,6 +432,7 @@ impl MacWindow {
                 desktop.look_at_login();
             }
         }
+        self.follow_the_update(ctx, now);
         self.icons.collect(ctx);
         self.sync_if_due(ctx.input(|i| i.focused), now);
     }
@@ -430,11 +466,7 @@ impl MacWindow {
                     }
                 }
             }
-            Call::Quit => {
-                self.quitting = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-                ctx.request_repaint();
-            }
+            Call::Quit => self.quit(ctx),
             Call::Away(event) => self.user_left(event),
             Call::Lock => {}
         }
@@ -864,7 +896,8 @@ impl MacWindow {
                 };
                 let before = self.settings.clone();
                 let (at_login, works) = self.desktop.as_ref().map_or((None, [true; AnyApp::COUNT]), |d| (d.at_login, d.works));
-                let who = Who { email, server, touch, at_login, works };
+                let update = self.updates.as_ref().map(Updates::stage);
+                let who = Who { email, server, touch, at_login, works, update };
                 let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &who);
                 match asked {
                     Some(VaultAsk::Lock) => self.lock(None),
@@ -903,6 +936,11 @@ impl MacWindow {
                     Some(VaultAsk::Trash(step)) => {
                         v.sync = Sync::Busy;
                         self.worker.ask(WorkerAsk::Trash(step));
+                    }
+                    Some(VaultAsk::Update) => {
+                        if let Some(updates) = &mut self.updates {
+                            updates.go_on(SystemTime::now());
+                        }
                     }
                     Some(VaultAsk::Open(url)) => crate::pane::open_in_browser(&url),
                     Some(VaultAsk::Note(words)) => toast::show(ui.ctx(), words),
@@ -989,6 +1027,7 @@ mod tests {
     use deskwarden_core::test_http::MockServer;
     use deskwarden_core::vault_cache::VaultSnapshot;
     use egui::{Modifiers, Pos2, Rect, Shape};
+    use crate::update::Stage;
 
     const SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
 
@@ -1539,6 +1578,50 @@ mod tests {
         idle_save(&mut run);
         put.assert();
         assert!(run.open_of().totp.is_none(), "the form stayed after the save");
+    }
+
+    #[test]
+    fn settings_takes_an_update_from_found_to_installed_and_then_makes_way() {
+        let scratch = ScratchDir::new("mac-update-window");
+        let github = crate::update::tests::github(crate::update::tests::newer);
+        let (source, installs) = crate::update::tests::source(&github, scratch.path());
+        let mut run = TestWindow::unlocked(&[]);
+        run.window.open_settings(Page::About);
+        run.settle();
+        assert!(!run.sees(t("prefs.update_check_label")), "it offers what it has no way to do");
+
+        run.window.settings.check_for_updates = false;
+        run.window.updates = Some(Updates::from(source));
+        run.settle();
+        assert_eq!(run.window.updates.as_ref().unwrap().stage(), &Stage::Idle, "it looked though told not to");
+        let stage = |w: &MacWindow| w.updates.as_ref().unwrap().stage().clone();
+        run.click(t("prefs.update_check_button"));
+        run.until(|w| matches!(stage(w), Stage::Available(_)));
+        run.settle();
+        assert!(run.sees("What is new"));
+        run.click(t("prefs.update_download_button"));
+        run.until(|w| matches!(stage(w), Stage::Ready(_)));
+        run.settle();
+        assert!(installs.lock().unwrap().is_empty() && !run.window.quitting);
+        run.click(t("prefs.update_restart_button"));
+        run.until(|w| w.quitting);
+        assert_eq!(installs.lock().unwrap().len(), 1);
+        assert!(run.said.contains(&ViewportCommand::Close));
+    }
+
+    #[test]
+    fn an_update_found_by_itself_is_mentioned_once_the_vault_is_open() {
+        let scratch = ScratchDir::new("mac-update-news");
+        let github = crate::update::tests::github(crate::update::tests::newer);
+        let mut run = TestWindow::locked(&[]);
+        run.window.updates = Some(Updates::from(crate::update::tests::source(&github, scratch.path()).0));
+        run.until(|w| matches!(w.updates.as_ref().unwrap().stage(), Stage::Available(_)));
+        run.settle();
+        let url = run._server.url();
+        run.window.sign_in(&url, fixtures::EMAIL, PASSWORD);
+        run.until(|w| w.is_unlocked());
+        run.settle();
+        assert!(run.sees("Deskwarden 9.1.0 is available, in Settings > About"));
     }
 
     const SCANNED: &str = "otpauth://totp/Shop:ann?secret=JBSWY3DPEHPK3PXP&issuer=Shop";

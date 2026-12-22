@@ -1,6 +1,8 @@
 #!/bin/bash
-# Builds Deskwarden.app and Deskwarden.dmg for this Mac's chip, into the
-# folder given as the first argument (default: deskwarden/target/mac).
+# Builds Deskwarden.app, Deskwarden.dmg and Deskwarden.aar for this Mac's chip, into the
+# folder given as the first argument (default: deskwarden/target/mac). People
+# get the .dmg; the .aar is the same app for the one already installed to
+# update itself from.
 #
 #   scripts/mac/bundle.sh [folder]
 #
@@ -68,6 +70,8 @@ codesign --verify --strict "$app"
 disk=$work/disk
 mkdir "$disk"
 cp -R "$app" "$disk/"
+rm -f "$out/Deskwarden.aar"
+aa archive -d "$disk" -o "$out/Deskwarden.aar" -a lzfse
 ln -s /Applications "$disk/Applications"
 # hdiutil now and then finds its own volume "busy", most often on a loaded CI
 # machine, and works when asked again. A real fault still ends the build, with
@@ -83,4 +87,4 @@ for try in 1 2 3 4 5; do
   fi
   sleep $((try * 3))
 done
-echo "built $app ($version) and $out/Deskwarden.dmg"
+echo "built $app ($version), $out/Deskwarden.dmg and $out/Deskwarden.aar"

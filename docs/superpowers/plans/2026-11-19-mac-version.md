@@ -56,7 +56,7 @@ Each is one Windows module today; each gets a macOS twin.
 | `AwayEvents` — lock on sleep / screen lock | WTS session + power messages (`away_lock`) | `NSWorkspace` sleep/screens-did-sleep and `com.apple.screenIsLocked` distributed notifications |
 | `FilePicker` | `rfd`/Win32 (`file_picker`) | `rfd` (already portable) |
 | `SystemTheme` | registry (`system_theme`) | `NSApp.effectiveAppearance` |
-| `Updater` | own downloader + Inno installer (`updater`, `update_panel`) | Sparkle 2 (EdDSA-signed appcast), or the same own downloader replacing the `.app` — decide in M7 |
+| `Updater` | own downloader + Inno installer (`updater`, `update_panel`) | Sparkle 2 (EdDSA-signed appcast), or the same own downloader replacing the `.app` — decided: our own (M7a) |
 | `CliPath` — where `bw` lives / how it is verified | `bw_path`, `bw_acquire` (Authenticode) | `bw` from Bitwarden's macOS zip, verified by its Apple code signature |
 
 ## Phases (each ends green on Windows CI; from M2 also on a `macos-15` runner)
@@ -133,6 +133,7 @@ Each is one Windows module today; each gets a macOS twin.
   - Secure input was listed next here. It stops an app from reading keys, not from typing them: CI types into Safari's password boxes. Nothing is left to say.
 - **M5f, 2026-12-21: the panel is as tall as what is in it,** up to 600 by 680. Its top edge stays where it is.
 - **M6a, 2026-12-21: a one-time code's QR code is read off the screens or out of a picture.** Two buttons over the key field: "Scan the screen" (macOS 14 and later, with Deskwarden's own windows left out) and "Open a picture". `scripts/mac/read_qr.swift` reads them with macOS's own detector, so no crate is added. Two different codes in sight are never chosen between. `check-qr.sh` tries both in CI.
+- **M7a, 2026-12-21: the app updates itself.** Our own downloader, not Sparkle: no framework and no second signing key, with Windows' trust rules (address and SHA-256 from one asset, checked again right before use). Settings > About has the switch and the button. `release.yml` adds `-mac.dmg` for people and `-mac-update.aar` for the app; `scripts/mac/replace_app.swift` unpacks it, checks its signature, name and version, swaps it in and opens it. Once builds are signed, only the same team's are let in. `check-update.sh` tries it in CI, wrong archives included.
   - Needs the Screen Recording permission, which macOS grants only to a restarted app, and which **an unsigned build may lose with every new version**, as Accessibility is.
   - **Next in M6:** the camera, then the rehearsal window.
   - **Left out until they work:** languages, hiding from screen sharing, live updates, the rest of autofill, updates.

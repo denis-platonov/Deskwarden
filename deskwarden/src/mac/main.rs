@@ -5,6 +5,8 @@ use deskwarden_mac::touch::TouchId;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = deskwarden_core::app_profile::app_dirs().map(|dirs| dirs.config_dir);
     let store = folder.as_ref().map(|dir| dir.join(deskwarden_mac::sign_in::FILE_NAME));
+    // Its own folder, emptied each time the app opens.
+    let updates = deskwarden_core::app_profile::app_dirs().map(|dirs| dirs.cache_dir.join("updates"));
     let touch = TouchId::system(folder.map(|dir| dir.join(deskwarden_mac::touch::FILE_NAME)));
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -31,6 +33,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let window = window.on_desktop(deskwarden_mac::desktop::Desktop::system(move || ctx.request_repaint()));
             let ctx = cc.egui_ctx.clone();
             let window = window.fill_with(deskwarden_mac::fill::Filler::system(move || ctx.request_repaint()));
+            let ctx = cc.egui_ctx.clone();
+            let source = updates.and_then(|to| deskwarden_mac::update::Source::system(to, move || ctx.request_repaint()));
+            let window = window.update_from(source);
             // The real lookup, named here and nowhere else in this app.
             Ok(Box::new(window.scan_with(deskwarden_ui::breach_scan::live_check())))
         }),

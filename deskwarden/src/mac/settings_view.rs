@@ -3,12 +3,13 @@
 //! one that changes nothing.
 
 use deskwarden_core::chord::{Chord, Modifiers};
-use deskwarden_core::i18n::t;
+use deskwarden_core::i18n::{t, tf};
 use deskwarden_core::look::{SidebarStyle, TextSize, ThemeChoice};
 use deskwarden_core::settings::{clamp_sync_poll_minutes, Settings};
 use deskwarden_core::vault_bridge::VaultItem;
 use deskwarden_ui::breach_scan::{ScanPanel, ScanStage};
 use deskwarden_ui::kit::card::row_rule;
+use deskwarden_ui::kit::controls;
 use deskwarden_ui::settings_screen::chords::{self, Press};
 use deskwarden_ui::settings_screen::rows::{
     self, button_row, card, control_row_tip, group, interval_row, segment_row, switch_row, value_row, IntervalEntry,
@@ -20,6 +21,7 @@ use eframe::egui::Ui;
 use crate::desktop::{AnyApp, AtLogin};
 use crate::health_view::{now_unix_millis, Health};
 use crate::transfer::Transfer;
+use crate::update::Stage;
 
 /// The pages with something on them here.
 pub const PAGES: [Page; 7] =
@@ -54,6 +56,8 @@ pub struct Who<'a> {
     pub at_login: Option<AtLogin>,
     /// Which shortcuts macOS accepted, in [`AnyApp::ALL`]'s order.
     pub works: [bool; AnyApp::COUNT],
+    /// How the app's own update stands. `None` leaves it out, as above.
+    pub update: Option<&'a Stage>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -61,7 +65,9 @@ pub enum SettingsAsk {
     Back,
     TouchOff,
     AtLogin(bool),
-    Open(&'static str),
+    Open(String),
+    /// The update's button, whatever it says now.
+    Update,
     Import,
     Export,
 }
@@ -138,7 +144,7 @@ pub fn draw(
             Page::ImportExport => asked = import_export(ui, transfer),
             Page::Shortcuts => shortcuts(ui, screen, settings, who.works),
             Page::Account => account(ui, screen, settings, who),
-            _ => asked = about(ui),
+            _ => asked = about(ui, settings, who.update),
         },
     );
     if screen.page != page {
@@ -408,7 +414,52 @@ fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who
     });
 }
 
-fn about(ui: &mut Ui) -> Option<SettingsAsk> {
+/// How an update stands, and the button that takes it further. The button is
+/// there but inert while something is under way.
+fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<SettingsAsk> {
+    let mut asked = None;
+    let at = |key, release: &crate::update::Release| tf(key, &[("version", &release.version)]);
+    let (words, button, busy) = match stage {
+        Stage::Idle => (t("prefs.update_idle_description").to_string(), t("prefs.update_check_button"), false),
+        Stage::Checking => (t("prefs.update_checking_description").to_string(), t("prefs.update_checking_button"), true),
+        Stage::UpToDate => (t("prefs.update_up_to_date_description").to_string(), t("prefs.update_check_button"), false),
+        Stage::Available(release) => (at("prefs.update_available_status", release), t("prefs.update_download_button"), false),
+        Stage::Downloading { release, .. } => (at("prefs.update_downloading_status", release), t("prefs.update_downloading_button"), true),
+        Stage::Ready(release) => (at("prefs.update_ready_version", release), t("prefs.update_restart_button"), false),
+        Stage::Installing(release) => (format!("Installing version {}.", release.version), "Installing...", true),
+        Stage::Failed { why, .. } => (tf("prefs.update_failed", &[("message", why)]), t("prefs.update_retry_button"), false),
+    };
+    let release = match stage {
+        Stage::Available(release) | Stage::Ready(release) | Stage::Downloading { release, .. } => Some(release),
+        _ => None,
+    };
+    group(ui, Some(t("prefs.updates_label")), |ui| {
+        card(ui, |ui| {
+            let (title, sub, tip) = (t("prefs.update_check_label"), t("prefs.update_check_sub"), t("prefs.update_check_tip"));
+            switch_row(ui, title, sub, tip, &mut settings.check_for_updates, true);
+            row_rule(ui);
+            let width = controls::button_width(ui.ctx(), controls::ButtonKind::Outline, controls::ROW, button, false);
+            rows::status_row(ui, &words, width, |ui| {
+                if rows::outline_button(ui, button, !busy) {
+                    asked = Some(SettingsAsk::Update);
+                }
+            });
+            if let Stage::Downloading { done, total: Some(total), .. } = stage {
+                row_rule(ui);
+                rows::card_row(ui, |ui| rows::progress_track(ui, (*done as f32 / (*total).max(1) as f32).min(1.0)));
+            }
+            if let Some(release) = release {
+                row_rule(ui);
+                if button_row(ui, "What is new", "", "", t("settings.button_open"), false) {
+                    asked = Some(SettingsAsk::Open(release.page()));
+                }
+            }
+        });
+    });
+    asked
+}
+
+fn about(ui: &mut Ui, settings: &mut Settings, stage: Option<&Stage>) -> Option<SettingsAsk> {
     let mut asked = None;
     group(ui, None, |ui| {
         card(ui, |ui| {
@@ -416,6 +467,9 @@ fn about(ui: &mut Ui) -> Option<SettingsAsk> {
             value_row(ui, title, sub, "", &format!("Deskwarden {}", app_version()));
         });
     });
+    if let Some(stage) = stage {
+        asked = update(ui, settings, stage);
+    }
     group(ui, Some(t("settings.group_support")), |ui| {
         card(ui, |ui| {
             let links = [
@@ -428,7 +482,7 @@ fn about(ui: &mut Ui) -> Option<SettingsAsk> {
                     row_rule(ui);
                 }
                 if button_row(ui, title, "", "", button, false) {
-                    asked = Some(SettingsAsk::Open(url));
+                    asked = Some(SettingsAsk::Open(url.to_string()));
                 }
             }
         });
