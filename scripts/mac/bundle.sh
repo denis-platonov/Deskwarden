@@ -6,9 +6,11 @@
 #
 #   scripts/mac/bundle.sh [folder]
 #
-# The signature is ad hoc: enough for Apple silicon to run it, not enough for
-# macOS to open it without a warning. That needs a Developer ID (phase M7 of
-# docs/superpowers/plans/2026-11-19-mac-version.md).
+# With MAC_SIGN_IDENTITY set (signing.sh does it for a release) the app is
+# signed with that Developer ID, and Apple is asked to notarize it, so macOS
+# opens it without a warning. Without, the signature is ad hoc: enough for
+# Apple silicon to run it, not enough for that. Both run under the same rules,
+# the hardened runtime Apple asks for, so what works in CI works signed.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -92,8 +94,31 @@ $languages
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+identity=${MAC_SIGN_IDENTITY:--}
+sign() {
+  local when=()
+  [ "$identity" = - ] || when=(--timestamp)
+  codesign --force ${when[@]+"${when[@]}"} --sign "$identity" "$@"
+}
+# Apple looks through $1, and its answer is fixed to $2, so that a Mac that is
+# offline can read it.
+notarize() {
+  local said=$work/notary.json
+  xcrun notarytool submit "$1" --key "$MAC_NOTARY_KEY_FILE" --key-id "$MAC_NOTARY_KEY_ID" \
+    --issuer "$MAC_NOTARY_ISSUER" --wait --timeout 30m --output-format json > "$said" || true
+  if ! grep -Eq '"status" *: *"Accepted"' "$said"; then
+    echo "Apple did not notarize $(basename "$2"):" >&2
+    cat "$said" >&2
+    exit 1
+  fi
+  xcrun stapler staple "$2"
+}
+sign --options runtime --entitlements "$root/scripts/mac/deskwarden.entitlements" "$app"
 codesign --verify --strict "$app"
+if [ "$identity" != - ]; then
+  ditto -c -k --keepParent "$app" "$work/app.zip"
+  notarize "$work/app.zip" "$app"
+fi
 
 disk=$work/disk
 mkdir "$disk"
@@ -115,4 +140,9 @@ for try in 1 2 3 4 5; do
   fi
   sleep $((try * 3))
 done
+if [ "$identity" != - ]; then
+  sign "$out/Deskwarden.dmg"
+  notarize "$out/Deskwarden.dmg" "$out/Deskwarden.dmg"
+  spctl --assess --type execute --verbose "$app"
+fi
 echo "built $app ($version), $out/Deskwarden.dmg and $out/Deskwarden.aar"

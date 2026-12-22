@@ -205,6 +205,15 @@ pub mod mac {
 mod tests {
     use deskwarden_core::i18n::{available, t, with_language};
 
+    /// Under the hardened runtime macOS otherwise refuses it without a word.
+    #[test]
+    fn the_app_is_signed_as_one_that_uses_the_camera() {
+        let may = include_str!("../../../scripts/mac/deskwarden.entitlements");
+        assert!(may.contains("<key>com.apple.security.device.camera</key><true/>"));
+        let bundle = include_str!("../../../scripts/mac/bundle.sh");
+        assert!(bundle.contains("--options runtime --entitlements \"$root/scripts/mac/deskwarden.entitlements\""));
+    }
+
     /// `bundle.sh` takes these words out of the language files, for macOS to
     /// show when it asks whether the app may use the camera. They go into a
     /// quoted line there.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The camera reads a one-time code's QR code. Under the hardened runtime
+       macOS gives an app no camera, and does not ask, without this. -->
+  <key>com.apple.security.device.camera</key><true/>
+</dict>
+</plist>

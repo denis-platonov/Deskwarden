@@ -418,17 +418,28 @@ jobs:
 
   # The Mac app, for Apple chips. After the Windows job, which makes the
   # release: a Mac that asks in between sees a release with nothing for it
-  # and offers nothing. Signed ad hoc only, like every Mac build so far.
+  # and offers nothing. Signed with our Developer ID and notarized once its
+  # secrets are there (docs/mac-signing.md), and ad hoc until then.
   mac:
     name: Mac app
     needs: build-and-release
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      # Only this step sees the secrets.
+      - name: Get ready to sign
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          MAC_NOTARY_KEY: ${{ secrets.MAC_NOTARY_KEY }}
+          MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+        run: bash scripts/mac/signing.sh
 
       - name: Build the app
         run: bash scripts/mac/bundle.sh
