@@ -1,7 +1,7 @@
 // A made-up sign-in window for check-boxes.sh, awkward on purpose: a search box
 // comes first, the username holds an old name, and the keyboard starts in the
 // password. It writes what it holds, as its own code is told of it, to the file
-// named by its first argument.
+// named by its first argument. With `full` after it, it takes the whole screen.
 
 import AppKit
 
@@ -15,7 +15,7 @@ final class SignIn: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         window = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 400, height: 220),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Sign in"
         button.isEnabled = false
         let rows: [NSControl] = [search, name, password, button]
@@ -27,6 +27,10 @@ final class SignIn: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(password)
         NSApp.activate(ignoringOtherApps: true)
+        if CommandLine.arguments.contains("full") {
+            window.collectionBehavior = [.fullScreenPrimary]
+            window.toggleFullScreen(nil)
+        }
         write()
     }
 

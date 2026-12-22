@@ -14,7 +14,7 @@ pub const SIZE: Vec2 = vec2(600.0, 680.0);
 /// The least it takes, and the least the user can drag it to.
 const LEAST: f32 = 200.0;
 /// What macOS needs to put an app out of sight.
-const HIDES_IN: Duration = Duration::from_millis(300);
+pub const HIDES_IN: Duration = Duration::from_millis(300);
 /// Kept clear at the sides, and at the top for the menu bar.
 const EDGE: Vec2 = vec2(8.0, 40.0);
 
@@ -27,6 +27,18 @@ pub struct Place {
 }
 
 impl Place {
+    /// Whether the other app has the screen to itself: its window goes from
+    /// side to side and down to the bottom edge. The top may be kept clear
+    /// for the camera.
+    pub fn is_full_screen(&self) -> bool {
+        let (window, screen) = (self.window, self.screen);
+        let same = |a: f32, b: f32| (a - b).abs() < 1.0;
+        same(window.left(), screen.left())
+            && same(window.right(), screen.right())
+            && same(window.bottom(), screen.bottom())
+            && window.top() - screen.top() < EDGE.y
+    }
+
     /// The top left of a panel of `size`: over the middle of the window, a
     /// little high, and all of it on the screen.
     fn over(&self, size: Vec2) -> Pos2 {
@@ -134,6 +146,16 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(pos2(x, y), vec2(w, h))
+    }
+
+    #[test]
+    fn a_window_with_the_screen_to_itself_is_told_from_a_large_one() {
+        let screen = rect(-1512.0, 0.0, 1512.0, 982.0);
+        let full = |window| Place { window, screen }.is_full_screen();
+        assert!(full(screen));
+        assert!(full(rect(-1512.0, 37.0, 1512.0, 945.0)), "below the camera");
+        assert!(!full(rect(-1512.0, 37.0, 1512.0, 880.0)), "above the Dock");
+        assert!(!full(rect(-756.0, 0.0, 756.0, 982.0)), "half of the screen");
     }
 
     #[test]

@@ -91,6 +91,10 @@ pub trait System {
     fn hide(&self);
     /// Brings the app to the front.
     fn show(&self);
+    /// Whether the window may come up over an app that has the screen to
+    /// itself. While it may, the app is not in the Dock: macOS allows it to no
+    /// app that is.
+    fn float(&self, on: bool);
     /// The shortcuts are the ones to show beside Open and Fill.
     fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>);
     /// Claims these, and lets go of any others. False for one macOS refused.
@@ -109,6 +113,7 @@ pub struct Desktop {
     /// macOS refused.
     pub works: [bool; AnyApp::COUNT],
     pub at_login: Option<AtLogin>,
+    floats: bool,
 }
 
 impl Desktop {
@@ -125,7 +130,7 @@ impl Desktop {
 
     pub fn over(system: Box<dyn System>, calls: Receiver<Call>) -> Self {
         let at_login = system.at_login();
-        Self { calls, system, menu: None, claimed: None, works: [true; AnyApp::COUNT], at_login }
+        Self { calls, system, menu: None, claimed: None, works: [true; AnyApp::COUNT], at_login, floats: false }
     }
 
     pub fn next(&self) -> Option<Call> {
@@ -138,6 +143,17 @@ impl Desktop {
 
     pub fn show(&self) {
         self.system.show();
+    }
+
+    /// See [`System::float`]. Asked before the window is shown.
+    pub fn float(&mut self, on: bool) {
+        if std::mem::replace(&mut self.floats, on) != on {
+            self.system.float(on);
+        }
+    }
+
+    pub fn floats(&self) -> bool {
+        self.floats
     }
 
     /// Brings the menu and the shortcuts up to date with the window.
@@ -244,7 +260,8 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
     use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker};
     use objc2_app_kit::{
-        NSApplication, NSWorkspace, NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
+        NSApplication, NSApplicationActivationPolicy, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+        NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
     };
     use objc2_foundation::{
         ns_string, NSAppleEventDescriptor, NSAppleEventManager, NSDistributedNotificationCenter, NSError,
@@ -333,6 +350,22 @@ mod mac {
             // Its replacement needs macOS 14, and asks rather than tells.
             #[allow(deprecated)]
             app.activateIgnoringOtherApps(true);
+        }
+
+        fn float(&self, on: bool) {
+            let app = NSApplication::sharedApplication(self.main);
+            let over = NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary;
+            let own = NSWindowCollectionBehavior::FullScreenPrimary;
+            let policy =
+                if on { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular };
+            // The menu-bar icon has a window too, without a title bar.
+            for window in app.windows().iter().filter(|w| w.styleMask().contains(NSWindowStyleMask::Titled)) {
+                let now = window.collectionBehavior();
+                window.setCollectionBehavior(if on { now.difference(own) | over } else { now.difference(over) | own });
+            }
+            if !app.setActivationPolicy(policy) {
+                log::warn!("macOS did not change whether the app is in the Dock");
+            }
         }
 
         fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>) {
@@ -513,6 +546,10 @@ pub(crate) mod tests {
 
         fn show(&self) {
             self.0.borrow_mut().said.push("show".into());
+        }
+
+        fn float(&self, on: bool) {
+            self.0.borrow_mut().said.push(if on { "float" } else { "land" }.into());
         }
 
         fn show_menu(&mut self, unlocked: bool, open: Option<Chord>, fill: Option<Chord>) {

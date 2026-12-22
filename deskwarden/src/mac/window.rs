@@ -475,6 +475,7 @@ impl MacWindow {
         // Unlocking first has its own screen, which is not a small one.
         let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| panel::Wanted { over: screen.target.over, tall: screen.tall });
         panel::follow(&mut self.panel, wanted, self.hidden.get(), ctx);
+        self.land(ctx);
         // Nobody sees what a camera sees while the window is hidden.
         if self.hidden.get().is_some() {
             if let MacScreen::Vault(v) = &mut self.screen {
@@ -533,6 +534,18 @@ impl MacWindow {
         }
     }
 
+    /// An ordinary app again after a login was chosen over a full-screen one:
+    /// out of sight, and not in the middle of the typing.
+    fn land(&mut self, ctx: &egui::Context) {
+        let Some(desktop) = self.desktop.as_mut().filter(|desktop| desktop.floats()) else { return };
+        let Some(at) = self.hidden.get().filter(|_| self.fill.is_none()) else { return };
+        if self.filler.as_ref().is_some_and(Filler::is_typing) || at.elapsed() < panel::HIDES_IN {
+            ctx.request_repaint_after(panel::HIDES_IN);
+        } else {
+            desktop.float(false);
+        }
+    }
+
     fn answer(&mut self, ctx: &egui::Context, call: Call, now: SystemTime) {
         match call {
             Call::Open => {
@@ -572,7 +585,9 @@ impl MacWindow {
         self.last_active = now;
         self.ask_for_finger = true;
         self.hidden.set(None);
-        if let Some(desktop) = &self.desktop {
+        let over = self.fill.as_ref().and_then(|screen| screen.target.over);
+        if let Some(desktop) = &mut self.desktop {
+            desktop.float(over.is_some_and(|place| place.is_full_screen()));
             desktop.show();
         }
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -2548,6 +2563,23 @@ mod tests {
         run.window.answer(&ctx, Call::Open, SystemTime::now());
         run.frame(vec![]);
         assert!(run.window.panel.is_none());
+    }
+
+    #[test]
+    fn a_full_screen_app_keeps_the_screen_while_a_login_is_chosen_for_it() {
+        let (mut run, hands, asked) = filling(TestWindow::unlocked(&[named("s", "Slack", 0)]));
+        assert!(!asked.borrow().said.contains(&"float".to_string()), "nothing has the screen to itself");
+        let screen = Rect::from_min_size(Pos2::ZERO, SIZE);
+        hands.front.lock().unwrap().as_mut().unwrap().over = Some(panel::Place { window: screen, screen });
+        let ctx = run.ctx.clone();
+        run.window.answer(&ctx, Call::Fill, SystemTime::now());
+        run.settle();
+        assert!(asked.borrow().said.ends_with(&["float".into(), "show".into()]), "{:?}", asked.borrow().said);
+        run.frame(vec![ENTER]);
+        assert_eq!(asked.borrow().said.last().unwrap(), "hide", "back in the Dock before it was out of sight");
+        run.until(|w| w.desktop.as_ref().is_some_and(|desktop| !desktop.floats()));
+        assert_eq!(typed(&mut run, &hands).len(), 1);
+        assert_eq!(asked.borrow().said.last().unwrap(), "land");
     }
 
     #[test]

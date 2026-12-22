@@ -339,12 +339,13 @@ jobs:
         timeout-minutes: 10
         working-directory: deskwarden
         run: |
-          cargo build -p deskwarden-mac --example type_probe
+          cargo build -p deskwarden-mac --example type_probe --example over_probe
           # All are tried, whichever fails.
           failed=0
           bash ../scripts/mac/check-typing.sh target/debug/examples/type_probe || failed=1
           bash ../scripts/mac/check-boxes.sh target/debug/examples/type_probe || failed=1
           bash ../scripts/mac/check-browser.sh target/debug/examples/type_probe || failed=1
+          bash ../scripts/mac/check-full-screen.sh target/debug/examples/over_probe target/debug/examples/type_probe target/mac-pictures || failed=1
           exit "$failed"
 
       - name: Read a QR code off the screen

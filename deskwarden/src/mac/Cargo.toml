@@ -37,6 +37,10 @@ name = "type_probe"
 path = "examples/type_probe.rs"
 
 [[example]]
+name = "over_probe"
+path = "examples/over_probe.rs"
+
+[[example]]
 name = "touch_probe"
 path = "examples/touch_probe.rs"
 
