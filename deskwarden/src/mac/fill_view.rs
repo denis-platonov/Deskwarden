@@ -25,6 +25,9 @@ use crate::vault_view::{self, OpenItem, VaultScreen};
 const WIDTH: f32 = 560.0;
 /// Rows on show before the list scrolls.
 const ROWS: f32 = 5.0;
+/// Kept clear over the title, for the close button, and under Cancel.
+const ABOVE: f32 = 44.0;
+const UNDER: f32 = 24.0;
 /// What is under the list: one row of buttons, the switch and Cancel.
 const BELOW: f32 = 146.0;
 
@@ -33,6 +36,8 @@ pub struct FillScreen {
     /// macOS lets this app type into others.
     pub allowed: bool,
     pub trouble: Option<String>,
+    /// What the panel has to be to hold what was last drawn.
+    pub tall: Option<f32>,
     query: String,
     /// Which row the arrow keys are on.
     at: usize,
@@ -60,7 +65,7 @@ pub enum FillAsk {
 
 impl FillScreen {
     pub fn over(target: Target, allowed: bool) -> Self {
-        Self { target, allowed, trouble: None, query: String::new(), at: 0, likely: None, keeping: None, guard: None }
+        Self { target, allowed, trouble: None, tall: None, query: String::new(), at: 0, likely: None, keeping: None, guard: None }
     }
 
     /// Whether `id` is the login whose password question is being answered.
@@ -129,10 +134,13 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
     }
     let width = WIDTH.min(full.width() - 48.0);
     // Lower down only in a window that could not be made the panel.
-    let top = full.top() + if full.height() > panel::SIZE.y { full.height() * 0.12 } else { 44.0 };
-    let area = Rect::from_min_max(egui::pos2(full.center().x - width / 2.0, top), egui::pos2(full.center().x + width / 2.0, full.bottom() - 24.0));
+    let top = full.top() + if full.height() > panel::SIZE.y { full.height() * 0.12 } else { ABOVE };
+    // Laid out as in a panel of the full size: this one may still be as small
+    // as what was in it before.
+    let bottom = full.bottom().max(full.top() + panel::SIZE.y) - UNDER;
+    let area = Rect::from_min_max(egui::pos2(full.center().x - width / 2.0, top), egui::pos2(full.center().x + width / 2.0, bottom));
     let mut asked = None;
-    ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
+    let drawn = ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let title = format!("Fill in {}", screen.target.place());
         let mut job = tokens::job(Role { size: 24.0, face: theme::BOLD, tracking_em: 0.0 }, &title, p.ink);
@@ -164,6 +172,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
             }
         });
     });
+    screen.tall = Some(ABOVE + drawn.response.rect.height() + UNDER);
     asked
 }
 

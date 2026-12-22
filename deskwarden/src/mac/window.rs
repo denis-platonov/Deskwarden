@@ -385,7 +385,7 @@ impl MacWindow {
         self.follow_the_typing(ctx);
         let unlocked = self.is_unlocked();
         // Unlocking first has its own screen, which is not a small one.
-        let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| screen.target.over);
+        let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| panel::Wanted { over: screen.target.over, tall: screen.tall });
         panel::follow(&mut self.panel, wanted, self.hidden.get(), ctx);
         if let Some(desktop) = &mut self.desktop {
             desktop.follow(unlocked, &self.settings.shortcuts);
@@ -2008,6 +2008,38 @@ mod tests {
         let whole = |(words, at): &(String, Rect)| words.starts_with("Slack ") && at.bottom() < first.top() - 14.0;
         let rows = run.frame(vec![]).iter().filter(|text| whole(text)).count();
         assert!(rows >= 4, "only {rows} rows show");
+    }
+
+    #[test]
+    fn the_panel_is_as_tall_as_what_is_in_it() {
+        let logins: Vec<_> = (0..12).map(|n| named(&format!("s{n}"), &format!("Slack {n}"), 0)).chain([named("a", "Another", 0)]).collect();
+        let (mut run, ..) = filling(TestWindow::unlocked(&logins));
+        let asked = |run: &TestWindow| {
+            let sizes = run.said.iter().rev().filter_map(|said| match said {
+                ViewportCommand::InnerSize(size) => Some(*size),
+                _ => None,
+            });
+            sizes.take(1).next().expect("no size was asked for")
+        };
+        run.size = panel::SIZE;
+        run.settle();
+        let many = asked(&run);
+        for letter in "another".chars() {
+            run.frame(vec![egui::Event::Text(letter.to_string())]);
+        }
+        run.settle();
+        let one = asked(&run);
+        assert!(one.x == many.x && one.y < many.y - 100.0, "{one:?} for one login, {many:?} for twelve");
+        run.size = one;
+        run.settle();
+        let cancel = run.place(t("totp.cancel"));
+        assert!(cancel.bottom() < one.y - 12.0 && cancel.bottom() > one.y - 40.0, "{cancel:?} in {one:?}");
+        assert_eq!(asked(&run), one, "it changed its mind once it was that size");
+        // Searching for many again, from the small one, gets the room back.
+        run.frame(vec![egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }]);
+        run.frame(vec![egui::Event::Text("slack".into())]);
+        run.settle();
+        assert_eq!(asked(&run).y, many.y);
     }
 
     #[test]

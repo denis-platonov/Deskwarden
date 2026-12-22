@@ -8,8 +8,11 @@ use eframe::egui::{self, pos2, vec2, Pos2, Rect, Vec2, ViewportCommand};
 
 use crate::look;
 
-/// In points at the text size in force.
+/// The most it takes, in points at the text size in force. It is no taller
+/// than what is in it.
 pub const SIZE: Vec2 = vec2(600.0, 680.0);
+/// The least it takes, and the least the user can drag it to.
+const LEAST: f32 = 200.0;
 /// What macOS needs to put an app out of sight.
 const HIDES_IN: Duration = Duration::from_millis(300);
 /// Kept clear at the sides, and at the top for the menu bar.
@@ -40,12 +43,28 @@ pub struct Panel {
     size: Vec2,
     at: Option<Pos2>,
     over: Option<Place>,
+    tall: f32,
 }
 
-/// Makes the window the panel while `wanted` names a place, or no place that
-/// could be told, and puts it back after. `hidden` is when it was put out of
+/// What the panel is asked to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    /// No place when it could not be told.
+    pub over: Option<Place>,
+    /// How tall what is in it is, once it has been drawn.
+    pub tall: Option<f32>,
+}
+
+impl Wanted {
+    fn tall(&self) -> f32 {
+        self.tall.map_or(SIZE.y, |tall| tall.ceil().clamp(LEAST, SIZE.y))
+    }
+}
+
+/// Makes the window the panel while one is `wanted`, as tall as it needs to
+/// be, and puts it back after. `hidden` is when it was put out of
 /// sight, if it was. Once a frame.
-pub fn follow(held: &mut Option<Panel>, wanted: Option<Option<Place>>, hidden: Option<Instant>, ctx: &egui::Context) {
+pub fn follow(held: &mut Option<Panel>, wanted: Option<Wanted>, hidden: Option<Instant>, ctx: &egui::Context) {
     let send = |command| ctx.send_viewport_cmd(command);
     // egui multiplies by the text size, and macOS's points know nothing of it.
     let zoom = ctx.zoom_factor();
@@ -54,7 +73,7 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Option<Place>>, hidden: O
         send(ViewportCommand::OuterPosition(pos2(at.x / zoom, at.y / zoom)));
     };
     match (held.as_mut(), wanted) {
-        (None, Some(over)) => {
+        (None, Some(wanted)) => {
             let (inner, outer, full) = ctx.input(|i| {
                 let view = i.viewport();
                 (view.inner_rect, view.outer_rect, view.fullscreen == Some(true))
@@ -64,20 +83,33 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Option<Place>>, hidden: O
                 return;
             }
             let size = inner.map_or_else(|| ctx.content_rect().size(), |inner| inner.size());
-            send(ViewportCommand::MinInnerSize(SIZE));
-            send(ViewportCommand::InnerSize(SIZE));
-            match (over, outer) {
+            let tall = wanted.tall();
+            send(ViewportCommand::MinInnerSize(vec2(SIZE.x, LEAST)));
+            send(ViewportCommand::InnerSize(vec2(SIZE.x, tall)));
+            // Where one of the full size goes, so its top edge stays put
+            // while it grows and shrinks.
+            match (wanted.over, outer) {
                 (Some(place), _) => put_over(place),
                 (None, Some(outer)) => send(ViewportCommand::OuterPosition(outer.center() - SIZE / 2.0)),
                 (None, None) => {}
             }
-            *held = Some(Panel { size, at: outer.map(|outer| outer.min), over });
+            *held = Some(Panel { size, at: outer.map(|outer| outer.min), over: wanted.over, tall });
         }
         // Asked again, over another window.
-        (Some(panel), Some(over)) if panel.over != over => {
-            panel.over = over;
-            if let Some(place) = over {
+        (Some(panel), Some(wanted)) if panel.over != wanted.over => {
+            panel.over = wanted.over;
+            if let Some(place) = wanted.over {
                 put_over(place);
+            }
+        }
+        (Some(panel), Some(wanted)) if panel.tall != wanted.tall() => {
+            panel.tall = wanted.tall();
+            // macOS measures from the bottom, so the top is said again, where
+            // the user may have dragged it to.
+            let top = ctx.input(|i| i.viewport().outer_rect).map(|outer| outer.min);
+            send(ViewportCommand::InnerSize(vec2(SIZE.x, panel.tall)));
+            if let Some(top) = top {
+                send(ViewportCommand::OuterPosition(top));
             }
         }
         (Some(panel), None) => {
