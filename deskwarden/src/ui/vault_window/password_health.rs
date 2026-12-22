@@ -140,11 +140,11 @@ pub fn health_pane_title() -> &'static str {
 
 /// Where the breach setting lives, named the way the user will find it.
 ///
-/// The row's label is spelled here as its own literal because `prefs_ui`'s
-/// `BREACH_LABEL` is private to that module. `the_breach_setting_is_named_
-/// where_it_actually_is` reads `prefs_ui.rs` off disk and fails if the two
-/// ever disagree, so renaming the preference and leaving this sentence
-/// behind reds the suite rather than sending the user hunting.
+/// Each language's catalog spells the page and the row's label out in it.
+/// `the_breach_setting_and_the_scan_are_named_where_they_actually_are` fails
+/// if either ever disagrees with what Settings calls them, so renaming one
+/// and leaving this sentence behind reds the suite rather than sending the
+/// user hunting.
 ///
 /// **The PAGE is checked too, and it was the half that went stale.** The
 /// setting moved from General to its own Breaches page -- beside the scan
@@ -435,7 +435,7 @@ pub fn report_for(items: &[VaultItem]) -> HealthReport {
 /// # Where the answers come from
 ///
 /// A scan the user pressed a button for, in
-/// `Preferences > Breaches`, held in this process only and dropped on lock.
+/// `Settings > Security`, held in this process only and dropped on lock.
 /// `crate::breach_scan` is where all of that lives.
 pub fn report_with_scan(
     items: &[VaultItem],
@@ -846,8 +846,8 @@ pub fn nothing_under(filter: HealthFilter, report: &HealthReport) -> String {
 
 /// Where the scan button lives, named the way the user will find it.
 ///
-/// Spelled here as its own literal for [`BREACH_SETTING_LOCATION`]'s reason,
-/// and pinned against `prefs_ui.rs` by the same test.
+/// Spelled out for [`breach_setting_location`]'s reason, and held to the
+/// button's own words by the same test.
 pub fn scan_location() -> &'static str {
     crate::i18n::t("health.scan_location")
 }
@@ -2201,45 +2201,28 @@ mod tests {
         }
     }
 
-    /// **The literal is pinned against the real preference row.** This module
-    /// cannot reference `prefs_ui::BREACH_LABEL` -- it is private there -- so
-    /// the sentence spells the label out, and this reads that file off disk
-    /// to make renaming it a red suite rather than a sentence pointing at a
-    /// row that no longer exists.
+    /// **Both sentences name the page and the control by the words those carry
+    /// in Settings**, in every language: each is spelled out in its catalog,
+    /// so moving or renaming either has to be a red suite and not a sentence
+    /// pointing at a page that does not have it. The page is the half that
+    /// went stale, twice.
     #[test]
-    fn the_breach_setting_is_named_where_it_actually_is() {
-        // The row and the nav section are named in the English catalog now
-        // (`prefs.breach_label`, `prefs.section_breaches`), which `prefs_ui.rs`
-        // reads by key; the catalog is where their words live.
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales/en.txt");
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("cannot read {path:?}: {e}"));
-        let label = breach_setting_location()
-            .rsplit_once('"')
-            .and_then(|(head, _)| head.rsplit_once('"').map(|(_, label)| label.to_string()))
-            .expect("the location string quotes the row's label");
-        assert_eq!(label, "Check passwords against known breaches", "control: the parse");
-        assert!(
-            text.contains(&format!("prefs.breach_label = {label}")),
-            "`prefs_ui.rs` has no row labelled {label:?} any more, so \
-             `breach_setting_location()` sends the user to a preference that is not there"
-        );
-
-        // **And the PAGE, not only the row.** The page name is the half that
-        // went stale when the setting moved, and a wrong page name is worse
-        // than a wrong row name: the reader arrives somewhere real, does not
-        // find the switch, and concludes the app is describing a feature it
-        // does not have.
-        let page = breach_setting_location()
-            .split(" > ")
-            .nth(1)
-            .expect("the location string names a page between two chevrons");
-        assert_eq!(page, "Breaches", "control: the parse");
-        assert!(
-            text.contains(&format!("prefs.section_breaches = {page}")),
-            "`prefs_ui.rs` has no nav section labelled {page:?}, so \
-             `breach_setting_location()` names a page that is not in that window"
-        );
+    fn the_breach_setting_and_the_scan_are_named_where_they_actually_are() {
+        use crate::i18n::{available, t, with_language};
+        for language in available() {
+            with_language(language.tag, || {
+                let page = format!("{} > {} > ", t("settings.nav_heading"), t("settings.page_security"));
+                for (said, control) in
+                    [(breach_setting_location(), "prefs.breach_label"), (scan_location(), "prefs.scan_button")]
+                {
+                    let quoted = said
+                        .strip_prefix(&page)
+                        .unwrap_or_else(|| panic!("{}: {said:?} does not start with {page:?}", language.tag));
+                    assert!(quoted.contains(t(control)), "{}: {said:?} does not name {:?}", language.tag, t(control));
+                }
+            });
+        }
+        assert_eq!(scan_location(), "Settings > Security > \"Scan all passwords now\"", "control: English");
     }
 
     /// **This screen makes no lookup in EITHER state**, which is the claim
