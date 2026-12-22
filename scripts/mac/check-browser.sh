@@ -20,7 +20,7 @@ cat > "$work/site/index.html" <<'PAGE'
 <form><input id="u" autofocus autocomplete="off"><input id="p" type="password" autocomplete="off"></form>
 <script>
 const field = id => document.getElementById(id);
-const say = () => fetch('/typed?u=' + encodeURIComponent(field('u').value) + '&p=' + encodeURIComponent(field('p').value));
+const say = () => fetch('/typed?u=' + encodeURIComponent(field('u').value) + '&p=' + encodeURIComponent(field('p').value) + '&decoy=' + encodeURIComponent(field('urlbar-input').value));
 document.addEventListener('input', say);
 field('u').focus();
 </script>
@@ -41,7 +41,10 @@ for browser in Safari "Google Chrome"; do
   if [ "$browser" = Safari ]; then
     limited 60 open -a "$browser" "$url" || opened=$?
   else
-    limited 60 open -na "$browser" --args --no-first-run --no-default-browser-check --user-data-dir="$work/profile" "$url" || opened=$?
+    # Itself, not through `open`, which never came back from its first start on
+    # a build machine.
+    "/Applications/$browser.app/Contents/MacOS/$browser" --no-first-run --no-default-browser-check \
+      --use-mock-keychain --user-data-dir="$work/profile" "$url" > /dev/null 2>&1 &
   fi
   if [ "$opened" != 0 ]; then
     echo "::error::$browser did not open ($opened)"
@@ -51,7 +54,7 @@ for browser in Safari "Google Chrome"; do
   sleep 12
   code=0
   echo "asking about $browser"
-  limited 60 "$probe" ann@example.com 'pa55-word' > "$work/said" 2>&1 || code=$?
+  limited 60 "$probe" --where ann@example.com 'pa55-word' > "$work/said" 2>&1 || code=$?
   cat "$work/said"
   if [ "$code" = 3 ]; then
     echo "::warning::macOS allows no typing on this machine, so no browser was tried"
@@ -62,9 +65,9 @@ for browser in Safari "Google Chrome"; do
     echo "::error::$browser: the page was not told"
     failed=1
   fi
-  if ! grep -q "/typed?u=ann%40example.com&p=pa55-word " "$work/asked"; then
+  if ! grep -q "/typed?u=ann%40example.com&p=pa55-word&decoy=https%3A%2F%2Fbank.example%2F " "$work/asked"; then
     echo "::error::$browser: the login did not arrive"
-    tail -3 "$work/asked"
+    grep GET "$work/asked" || true
     failed=1
   fi
   # Only on a build machine: elsewhere it may be somebody's own.
