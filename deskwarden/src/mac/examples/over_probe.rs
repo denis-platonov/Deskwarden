@@ -20,6 +20,9 @@ struct Probe {
 impl eframe::App for Probe {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(200));
+        if let Some(soon) = self.desktop.insist(Instant::now()) {
+            ctx.request_repaint_after(soon);
+        }
         if self.lands.is_some_and(|at| at.elapsed() >= HIDES_IN) {
             self.lands = None;
             self.desktop.float(false);

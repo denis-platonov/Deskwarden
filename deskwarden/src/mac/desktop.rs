@@ -5,8 +5,10 @@
 //! Each only leaves a [`Call`] and wakes the window, which answers them in its
 //! own turn, hidden or not.
 
+use std::cell::Cell;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use deskwarden_core::chord::Chord;
 use deskwarden_core::i18n::t;
@@ -85,12 +87,17 @@ pub enum AtLogin {
 /// The shortcuts, in [`AnyApp::ALL`]'s order.
 pub type Chords = [Option<Chord>; AnyApp::COUNT];
 
+/// How long the app goes on asking to be in front, and how often.
+const INSISTS_FOR: Duration = Duration::from_millis(1500);
+const ASKS_EVERY: Duration = Duration::from_millis(100);
+
 /// macOS, or a test's stand-in.
 pub trait System {
     /// Puts the app out of sight, as its Hide menu does.
     fn hide(&self);
     /// Brings the app to the front.
     fn show(&self);
+    fn is_in_front(&self) -> bool;
     /// Whether the window may come up over an app that has the screen to
     /// itself. While it may, the app is not in the Dock: macOS allows it to no
     /// app that is.
@@ -114,6 +121,8 @@ pub struct Desktop {
     pub works: [bool; AnyApp::COUNT],
     pub at_login: Option<AtLogin>,
     floats: bool,
+    /// Since when it has wanted to be in front, and when it last asked.
+    coming: Cell<Option<(Instant, Instant)>>,
 }
 
 impl Desktop {
@@ -130,7 +139,7 @@ impl Desktop {
 
     pub fn over(system: Box<dyn System>, calls: Receiver<Call>) -> Self {
         let at_login = system.at_login();
-        Self { calls, system, menu: None, claimed: None, works: [true; AnyApp::COUNT], at_login, floats: false }
+        Self { calls, system, menu: None, claimed: None, works: [true; AnyApp::COUNT], at_login, floats: false, coming: Cell::new(None) }
     }
 
     pub fn next(&self) -> Option<Call> {
@@ -138,11 +147,35 @@ impl Desktop {
     }
 
     pub fn hide(&self) {
+        self.coming.set(None);
         self.system.hide();
     }
 
     pub fn show(&self) {
+        let now = Instant::now();
+        self.coming.set(Some((now, now)));
         self.system.show();
+    }
+
+    /// Asks again while macOS has not brought the app to the front: one that
+    /// has only just left the Dock, to come up over a full-screen app, is
+    /// now and then left behind it. When to look next, if it is to be looked
+    /// at again.
+    pub fn insist(&self, now: Instant) -> Option<Duration> {
+        let (since, asked) = self.coming.get()?;
+        if now.saturating_duration_since(since) >= INSISTS_FOR {
+            self.coming.set(None);
+            return None;
+        }
+        if now.saturating_duration_since(asked) >= ASKS_EVERY {
+            if self.system.is_in_front() {
+                self.coming.set(None);
+                return None;
+            }
+            self.coming.set(Some((since, now)));
+            self.system.show();
+        }
+        Some(ASKS_EVERY)
     }
 
     /// See [`System::float`]. Asked before the window is shown.
@@ -351,6 +384,17 @@ mod mac {
             // Its replacement needs macOS 14, and asks rather than tells.
             #[allow(deprecated)]
             app.activateIgnoringOtherApps(true);
+            // Over a full-screen app, whether or not macOS has made this one
+            // the app in front yet.
+            if app.activationPolicy() == NSApplicationActivationPolicy::Accessory {
+                for window in app.windows().iter().filter(|w| w.styleMask().contains(NSWindowStyleMask::Titled)) {
+                    window.orderFrontRegardless();
+                }
+            }
+        }
+
+        fn is_in_front(&self) -> bool {
+            NSApplication::sharedApplication(self.main).isActive()
         }
 
         fn float(&self, on: bool) {
@@ -536,6 +580,8 @@ pub(crate) mod tests {
     pub(crate) struct Asked {
         pub said: Vec<String>,
         pub refuses: bool,
+        /// Another app stays in front, whatever is asked.
+        pub behind: bool,
         pub at_login: Option<AtLogin>,
     }
 
@@ -548,6 +594,10 @@ pub(crate) mod tests {
 
         fn show(&self) {
             self.0.borrow_mut().said.push("show".into());
+        }
+
+        fn is_in_front(&self) -> bool {
+            !self.0.borrow().behind
         }
 
         fn float(&self, on: bool) {
@@ -587,6 +637,31 @@ pub(crate) mod tests {
         let asked = Rc::new(RefCell::new(Asked { at_login: Some(AtLogin::Off), ..Asked::default() }));
         let (calls, heard) = std::sync::mpsc::channel();
         (Desktop::over(Box::new(Pretend(asked.clone())), heard), calls, asked)
+    }
+
+    #[test]
+    fn the_app_asks_again_until_it_is_in_front_and_then_leaves_it() {
+        let asked = Rc::new(RefCell::new(Asked { behind: true, ..Asked::default() }));
+        let desktop = Desktop::over(Box::new(Pretend(asked.clone())), std::sync::mpsc::channel().1);
+        let shows = || asked.borrow().said.iter().filter(|said| *said == "show").count();
+        let at = |millis| Instant::now() + Duration::from_millis(millis);
+        assert!(desktop.insist(at(0)).is_none(), "nobody asked for it");
+
+        desktop.show();
+        assert!(desktop.insist(at(0)).is_some() && shows() == 1, "asked again at once");
+        assert!(desktop.insist(at(150)).is_some() && shows() == 2);
+        asked.borrow_mut().behind = false;
+        assert!(desktop.insist(at(300)).is_none() && shows() == 2);
+        // Another app the user goes to afterwards keeps its place.
+        asked.borrow_mut().behind = true;
+        assert!(desktop.insist(at(450)).is_none() && shows() == 2);
+
+        // Not for ever, and not once it is to be out of sight.
+        desktop.show();
+        assert!(desktop.insist(at(2000)).is_none() && desktop.insist(at(100)).is_none() && shows() == 3);
+        desktop.show();
+        desktop.hide();
+        assert!(desktop.insist(at(150)).is_none() && shows() == 4);
     }
 
     #[test]

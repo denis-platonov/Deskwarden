@@ -526,6 +526,9 @@ impl MacWindow {
         let wanted = self.fill.as_ref().filter(|_| unlocked).map(|screen| panel::Wanted { over: screen.target.over, tall: screen.tall });
         panel::follow(&mut self.panel, wanted, self.hidden.get(), ctx);
         self.land(ctx);
+        if let Some(soon) = self.desktop.as_ref().and_then(|desktop| desktop.insist(Instant::now())) {
+            ctx.request_repaint_after(soon);
+        }
         // Nobody sees what a camera sees while the window is hidden.
         if self.hidden.get().is_some() {
             if let MacScreen::Vault(v) = &mut self.screen {
