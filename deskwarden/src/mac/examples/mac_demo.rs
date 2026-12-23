@@ -382,8 +382,13 @@ impl eframe::App for Demo {
                 self.since = Instant::now();
                 return;
             }
+            const TYPED: &str = "sample-user\tnot-a-real-password";
+            // The last keys are on their way when the typing says it is over.
+            if trying.failure.is_none() && trying.arrived != TYPED && self.since.elapsed() < Duration::from_secs(5) {
+                return;
+            }
             match &trying.failure {
-                None => assert_eq!(trying.arrived, "sample-user\tnot-a-real-password", "the try-out typed something else"),
+                None => assert_eq!(trying.arrived, TYPED, "the try-out typed something else"),
                 Some(why) if !self.asked => eprintln!("NOT TRIED OUT: {why}"),
                 Some(_) => {}
             }
