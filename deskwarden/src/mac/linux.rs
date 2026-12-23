@@ -48,6 +48,20 @@ pub fn keep_to_this_user() {
     }
 }
 
+/// How the window reaches the screen: through X11 wherever that is there, also
+/// on Wayland.
+///
+/// A Wayland desktop stops asking a window nobody sees for pictures, and the
+/// app then stands still with it: minimised, it would not lock the vault until
+/// it was looked at again.
+pub fn through_x11() -> Option<eframe::EventLoopBuilderHook> {
+    x11rb::connect(None).is_ok().then(|| {
+        Box::new(|builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
+            winit::platform::x11::EventLoopBuilderExtX11::with_x11(builder);
+        }) as eframe::EventLoopBuilderHook
+    })
+}
+
 // --- One copy at a time ------------------------------------------------------
 
 /// Called to the front by a copy that was started after this one.

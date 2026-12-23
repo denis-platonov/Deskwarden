@@ -34,7 +34,8 @@ use crate::linux::{Said, APP_ID};
 use crate::panel::Place;
 use crate::words::{t, tf};
 
-/// Whether this window is an X11 one, on an X11 desktop.
+/// Whether the desktop itself is an X11 one. On Wayland this window is still
+/// drawn through X11, but the other apps' are out of its reach.
 pub fn here() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     set("DISPLAY") && !set("WAYLAND_DISPLAY") && !set("WAYLAND_SOCKET")

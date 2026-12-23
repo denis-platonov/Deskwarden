@@ -40,6 +40,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_title_shown(false)
             .with_titlebar_shown(false)
             .with_fullsize_content_view(true),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: deskwarden_mac::linux::through_x11(),
         ..Default::default()
     };
     eframe::run_native(

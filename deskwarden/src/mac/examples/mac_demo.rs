@@ -121,6 +121,8 @@ struct Demo {
     /// The window's size before Fill made it small.
     large: [usize; 2],
     stays: bool,
+    /// Whether the vault was, when it was last looked at.
+    open: bool,
 }
 
 /// macOS's open dialog, opened as the app opens it and closed again, to show
@@ -339,7 +341,11 @@ impl eframe::App for Demo {
             if self.shot == 0 {
                 self.next(ctx);
             }
-            return eframe::App::logic(&mut self.window, ctx, frame);
+            eframe::App::logic(&mut self.window, ctx, frame);
+            if std::mem::replace(&mut self.open, self.window.is_unlocked()) != self.open {
+                println!("{}", if self.open { "unlocked" } else { "locked" });
+            }
+            return;
         }
         self.window.keep_house(ctx);
         ctx.request_repaint();
@@ -417,6 +423,8 @@ fn main() -> eframe::Result {
     let stays = std::env::args().nth(2).is_some_and(|word| word == "stay");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_app_id("io.github.denis_platonov.Deskwarden").with_inner_size([1280.0, 820.0]),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: deskwarden_mac::linux::through_x11(),
         ..Default::default()
     };
     eframe::run_native(
@@ -443,7 +451,7 @@ fn main() -> eframe::Result {
             std::fs::create_dir_all(&files).expect("the demo's files");
             let server = vault(&files.join("sharing_state.json"));
             let window = MacWindow::new(&cc.egui_ctx, Some(files.join("remembered.json")), Clip::system(), touch).on_desktop(desktop).fill_with(filler);
-            Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2], stays }))
+            Ok(Box::new(Demo { window, server, into, shot: 0, since: Instant::now(), asked: false, started: Instant::now(), dialog: None, leaving: None, large: [0; 2], stays, open: false }))
         }),
     )
 }
