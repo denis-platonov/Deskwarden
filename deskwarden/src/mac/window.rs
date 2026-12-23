@@ -3347,6 +3347,12 @@ mod tests {
             received: vec![ReceivedEntry { item_id: "c".into(), from: "ann@x.io".into(), verified: true, organization_id: "o".into() }],
             ..SharingView::default()
         });
+        // Each is in its folder, under the person's name.
+        run.click(t("sidebar.shared_by_me"));
+        assert!(run.sees("bob@x.io") && run.sees("eve@x.io") && !run.sees("Theirs"), "{:?}", run.frame(vec![]));
+        run.click(t("sidebar.received"));
+        assert!(run.sees("Theirs") && run.sees("ann@x.io") && !run.sees("Mine"), "{:?}", run.frame(vec![]));
+        run.click(t("sidebar.all_items"));
         // Only invited is not shared yet.
         assert_eq!(tags(&mut run, item_list::shared_pill()), shared + 1);
         assert_eq!(tags(&mut run, item_list::view_only_chip()), 1);
@@ -3507,7 +3513,7 @@ mod tests {
         let (mut run, _dir) = sharing("mac-shared-page");
         run.click(t("sidebar.sends"));
         assert!(run.sees("Acme VPN"), "what is shared with people is not on the page: {:?}", run.frame(vec![]));
-        run.click(t("sidebar.received"));
+        run.click(t("sidebar.invitations"));
         assert!(run.sees("Their Wi-Fi"), "what is shared with this account is not listed: {:?}", run.frame(vec![]));
         vault_mut(&mut run).people.pane.paste = Zeroizing::new("not a link".into());
         run.settle();

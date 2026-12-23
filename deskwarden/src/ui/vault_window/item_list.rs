@@ -1693,6 +1693,7 @@ pub fn draw_item_list(
                                         send: shared.contains(&item.name),
                                         person: people.shared.contains(&item.id),
                                         from: people.from(&item.id),
+                                        line: people.line(filter, &item.id),
                                     },
                                     entrance.pose(ui.ctx(), row),
                                 )
@@ -1751,6 +1752,8 @@ pub fn view_only_chip() -> &'static str {
 pub struct RowPeople {
     pub shared: std::collections::HashSet<String>,
     pub received: std::collections::HashMap<String, String>,
+    /// Everyone each record of this account's is shared with, waiting or not.
+    pub with: std::collections::HashMap<String, String>,
 }
 
 impl RowPeople {
@@ -1773,7 +1776,19 @@ impl RowPeople {
                 .map(|r| r.item_id.clone())
                 .collect(),
             received: view.received.iter().map(|r| (r.item_id.clone(), r.from.clone())).collect(),
+            with: view.records.iter().map(|r| (r.item_id.clone(), r.people.join(", "))).collect(),
         }
+    }
+
+    /// Who a sharing folder's row names in place of its username.
+    #[must_use]
+    pub fn line(&self, filter: &SidebarFilter, item_id: &str) -> Option<&str> {
+        let who = match filter {
+            SidebarFilter::SharedByMe(_) => self.with.get(item_id).map(String::as_str),
+            SidebarFilter::SharedWithMe(_) => self.from(item_id),
+            _ => None,
+        };
+        who.filter(|w| !w.is_empty())
     }
 
     /// Who shares a received record.
@@ -1796,6 +1811,8 @@ pub struct RowMarks<'a> {
     pub person: bool,
     /// 6e: who shares this record with this account, when someone does.
     pub from: Option<&'a str>,
+    /// What the row says under its name instead of its username.
+    pub line: Option<&'a str>,
 }
 
 /// Design 2b's row title (`font-size: 13px`) and subtitle
@@ -1899,7 +1916,7 @@ fn item_row(
     let row = kit::item_row::Row {
         look: &row_look(item, icon),
         title: &item.name,
-        subtitle: &row_subtitle(item),
+        subtitle: &marks.line.map_or_else(|| row_subtitle(item), str::to_string),
         tags: &row_tags(item, marks),
     };
     kit::item_row::paint(ui, rect, &row, selected, pose, response.hovered());
@@ -3568,6 +3585,9 @@ mod row_tile_tests {
         assert!(people.shared.contains("mine"));
         assert_eq!(people.from("theirs"), Some("denis@x.io"));
         assert_eq!(people.from("mine"), None);
+        assert_eq!(people.line(&SidebarFilter::SharedByMe(vec![]), "mine"), Some("anna@x.io"));
+        assert_eq!(people.line(&SidebarFilter::SharedWithMe(vec![]), "theirs"), Some("denis@x.io"));
+        assert_eq!(people.line(&SidebarFilter::All, "mine"), None, "only the sharing folders name people");
 
         let ctx = egui::Context::default();
         let _ = ctx.run_ui(egui::RawInput::default(), |_ui| {});
@@ -3575,7 +3595,7 @@ mod row_tile_tests {
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let icons = IconCache::default();
             item_row(ui, &login("theirs", "u"), &[], false, icons.textures.get("theirs"), false, FilterSource::LiveVault,
-                RowMarks { send: false, person: false, from: people.from("theirs") },
+                RowMarks { send: false, person: false, from: people.from("theirs"), line: None },
                 crate::kit::motion::Pose::REST,);
         });
         let mut texts = Vec::new();

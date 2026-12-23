@@ -24,6 +24,10 @@ pub struct ListEntry {
     pub kind: ItemKind,
     pub folder: Option<String>,
     pub favorite: bool,
+    /// This account shares it with someone, or someone shares it with this
+    /// account. Marked by the screen, which knows the people.
+    pub by_me: bool,
+    pub with_me: bool,
     pub tags: Vec<TagKind>,
     /// Name, subtitle and websites, in lower case.
     haystack: String,
@@ -36,6 +40,8 @@ pub enum ListFilter {
     Favorites,
     Kind(ItemKind),
     Folder(String),
+    SharedByMe,
+    SharedWithMe,
     /// What was deleted. Its entries are [`trash_entries`], not the vault's.
     Trash,
 }
@@ -47,6 +53,8 @@ impl ListFilter {
             Self::Favorites => entry.favorite,
             Self::Kind(kind) => entry.kind == *kind,
             Self::Folder(id) => entry.folder.as_ref() == Some(id),
+            Self::SharedByMe => entry.by_me,
+            Self::SharedWithMe => entry.with_me,
             Self::Trash => true,
         }
     }
@@ -99,6 +107,8 @@ fn entry(index: usize, item: &VaultItem) -> ListEntry {
         kind,
         folder: item.folder_id.clone(),
         favorite: item.favorite,
+        by_me: false,
+        with_me: false,
         tags: tags(item),
         haystack: haystack.to_lowercase(),
     }

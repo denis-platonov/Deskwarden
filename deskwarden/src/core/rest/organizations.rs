@@ -552,6 +552,17 @@ impl Directory {
         self.organisations.iter().filter(|o| o.sharing.is_some()).collect()
     }
 
+    /// The ids of the sharing orgs this account shares through (`mine`), or
+    /// of those others share with it through.
+    #[must_use]
+    pub fn sharing_org_ids(&self, mine: bool) -> Vec<String> {
+        self.sharing_orgs()
+            .into_iter()
+            .filter(|o| o.sharing.as_ref().is_some_and(|s| s.mine == mine))
+            .map(|o| o.id.clone())
+            .collect()
+    }
+
     /// This account's own sharing org: the first in server order, which on
     /// NodeWarden is creation order. The sharing engine prefers the id it
     /// cached (`sharing_state.json`) over this.

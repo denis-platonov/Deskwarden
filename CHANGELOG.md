@@ -17,6 +17,7 @@ Builds from this section report their version with a `-dev` suffix -- see
 
 ### Added
 
+- **Shared by me** and **Shared with me** are folders in the sidebar: each lists its items, with the people's names under them. Pasting an invite link moved to **Invitations**.
 - A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
   the rest: the vault, one-time codes, sharing links, password health and
   settings, on X11 and Wayland. It types a login into the app you are in, has

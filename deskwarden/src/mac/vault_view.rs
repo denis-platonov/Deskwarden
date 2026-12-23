@@ -21,7 +21,7 @@ use deskwarden_ui::vault_window::new_item_modal::{self, ChooserAnswer};
 use deskwarden_ui::vault_window::share_ui;
 use deskwarden_ui::vault_window::password_health::{self, HealthAction, HealthReport};
 use deskwarden_ui::vault_window::record_ui::{self, CollisionChoice, RecordImport, RecordUiAction};
-use deskwarden_ui::vault_window::sidebar::{received_row_label, OutOfVault};
+use deskwarden_ui::vault_window::sidebar::{invitations_row_label, received_row_label, shared_by_me_label, OutOfVault};
 use deskwarden_ui::vault_window::trash_modal::{self, EmptyTrashAnswer};
 use deskwarden_ui::kit::icon::{self, glyph};
 use deskwarden_ui::kit::tokens::{self, palette, Role, SidebarPalette};
@@ -474,6 +474,15 @@ impl VaultScreen {
         }
     }
 
+    /// Files each entry under the sharing folders, as sharing is now.
+    fn mark_shared(&mut self) {
+        let people = RowPeople::from_view(self.people.pane.view.as_ref());
+        for entry in &mut self.entries {
+            entry.by_me = people.with.contains_key(&entry.id);
+            entry.with_me = people.received.contains_key(&entry.id);
+        }
+    }
+
     /// The logins with something to type that hold every word of `query`, by
     /// name.
     pub fn logins(&self, query: &str) -> Vec<(&ListEntry, &VaultItem)> {
@@ -493,6 +502,8 @@ impl VaultScreen {
                 self.vault.folders.iter().find(|f| f.id == *id).map(|f| f.name.clone()).unwrap_or_default()
             }
             ListFilter::Trash => t("sidebar.trash").to_string(),
+            ListFilter::SharedByMe => shared_by_me_label().to_string(),
+            ListFilter::SharedWithMe => received_row_label().to_string(),
             other => RAIL.iter().find(|(_, _, f)| f == other).map(|(key, ..)| t(key).to_string()).unwrap_or_default(),
         }
     }
@@ -535,6 +546,7 @@ pub fn draw(
     who: &Who<'_>,
 ) -> Option<VaultAsk> {
     let Who { email, server, .. } = *who;
+    v.mark_shared();
     let full = ui.max_rect();
     let p = palette(ui.ctx());
     let mut ask = None;
@@ -1021,7 +1033,7 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings, findings: us
             }
             let count = v.people.received(&v.vault.items).len().to_string();
             let on = v.sends.screen.as_ref().is_some_and(|s| s.received);
-            let row = nav::row(ui, glyph::RECEIVED, received_row_label(), Some(&count), on, width, 0.0, nav::ROW_HEIGHT);
+            let row = nav::row(ui, glyph::RECEIVED, invitations_row_label(), Some(&count), on, width, 0.0, nav::ROW_HEIGHT);
             if v.people.is_waiting() {
                 let at = pos2(row.rect.left() + 6.0, row.rect.center().y);
                 ui.painter().circle_filled(at, 3.0, palette(ui.ctx()).blue_bright);
@@ -1035,17 +1047,17 @@ fn draw_rail(ui: &mut Ui, v: &mut VaultScreen, settings: &Settings, findings: us
                 v.show_health();
             }
             let mut folders: Vec<_> = v.vault.folders.iter().filter(|f| !f.id.is_empty()).collect();
-            if folders.is_empty() {
-                return;
-            }
             folders.sort_by_cached_key(|f| f.name.to_lowercase());
             nav::section_label(ui, &t("sidebar.section_folders").to_uppercase(), false);
             let mut picked = None;
-            for folder in folders {
-                let filter = ListFilter::Folder(folder.id.clone());
+            let mut rows: Vec<_> =
+                folders.iter().map(|f| (glyph::FOLDER, f.name.as_str(), ListFilter::Folder(f.id.clone()))).collect();
+            rows.push((glyph::SHARED, shared_by_me_label(), ListFilter::SharedByMe));
+            rows.push((glyph::RECEIVED, received_row_label(), ListFilter::SharedWithMe));
+            for (mark, name, filter) in rows {
                 let count = v.entries.iter().filter(|e| filter.takes(e)).count().to_string();
                 let on = !v.on_page() && v.filter == filter;
-                let row = nav::row(ui, glyph::FOLDER, &folder.name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
+                let row = nav::row(ui, mark, name, Some(&count), on, width, 0.0, nav::FOLDER_ROW_HEIGHT);
                 if row.clicked() {
                     picked = Some(filter);
                 }
@@ -1232,10 +1244,15 @@ fn draw_list(ui: &mut Ui, v: &mut VaultScreen, icons: &mut SiteIcons, server: &s
             if !in_trash && (people.shared.contains(&item.id) || sent.contains(&item.name)) {
                 tags.push(card::TagKind::Shared);
             }
+            let who = match v.filter {
+                ListFilter::SharedByMe => people.with.get(&item.id).map(String::as_str),
+                ListFilter::SharedWithMe => people.from(&item.id),
+                _ => None,
+            };
             let row = item_row::Row {
                 look: &row_look(item, picture.as_ref()),
                 title: &entry.name,
-                subtitle: &entry.subtitle,
+                subtitle: who.filter(|w| !w.is_empty()).unwrap_or(&entry.subtitle),
                 tags: &tags,
             };
             let rect = band.shrink2(vec2(LIST_PAD, 0.0));

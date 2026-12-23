@@ -106,6 +106,11 @@ pub enum SidebarFilter {
     /// collection row wearing the FOLDERS section's edit pencil would offer
     /// three writes that do not exist.
     Collection(String),
+    /// Every item this account shares with a person: those in its own sharing
+    /// orgs, by the orgs' ids. A folder to the user, and always in the rail.
+    SharedByMe(Vec<String>),
+    /// Every item somebody shares with this account, by their orgs' ids.
+    SharedWithMe(Vec<String>),
     /// The items that are in no folder at all -- `bw serve`'s virtual "No
     /// Folder" bucket.
     ///
@@ -367,6 +372,8 @@ impl SidebarFilter {
             // `?organization=` query to be a third `FilterSource` for.
             | SidebarFilter::Organisation(_)
             | SidebarFilter::Collection(_)
+            | SidebarFilter::SharedByMe(_)
+            | SidebarFilter::SharedWithMe(_)
             | SidebarFilter::Unfiled => FilterSource::LiveVault,
         }
     }
@@ -467,7 +474,15 @@ impl SidebarFilter {
             SidebarFilter::Collection(id) => {
                 crate::rest::organizations::collection_ids_of(item).contains(&id.as_str())
             }
+            SidebarFilter::SharedByMe(orgs) | SidebarFilter::SharedWithMe(orgs) => {
+                crate::rest::organizations::organization_of(item).is_some_and(|id| orgs.iter().any(|o| o == id))
+            }
         }
+    }
+
+    /// The two sharing folders as `sharing` has them now, in rail order.
+    pub fn sharing_folders(sharing: &crate::rest::organizations::Directory) -> [Self; 2] {
+        [Self::SharedByMe(sharing.sharing_org_ids(true)), Self::SharedWithMe(sharing.sharing_org_ids(false))]
     }
 }
 
@@ -528,6 +543,8 @@ pub fn scope_title(filter: &SidebarFilter, folders: &[Folder], lists: VaultLists
         SidebarFilter::SshKeys => crate::i18n::t("sidebar.ssh_keys"),
         SidebarFilter::Archive => crate::i18n::t("sidebar.archive"),
         SidebarFilter::Trash => crate::i18n::t("sidebar.trash"),
+        SidebarFilter::SharedByMe(_) => shared_by_me_label(),
+        SidebarFilter::SharedWithMe(_) => received_row_label(),
         SidebarFilter::Folder(id) => {
             return folders.iter().find(|f| &f.id == id).map_or_else(|| crate::i18n::t("sidebar.folder").to_string(), |f| f.name.clone())
         }
@@ -617,12 +634,19 @@ pub fn sends_row_label() -> &'static str {
     crate::i18n::t("sidebar.sends")
 }
 
-/// Design 5b's `Shared with me` row: the Sends **other people** sent to this
-/// user and this app imported.
-///
-/// Its count is a local record rather than a query -- see
-/// [`crate::receive_history`], which is the file, and why it holds no access
-/// URL.
+/// The folder of what this account shares with people.
+pub fn shared_by_me_label() -> &'static str {
+    crate::i18n::t("sidebar.shared_by_me")
+}
+
+/// The page where an invite link is pasted, and where the Sends **other
+/// people** sent to this user are listed. The items themselves are in the
+/// [`received_row_label`] folder.
+pub fn invitations_row_label() -> &'static str {
+    crate::i18n::t("sidebar.invitations")
+}
+
+/// The folder of what other people share with this account.
 pub fn received_row_label() -> &'static str {
     crate::i18n::t("sidebar.received")
 }
@@ -1071,6 +1095,8 @@ fn glyph_for(filter: &SidebarFilter) -> &'static str {
         SidebarFilter::Archive => glyph::ARCHIVE,
         SidebarFilter::Trash => glyph::TRASH,
         SidebarFilter::Organisation(_) => glyph::ORG,
+        SidebarFilter::SharedByMe(_) => glyph::SHARED,
+        SidebarFilter::SharedWithMe(_) => glyph::RECEIVED,
         SidebarFilter::Folder(_) | SidebarFilter::Collection(_) | SidebarFilter::Unfiled => {
             glyph::FOLDER
         }
@@ -1121,6 +1147,14 @@ pub fn draw_sidebar(
     may_unfile: bool,
 ) -> SidebarAction {
     let mut action = SidebarAction::None;
+    // A sharing folder names the orgs it was picked with, and the first share
+    // makes one: the open folder follows the directory.
+    let sharing_folders = SidebarFilter::sharing_folders(lists.sharing);
+    for folder in &sharing_folders {
+        if std::mem::discriminant(folder) == std::mem::discriminant(selected) {
+            *selected = folder.clone();
+        }
+    }
     let palette = sb(ui);
 
     ui.vertical(|ui| {
@@ -1307,7 +1341,9 @@ pub fn draw_sidebar(
                         }
                     }
                 }
-                received_row(ui, lists, &mut screens);
+                for filter in sharing_folders {
+                    sharing_folder_row(ui, filter, lists, selected, &mut screens);
+                }
                 if let Some(name) = new_folder_row(ui, &palette) {
                     action = SidebarAction::CreateFolder(name);
                 }
@@ -1687,6 +1723,15 @@ pub fn tools_rows(ui: &mut egui::Ui, lists: VaultLists<'_>, screens: &mut Screen
     {
         screens.select_sharing(SendScope::All);
     }
+    let received = badge_text(Some(lists.received + lists.received_records));
+    if item(
+        ui,
+        Item::new(invitations_row_label()).icon(glyph::RECEIVED).hint(&received).selected(screens.is(Screen::Received)),
+    )
+    .clicked()
+    {
+        screens.select(Screen::Received);
+    }
     if item(
         ui,
         Item::new(crate::vault_window::password_health::health_row_label())
@@ -1707,25 +1752,31 @@ pub fn tools_rows(ui: &mut egui::Ui, lists: VaultLists<'_>, screens: &mut Screen
     settings
 }
 
-/// Shared with me (design 1a lists it among the folders): the records and
-/// Sends other people shared with this user. Its count is never unknown --
-/// see `VaultLists::received`.
-fn received_row(ui: &mut egui::Ui, lists: VaultLists<'_>, screens: &mut Screens<'_>) {
+/// Shared by me or Shared with me: a folder like the others above it, drawn
+/// whether or not it holds anything.
+fn sharing_folder_row(
+    ui: &mut egui::Ui,
+    filter: SidebarFilter,
+    lists: VaultLists<'_>,
+    selected: &mut SidebarFilter,
+    screens: &mut Screens<'_>,
+) {
     let palette = sb(ui);
     let width = ui.available_width();
-    let on = screens.is(Screen::Received);
-    let count = badge_text(Some(lists.received + lists.received_records));
+    let on = *selected == filter && !screens.any();
+    let count = badge_text(badge_for(&filter, lists));
+    let received = matches!(filter, SidebarFilter::SharedWithMe(_));
     let row = sidebar_row(
         ui,
-        crate::kit::icon::glyph::RECEIVED,
-        received_row_label(),
+        glyph_for(&filter),
+        if received { received_row_label() } else { shared_by_me_label() },
         Some(&count),
         on,
         width,
         0.0,
         FOLDER_ROW_HEIGHT,
     );
-    if lists.invitation_waiting {
+    if received && lists.invitation_waiting {
         // Somebody is waiting for an answer: a 6px dot, 6px left of the
         // count, placed off the count's MEASURED width.
         let count_width = count_galley(ui, &count, palette.nav_fg).size().x;
@@ -1733,7 +1784,8 @@ fn received_row(ui: &mut egui::Ui, lists: VaultLists<'_>, screens: &mut Screens<
         ui.painter().circle_filled(at, 3.0, crate::kit::tokens::palette(ui.ctx()).blue_bright);
     }
     if row.clicked() {
-        screens.select(Screen::Received);
+        *selected = filter;
+        screens.clear();
     }
 }
 
@@ -5039,7 +5091,7 @@ mod tests {
         let (painted, _bounds) = scrolled_rail(lists, &[], -6000.0);
         let labels: Vec<&str> = painted.iter().map(|(text, _)| text.as_str()).collect();
         assert!(labels.contains(&"Engineering"), "control: the rail drew no organisation at all: {labels:?}");
-        assert!(!labels.iter().any(|l| l.starts_with("Shared by")), "a sharing org reached the rail: {labels:?}");
+        assert!(!labels.iter().any(|l| l.starts_with("Shared by") && *l != shared_by_me_label()), "a sharing org reached the rail: {labels:?}");
     }
 
     /// **Sent and Shared with me count records too** (spec 6.10), and a
@@ -5051,9 +5103,68 @@ mod tests {
         let menu = gear_menu(lists, GearFlags::default(), None).painted;
         let near = |label: &str| painted.iter().find(|(t, _)| t == label).map(|(_, r)| *r).expect(label);
         let sent = menu.iter().find(|(t, _)| t == SENDS_ROW_LABEL).map(|(_, r)| *r).expect("Shared in the gear menu");
-        let received = near(received_row_label());
+        let received = menu.iter().find(|(t, _)| t == invitations_row_label()).map(|(_, r)| *r).expect("Invitations in the gear menu");
+        let _ = near(received_row_label());
         assert!(menu.iter().any(|(t, r)| t == "3" && (r.center().y - sent.center().y).abs() < 2.0), "Shared does not count 3: {menu:?}");
-        assert!(painted.iter().any(|(t, r)| t == "2" && (r.center().y - received.center().y).abs() < 2.0), "Shared with me does not count 2: {painted:?}");
+        assert!(menu.iter().any(|(t, r)| t == "2" && (r.center().y - received.center().y).abs() < 2.0), "Invitations does not count 2: {menu:?}");
+    }
+
+    /// `mine` items in this account's own sharing org, and `theirs` in
+    /// somebody else's.
+    fn shared_both_ways(mine: usize, theirs: usize) -> (Vec<VaultItem>, crate::rest::organizations::Directory) {
+        let response: crate::rest::sync::SyncResponse = serde_json::from_value(serde_json::json!({
+            "profile": { "key": "2.a|b|c", "email": "me@example.com", "organizations": [
+                { "id": "o-mine", "name": "Shared by me@example.com", "role": "owner" },
+                { "id": "o-theirs", "name": "Shared by anna@example.com", "role": "member" }
+            ]},
+            "ciphers": [], "folders": [], "collections": []
+        })).expect("parses");
+        let sharing = crate::rest::organizations::Directory::from_sync(
+            &response,
+            &crate::rest::sync::fixtures::keys_from_user(&[1u8; 64]),
+        );
+        let in_org = |org: &str| {
+            let mut item = shared_item(&[]);
+            item.other.insert("organizationId".into(), org.into());
+            item
+        };
+        let mut items = vec![item(Some(1), false, None)];
+        items.extend((0..mine).map(|_| in_org("o-mine")));
+        items.extend((0..theirs).map(|_| in_org("o-theirs")));
+        (items, sharing)
+    }
+
+    /// Shared by me and Shared with me are folders: each lists its own items
+    /// and nobody else's, and pressing one leaves a page for the list.
+    #[test]
+    fn the_two_sharing_folders_list_their_own_items() {
+        let (live, sharing) = shared_both_ways(2, 3);
+        let lists = VaultLists { sharing: &sharing, ..VaultLists::live_only(&live) };
+        let [by_me, with_me] = SidebarFilter::sharing_folders(&sharing);
+        assert_eq!((badge_for(&by_me, lists), badge_for(&with_me, lists)), (Some(2), Some(3)));
+        for (label, folder) in [(shared_by_me_label(), by_me), (received_row_label(), with_me)] {
+            let (filter, sends, health) = press_row_screens(label, SidebarFilter::Logins, true, true, lists, &[]);
+            assert_eq!(filter, folder);
+            assert!(!sends && !health, "{label} left a page up");
+        }
+    }
+
+    /// Both are in the rail with nothing in them (the owner: "keep both, it
+    /// is important"), and an empty one takes no unshared item.
+    #[test]
+    fn the_sharing_folders_are_drawn_while_empty() {
+        let live = vec![item(Some(1), false, None)];
+        let lists = VaultLists::live_only(&live);
+        let (painted, _) = scrolled_rail(lists, &[], -6000.0);
+        for label in [shared_by_me_label(), received_row_label()] {
+            assert_eq!(badge_beside(&painted, label), "0");
+        }
+        // Picked while empty, the folder holds the first item shared after it.
+        let (live, sharing) = shared_both_ways(1, 0);
+        let lists = VaultLists { sharing: &sharing, ..VaultLists::live_only(&live) };
+        let empty = SidebarFilter::SharedByMe(Vec::new());
+        let (filter, ..) = press_row_screens("FOLDERS", empty, false, false, lists, &[]);
+        assert_eq!(badge_for(&filter, lists), Some(1));
     }
 
     /// Unknown Sends and no person shares stay unknown -- the en dash, not a
@@ -5093,9 +5204,11 @@ mod tests {
             }
             (texts, dots)
         };
-        let (_, none) = dots_of(VaultLists { received_records: 12, ..VaultLists::live_only(&[]) });
+        let (live, sharing) = shared_both_ways(0, 12);
+        let twelve = VaultLists { sharing: &sharing, ..VaultLists::live_only(&live) };
+        let (_, none) = dots_of(twelve);
         assert!(none.is_empty(), "no invitation, no dot: {none:?}");
-        let (texts, dots) = dots_of(VaultLists { received_records: 12, invitation_waiting: true, ..VaultLists::live_only(&[]) });
+        let (texts, dots) = dots_of(VaultLists { invitation_waiting: true, ..twelve });
         let label = texts.iter().find(|(t, _)| t == received_row_label()).map(|(_, r)| *r).expect("the row");
         let count = texts.iter().find(|(t, r)| t == "12" && (r.center().y - label.center().y).abs() < 2.0).map(|(_, r)| *r).expect("its count");
         assert_eq!(dots.len(), 1, "{dots:?}");
@@ -5336,7 +5449,8 @@ mod v2_rail_tests {
         }
         assert!(at("Trash") < at("FOLDERS"));
         assert!(at("FOLDERS") < at("Engineering"));
-        assert!(at("Engineering") < at(received_row_label()));
+        assert!(at("Engineering") < at(shared_by_me_label()));
+        assert!(at(shared_by_me_label()) < at(received_row_label()));
         assert!(at(received_row_label()) < at(new_folder_label()));
     }
 
@@ -5351,7 +5465,8 @@ mod v2_rail_tests {
             rows.into_iter().map(|(_, t)| t).collect()
         };
         let at = |t: &str| order.iter().position(|x| *x == t).unwrap_or_else(|| panic!("{t} missing: {order:?}"));
-        assert!(at(SENDS_ROW_LABEL) < at(crate::vault_window::password_health::health_row_label()));
+        assert!(at(SENDS_ROW_LABEL) < at(invitations_row_label()));
+        assert!(at(invitations_row_label()) < at(crate::vault_window::password_health::health_row_label()));
         assert!(at(crate::vault_window::password_health::health_row_label()) < at(generator_row_label()));
         assert!(at(generator_row_label()) < at(SETTINGS_ROW_LABEL));
         // Password health's count is never an en dash: always known.
