@@ -67,6 +67,8 @@ pub mod vault_view;
 pub mod window;
 pub mod words;
 #[cfg(target_os = "linux")]
+pub mod a11y;
+#[cfg(target_os = "linux")]
 pub mod tray;
 #[cfg(target_os = "linux")]
 pub mod x11;

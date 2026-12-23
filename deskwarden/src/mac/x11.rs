@@ -358,13 +358,14 @@ impl Hands for X11 {
         let class = server.class(window);
         let title = server.text(window, server.names._NET_WM_NAME).or_else(|| server.text(window, AtomEnum::WM_NAME.into()));
         let pid = server.numbers(window, server.names._NET_WM_PID).first().copied().unwrap_or_default();
+        let browser = class.as_deref().is_some_and(is_browser);
         Some(Target {
             pid: pid as i32,
             app: class.as_deref().map(name_of).or_else(|| title.clone()).unwrap_or_default(),
-            browser: class.as_deref().is_some_and(is_browser),
+            browser,
             bundle: class,
             title: title.unwrap_or_default(),
-            page: None,
+            page: if browser { crate::a11y::seen(pid).page() } else { None },
             over: server.place(window),
             window: Some(Window(window)),
         })

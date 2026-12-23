@@ -68,21 +68,21 @@ impl Target {
 /// own word: a page's elements are never looked into, so none can pose as the
 /// address bar or as another page. **Never logged.**
 #[derive(Default)]
-struct Seen {
+pub(crate) struct Seen {
     /// The address of the page the keyboard is in.
-    under_the_keyboard: Option<String>,
+    pub under_the_keyboard: Option<String>,
     /// The address of every page in the window: the tab's, and an extension's
     /// or a side panel's.
-    pages: Vec<String>,
+    pub pages: Vec<String>,
     /// What stands in the first field outside them that reads as an address.
     /// It may be shortened, or half typed.
-    bar: Option<String>,
+    pub bar: Option<String>,
 }
 
 impl Seen {
     /// The page the user is on, or `None` where these do not agree on one.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn page(&self) -> Option<PageAddress> {
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    pub fn page(&self) -> Option<PageAddress> {
         let whole = |text: &String| {
             let url = page_address::has_scheme(text.trim()).then(|| page_address::parse(text)).flatten()?;
             Some(PageAddress { url, complete: true })

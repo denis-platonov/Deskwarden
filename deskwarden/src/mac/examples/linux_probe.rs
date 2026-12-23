@@ -54,6 +54,7 @@ fn main() {
         "fill" => {
             use deskwarden_mac::fill::{Hands, Job};
             let target = deskwarden_mac::x11::X11.in_front().expect("no app is in front");
+            println!("place {:?}", target.place());
             println!("into {:?} {:?} browser {} at {:?}", target.app, target.title, target.browser, target.over);
             let job = Job::login(&given, &args.next().unwrap_or_default()).expect("a login");
             println!("typed: {:?}", deskwarden_mac::x11::X11.type_into(&target, &job));
