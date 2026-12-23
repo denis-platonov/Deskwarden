@@ -131,6 +131,20 @@ window is hidden or has been out of sight for a few seconds.
 question is asked: a program you run may use the camera of a computer you sit
 at. The Flatpak is shown no camera and does not offer one.
 
+### Unlocking with your computer's login, on Linux
+
+This is off until you choose *Unlock and set up PC login*. From then on the
+key that opens your vault is kept in a file in Deskwarden's folder, sealed
+with a second key that is kept in your desktop's keyring, and the desktop asks
+for your fingerprint or password before Deskwarden uses it. Deskwarden never
+sees that password.
+
+It is less strict than Touch ID on a Mac, where a chip holds the key back
+until the finger is given: another program that already runs as you could ask
+the open keyring for its half and read the file. If that matters to you, leave
+it off. Turning it off deletes the file, and the key in the keyring then opens
+nothing.
+
 ## What leaves your machine, and to whom
 
 Deskwarden makes network requests to exactly six destinations. Five are

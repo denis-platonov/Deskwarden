@@ -1735,7 +1735,7 @@ mod tests {
         run.window.lock(None);
         run.settle();
         assert!(run.sees(t("login.unlock")), "control: the lock screen");
-        assert!(!run.sees("Unlock and set up Touch ID") && !run.sees("Unlock with Touch ID"));
+        assert!(!run.sees(t("mac.touch_unlock_setup")) && !run.sees(t("mac.touch_unlock")));
     }
 
     #[test]
@@ -1743,7 +1743,7 @@ mod tests {
         let dir = ScratchDir::new("mac-touch-window");
         let touch = TouchId::pretend(TEST_AT_REST, dir.path().join(crate::touch::FILE_NAME));
         let mut run = TestWindow::locked_with(&[open_one()], touch.clone(), None);
-        assert!(run.sees("Log in and set up Touch ID"));
+        assert!(run.sees(t("mac.touch_log_in")));
         let url = run._server.url();
         run.window.sign_in_setting_up_touch(&url, fixtures::EMAIL, PASSWORD);
         run.until(|w| w.is_unlocked());
@@ -1753,7 +1753,7 @@ mod tests {
         run.settle();
         let MacScreen::SignIn(form) = &run.window.screen else { panic!("not the lock screen") };
         assert!(!form.busy, "locking must not ask for a finger by itself");
-        run.click("Unlock with Touch ID");
+        run.click(t("mac.touch_unlock"));
         run.until(|w| w.is_unlocked());
 
         // Typing the password instead leaves Touch ID as it was.
@@ -1764,11 +1764,11 @@ mod tests {
 
         run.window.lock(None);
         run.settle();
-        run.click("Stop using Touch ID");
+        run.click(t("mac.touch_stop"));
         run.until(|w| !w.remembered.touch);
         assert!(!touch.holds_a_login());
         run.settle();
-        assert!(run.sees("Unlock and set up Touch ID"));
+        assert!(run.sees(t("mac.touch_unlock_setup")));
     }
 
     #[test]

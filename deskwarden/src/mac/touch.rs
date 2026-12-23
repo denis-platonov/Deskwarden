@@ -6,9 +6,9 @@
 //! written only once the user has asked for Touch ID, and deleted when they
 //! turn it off, sign in as somebody else, or the server ends the session.
 //!
-//! `scripts/mac/touch_id.swift` is the part that talks to the enclave. Off a
-//! Mac there is none, so [`TouchId::system`] is never ready and nothing is
-//! offered.
+//! `scripts/mac/touch_id.swift` is the part that talks to the enclave. On
+//! Linux [`crate::pc_login`] stands in for it. Anywhere else there is none, so
+//! [`TouchId::system`] is never ready and nothing is offered.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use deskwarden_core::at_rest::AtRest;
 use deskwarden_core::user_key_store::UserKeyStore;
 
 /// The sealed file, in the app's folder.
-pub const FILE_NAME: &str = "mac-touch-id.bin";
+pub const FILE_NAME: &str = if crate::ON_LINUX { "pc-login.bin" } else { "mac-touch-id.bin" };
 
 /// Why the sealed file was not opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +32,12 @@ thread_local! {
     /// nothing at all, so the one thing worth telling apart is left here for
     /// the thread that asked.
     static ENDED: Cell<TouchEnd> = const { Cell::new(TouchEnd::Failed) };
+}
+
+/// Says why, before an error is given back.
+#[cfg(target_os = "linux")]
+pub(crate) fn end_as(end: TouchEnd) {
+    ENDED.set(end);
 }
 
 /// How this Mac seals the file, and where it is.
@@ -153,8 +159,11 @@ pub mod enclave {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::pc_login as enclave;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub mod enclave {
     use std::io::{Error, Result};
 

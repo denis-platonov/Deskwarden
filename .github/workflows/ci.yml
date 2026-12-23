@@ -399,8 +399,14 @@ jobs:
           retention-days: 14
 
   linux-app:
-    name: Linux app
-    runs-on: ubuntu-22.04
+    name: Linux app (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
       run:
@@ -460,6 +466,11 @@ jobs:
           bash ../scripts/linux/check-window.sh "$PWD/target/debug/examples/mac_demo" "$PWD/target/linux/pictures"
           sudo bash ../scripts/linux/check-camera.sh "$PWD/target/debug/examples/linux_probe"
 
+      - name: Unlock with the login of the computer
+        run: |
+          bash ../scripts/linux/check-login.sh "$PWD/target/debug/examples/linux_probe" \
+            target/linux/tree/usr/share/polkit-1/actions/io.github.denis_platonov.Deskwarden.unlock.policy
+
       - name: Lock a vault nobody can see, on Wayland
         run: bash ../scripts/linux/check-wayland.sh "$PWD/target/debug/examples/mac_demo"
 
@@ -468,7 +479,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: deskwarden-linux
+          name: deskwarden-linux-${{ matrix.arch }}
           path: |
             deskwarden/target/linux/*.deb
             deskwarden/target/linux/tree.tar
@@ -477,16 +488,22 @@ jobs:
           if-no-files-found: error
 
   linux-flatpak:
-    name: Linux Flatpak
+    name: Linux Flatpak (${{ matrix.arch }})
     needs: linux-app
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/download-artifact@v5
         with:
-          name: deskwarden-linux
+          name: deskwarden-linux-${{ matrix.arch }}
           path: linux
 
       - name: Build it
@@ -498,7 +515,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: deskwarden-linux-flatpak
+          name: deskwarden-linux-flatpak-${{ matrix.arch }}
           path: linux/*.flatpak
           retention-days: 14
           if-no-files-found: error

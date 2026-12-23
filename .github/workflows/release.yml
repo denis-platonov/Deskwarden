@@ -459,9 +459,15 @@ jobs:
 
   # Both Linux packages, on the oldest Ubuntu the .deb is for.
   linux:
-    name: Linux app
+    name: Linux app (${{ matrix.arch }})
     needs: build-and-release
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, deb: amd64, runner: ubuntu-22.04 }
+          - { arch: aarch64, deb: arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -489,27 +495,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          mv linux/*.deb "deskwarden-${TAG#v}-linux-amd64.deb"
-          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-amd64.deb" --clobber
+          mv linux/*.deb "deskwarden-${TAG#v}-linux-${{ matrix.deb }}.deb"
+          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-${{ matrix.deb }}.deb" --clobber
           tar -C linux -cf tree.tar tree
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-tree
+          name: linux-tree-${{ matrix.arch }}
           path: tree.tar
           retention-days: 1
 
   linux-flatpak:
-    name: Linux Flatpak
+    name: Linux Flatpak (${{ matrix.arch }})
     needs: linux
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/download-artifact@v5
         with:
-          name: linux-tree
+          name: linux-tree-${{ matrix.arch }}
           path: linux
 
       - name: Build it and add it to the release
@@ -521,8 +533,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream-compose
           tar -C linux -xf linux/tree.tar
           bash scripts/linux/flatpak.sh linux
-          mv linux/*.flatpak "deskwarden-${TAG#v}-linux-x86_64.flatpak"
-          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-x86_64.flatpak" --clobber
+          mv linux/*.flatpak "deskwarden-${TAG#v}-linux-${{ matrix.arch }}.flatpak"
+          gh release upload "$TAG" "deskwarden-${TAG#v}-linux-${{ matrix.arch }}.flatpak" --clobber
 
   # The Microsoft Store package, built as a workflow ARTIFACT and nothing
   # more. It is never uploaded to the Store, signed, or attached to the

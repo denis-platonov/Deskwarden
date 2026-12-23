@@ -3,7 +3,7 @@
 //! copy. `scripts/linux/check.sh` runs it under a virtual screen.
 //!
 //! ```text
-//! linux_probe copy <text> | qr <picture> | screens | camera [which] | open | save | browse <page> | leaving | fill <name> <password> | login [off] | fonts
+//! linux_probe copy <text> | qr <picture> | screens | camera [which] | pc-login <file> | open | save | browse <page> | leaving | fill <name> <password> | login [off] | fonts
 //! ```
 
 #[cfg(target_os = "linux")]
@@ -40,6 +40,23 @@ fn main() {
         }
         "qr" => codes(linux::picture(given.as_ref())),
         "screens" => codes(linux::screens()),
+        // Seals something with a key in the keyring and has polkit ask before
+        // it is opened. An existing file is only opened.
+        "pc-login" => {
+            use deskwarden_mac::pc_login;
+            println!("offered: {}", pc_login::ready());
+            let sealed = std::fs::read(&given).unwrap_or_else(|_| {
+                let sealed = pc_login::wrap(b"what a sign-in leaves").expect("it was not sealed");
+                std::fs::write(&given, &sealed).expect("it was not written");
+                sealed
+            });
+            println!("asks next");
+            let _ = std::io::stdin().read_line(&mut String::new());
+            match pc_login::unwrap(&sealed) {
+                Ok(secret) => println!("opened: {}", String::from_utf8_lossy(&secret)),
+                Err(why) => println!("not opened: {why}"),
+            }
+        }
         // Watches a webcam for a code, as the form does.
         "camera" => {
             use deskwarden_mac::camera::{mac::open, CameraNews};

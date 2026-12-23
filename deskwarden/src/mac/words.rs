@@ -21,10 +21,21 @@ mod linux {
 
     /// [`i18n::t`], and for a text of this app's own its Linux wording.
     pub fn t(key: &'static str) -> &'static str {
+        // It has another way to unlock, which goes by another name.
+        let key = match key {
+            "mac.touch_log_in" => "mac.pc_log_in",
+            "mac.touch_unlock" => "mac.pc_unlock",
+            "mac.touch_unlock_setup" => "mac.pc_unlock_setup",
+            "mac.touch_stop" => "mac.pc_stop",
+            "mac.touch_not_set_up" => "mac.pc_not_set_up",
+            "mac.touch_refused" => "mac.pc_refused",
+            "mac.touch_ended" => "mac.pc_ended",
+            key => key,
+        };
         type Said = HashMap<(&'static str, &'static str), &'static str>;
         static SAID: Mutex<Option<Said>> = Mutex::new(None);
         let words = i18n::t(key);
-        if !key.starts_with("mac.") || !["Mac", "macOS", "\u{2318}"].iter().any(|theirs| words.contains(theirs)) {
+        if !key.starts_with("mac.") || !["Mac", "macOS", "\u{2318}", "Touch ID"].iter().any(|theirs| words.contains(theirs)) {
             return words;
         }
         let mut said = SAID.lock().unwrap_or_else(|broken| broken.into_inner());
@@ -40,6 +51,10 @@ mod linux {
         // The keys have words on them.
         let words = words.replace('\u{2303}', "Ctrl").replace('\u{2325}', "Alt").replace('\u{2318}', "Super");
         let words = words.replace("macOS", "Linux");
+        // This one names a button.
+        if key == "mac.touch_set_up_tip" {
+            return words.replace(i18n::t("mac.touch_unlock_setup"), i18n::t("mac.pc_unlock_setup"));
+        }
         // Nothing has to be moved for it there.
         if key == "mac.login_items_failed" {
             let end = words.find(['.', '\u{3002}']).map_or(words.len(), |at| at + 1);
@@ -62,9 +77,9 @@ mod tests {
     fn linux_is_never_called_a_mac() {
         for language in i18n::available() {
             i18n::with_language(language.tag, || {
-                for key in ["mac.locked_sleep", "mac.no_second_step", "mac.not_yet", "mac.address_cloud", "mac.scan_failed", "mac.keys_need_more", "mac.fill_key_missing"] {
+                for key in ["mac.touch_unlock", "mac.touch_set_up_tip", "mac.touch_off_tip", "mac.touch_ended", "mac.locked_sleep", "mac.no_second_step", "mac.not_yet", "mac.address_cloud", "mac.scan_failed", "mac.keys_need_more", "mac.fill_key_missing"] {
                     let words = t(key);
-                    assert!(!words.contains("Mac") && !words.contains("macOS") && !words.contains('\u{2318}'), "{} {key}: {words}", language.tag);
+                    assert!(!words.contains("Mac") && !words.contains("macOS") && !words.contains("Touch ID") && !words.contains('\u{2318}'), "{} {key}: {words}", language.tag);
                 }
             });
         }

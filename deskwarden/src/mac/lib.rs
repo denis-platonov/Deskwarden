@@ -54,6 +54,8 @@ pub mod linux;
 pub mod look;
 pub mod pane;
 pub mod panel;
+#[cfg(target_os = "linux")]
+pub mod pc_login;
 pub mod people;
 pub mod rehearsal;
 pub mod qr;

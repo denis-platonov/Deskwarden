@@ -839,6 +839,17 @@ pub fn encrypt(key: &SymmetricKey, plain: &[u8]) -> Result<EncString, CryptoErro
     encrypt_with_iv(key, iv, plain)
 }
 
+/// [`encrypt`] with a key of the caller's own, for something kept on this
+/// computer: a text for a file.
+pub fn seal_bytes(key: &[u8; SYMMETRIC_KEY_LEN], plain: &[u8]) -> Result<String, CryptoError> {
+    Ok(encrypt(&SymmetricKey::from_okm(key), plain)?.to_string())
+}
+
+/// What [`seal_bytes`] made of it.
+pub fn open_bytes(key: &[u8; SYMMETRIC_KEY_LEN], sealed: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    decrypt(&SymmetricKey::from_okm(key), &sealed.parse()?)
+}
+
 /// [`encrypt`] with the IV handed in rather than generated.
 ///
 /// Split out so that the *randomness* is in exactly one place -- the four

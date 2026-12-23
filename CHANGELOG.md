@@ -25,7 +25,9 @@ Builds from this section report their version with a `-dev` suffix -- see
   a picture, or, in the `.deb`, with a webcam. On Wayland, filling is off until
   you switch it on in Settings > Shortcuts, because the desktop asks first; it
   needs GNOME or KDE. In a browser, the logins for the website you are on come
-  first where the desktop's accessibility service is switched on. The window
+  first where the desktop's accessibility service is switched on. The `.deb`
+  can also unlock the vault with your computer's login, by fingerprint or
+  password. Both come for Intel, AMD and ARM processors. The window
   has its own buttons in its top bar, as on Windows, and no title bar. Its
   updates come as new packages.
 
