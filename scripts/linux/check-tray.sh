@@ -4,7 +4,7 @@
 #
 #   scripts/linux/check-tray.sh <the linux_probe program> <the app> <the mac_demo program>
 #
-# Needs what check.sh does.
+# Needs what check.sh does, and wmctrl.
 set -euo pipefail
 probe=$1; app=$2; demo=$3
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,6 +25,8 @@ until_() { # why, then what has to come true
 id=io.github.denis_platonov.Deskwarden
 openbox >/dev/null 2>&1 & sleep 1
 open_() { "$@" > "$work/app" 2>&1 & running=$!; ours=$(timeout 30 xdotool search --sync --onlyvisible --class $id | head -1); sleep 3; }
+# Asked of the window manager: a made-up Alt+F4 is lost now and then.
+close_() { wmctrl -i -c "$ours"; }
 gone() { ! kill -0 $running 2>/dev/null; }
 seen() { xdotool search --onlyvisible --class $id >/dev/null 2>&1; }
 unseen() { ! seen; }
@@ -37,7 +39,7 @@ click() { # a row's number
 : > "$work/tray"
 
 echo "== with no tray, closing the window quits"
-open_ "$app"; xdotool windowactivate --sync "$ours"; xdotool key alt+F4; until_ "it did not quit" gone
+open_ "$app"; close_; until_ "it did not quit" gone
 [ "$("$probe" login | tail -1)" = "after: None" ] || fail "opening at login is offered with nowhere to wait"
 rm -rf "$HOME/.config/autostart"
 
@@ -51,16 +53,16 @@ rows="Open Deskwarden | Fill a login in the app in front | -- | Lock | Sync | --
 until_ "the menu is wrong" last_menu "$rows"
 
 echo "== closing the window leaves it in the tray alone"
-xdotool windowactivate --sync "$ours"; xdotool key alt+F4
+close_
 until_ "the window did not go" unseen; until_ "it is still in the taskbar" unlisted
 sleep 1; ! gone || fail "it quit" "$work/app"
 echo "== Open, and a click on the icon, bring it back"
 click 1; until_ "Open did not bring it back" seen; until_ "it is not in the taskbar" listed
-xdotool windowactivate --sync "$ours"; xdotool key alt+F4; until_ "the window did not go again" unseen
+close_; until_ "the window did not go again" unseen
 dbus-send --session --print-reply --dest="$item" /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0 > /dev/null
 until_ "the icon did not bring it back" seen
 echo "== Lock works while it is out of sight, and is then switched off"
-xdotool windowactivate --sync "$ours"; xdotool key alt+F4; until_ "the window did not go a third time" unseen
+close_; until_ "the window did not go a third time" unseen
 click 4; until_ "it did not lock" last_menu "${rows/Lock | Sync/Lock (off) | Sync (off)}"; ! seen || fail "locking brought it back"
 echo "== Quit does"
 click 7; until_ "it did not quit" gone
