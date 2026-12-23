@@ -7,7 +7,9 @@
 //! digest is not offered.
 //!
 //! `scripts/mac/replace_app.swift` unpacks the new copy, looks at it, swaps it
-//! in and opens it. Only `main` gives a window somewhere to look, so no test
+//! in and opens it. **On Linux it only looks and tells**: a package belongs to
+//! the system, so the reader is sent to the release's page for the next one.
+//! Only `main` gives a window somewhere to look, so no test
 //! and no demo asks anybody.
 
 use std::path::{Path, PathBuf};
@@ -20,13 +22,20 @@ use deskwarden_core::download::{copy_reporting, file_sha256, parse_asset_digest,
 use deskwarden_core::http_agent::{bounded_stall, bounded_total};
 
 pub const GITHUB: &str = "https://api.github.com";
-/// How `.github/workflows/release.yml` ends the name of the Mac's update.
-const ASSET: &str = "-mac-update.aar";
 const LOOKS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const CONNECT: Duration = Duration::from_secs(10);
 const LOOKS_FOR: Duration = Duration::from_secs(30);
 /// With nothing arriving. A slow download may take as long as it needs.
 const STALLED: Duration = Duration::from_secs(15);
+
+/// How `.github/workflows/release.yml` ends the name of what this copy is
+/// updated from.
+fn file_end() -> &'static str {
+    #[cfg(target_os = "linux")]
+    return crate::linux::package();
+    #[cfg(not(target_os = "linux"))]
+    "-mac-update.aar"
+}
 
 /// `1.2.3`, or `1.2.3-dev`, which comes before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -242,8 +251,9 @@ impl Updates {
     }
 }
 
-/// The newest finished release with an update for the Mac in it, if it is
-/// newer than this app. A release's Mac half comes some minutes after it.
+/// The newest finished release with an update for this copy in it, if it is
+/// newer than this app. A release gets its Mac and Linux files some minutes
+/// after it comes out.
 fn newest(source: &Source) -> Result<Option<Release>, String> {
     let current = Version::read(&source.current).ok_or("this copy does not know its own version")?;
     let url = format!("{}/repos/denis-platonov/deskwarden/releases?per_page=30", source.api);
@@ -257,7 +267,7 @@ fn newest(source: &Source) -> Result<Option<Release>, String> {
         let Some(name) = release["tag_name"].as_str().and_then(|tag| tag.strip_prefix('v')) else { continue };
         let Some(version) = Version::read(name).filter(|v| v.finished && *v > current) else { continue };
         let assets = release["assets"].as_array().into_iter().flatten();
-        let Some(asset) = assets.into_iter().find(|asset| asset["name"].as_str().is_some_and(|name| name.ends_with(ASSET))) else { continue };
+        let Some(asset) = assets.into_iter().find(|asset| asset["name"].as_str().is_some_and(|name| name.ends_with(file_end()))) else { continue };
         if best.as_ref().is_none_or(|(held, ..)| version > *held) {
             best = Some((version, name.to_string(), asset));
         }
@@ -278,7 +288,7 @@ fn unreadable(why: &str) -> &'static str {
 }
 
 fn file_of(source: &Source, release: &Release) -> PathBuf {
-    source.folder.join(format!("deskwarden-{}{ASSET}", release.version))
+    source.folder.join(format!("deskwarden-{}{}", release.version, file_end()))
 }
 
 fn fetch(source: &Source, release: &Release, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
@@ -391,7 +401,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn newer(file: &str) -> Vec<serde_json::Value> {
-        vec![release("v9.1.0", "deskwarden-9.1.0-mac-update.aar", file)]
+        vec![release("v9.1.0", &format!("deskwarden-9.1.0{}", file_end()), file)]
+    }
+
+    pub(crate) fn found() -> Release {
+        Release { version: "9.1.0".into(), url: "https://example.com/x".into(), digest: parse_asset_digest(DIGEST).unwrap() }
     }
 
     type Installs = Arc<Mutex<Vec<(Vec<u8>, String)>>>;
@@ -487,9 +501,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_newer_finished_release_for_the_mac_is_offered() {
+    fn only_a_newer_finished_release_for_this_copy_is_offered() {
         let scratch = ScratchDir::new("mac-update-which");
-        let mac = "deskwarden-mac-update.aar";
+        let named = format!("deskwarden{}", file_end());
+        let mac = named.as_str();
         let look = |releases: Vec<serde_json::Value>| {
             let server = github(|_| releases);
             newest(&source(&server, scratch.path()).0)

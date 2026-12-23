@@ -62,8 +62,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ctx = cc.egui_ctx.clone();
             let window = window.fill_with(deskwarden_mac::fill::Filler::system(move || ctx.request_repaint()));
             let ctx = cc.egui_ctx.clone();
-            // Linux's packages are updated by what installed them.
-            let updates = updates.filter(|_| !deskwarden_mac::ON_LINUX);
             let source = updates.and_then(|to| deskwarden_mac::update::Source::system(to, move || ctx.request_repaint()));
             let window = window.update_from(source);
             let ctx = cc.egui_ctx.clone();

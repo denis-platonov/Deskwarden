@@ -442,6 +442,15 @@ fn account(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, who: &Who
     });
 }
 
+/// What the button asks for. A Linux package is not the app's to replace, so
+/// it leads to the page that has the next one, and says what is new.
+fn goes_on(stage: &Stage) -> SettingsAsk {
+    match stage {
+        Stage::Available(release) if crate::ON_LINUX => SettingsAsk::Open(release.page()),
+        _ => SettingsAsk::Update,
+    }
+}
+
 /// How an update stands, and the button that takes it further. The button is
 /// there but inert while something is under way.
 fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<SettingsAsk> {
@@ -461,6 +470,8 @@ fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<Setting
         Stage::Available(release) | Stage::Ready(release) | Stage::Downloading { release, .. } => Some(release),
         _ => None,
     };
+    // There the button leads to the same page.
+    let release = release.filter(|_| !crate::ON_LINUX);
     group(ui, Some(t("prefs.updates_label")), |ui| {
         card(ui, |ui| {
             let (title, sub, tip) = (t("prefs.update_check_label"), t("prefs.update_check_sub"), t("prefs.update_check_tip"));
@@ -469,7 +480,7 @@ fn update(ui: &mut Ui, settings: &mut Settings, stage: &Stage) -> Option<Setting
             let width = controls::button_width(ui.ctx(), controls::ButtonKind::Outline, controls::ROW, button, false);
             rows::status_row(ui, &words, width, |ui| {
                 if rows::outline_button(ui, button, !busy) {
-                    asked = Some(SettingsAsk::Update);
+                    asked = Some(goes_on(stage));
                 }
             });
             if let Stage::Downloading { done, total: Some(total), .. } = stage {
@@ -531,6 +542,17 @@ mod tests {
         let version = app_version();
         assert!(version.split('.').count() >= 3 && version != env!("CARGO_PKG_VERSION"), "{version:?}");
         assert!(APP_MANIFEST.contains(&format!("version = \"{version}\"")));
+    }
+
+    #[test]
+    fn a_linux_package_is_fetched_from_its_page_and_the_mac_app_fetches_its_own() {
+        let found = Stage::Available(crate::update::tests::found());
+        let page = "https://github.com/denis-platonov/deskwarden/releases/tag/v9.1.0";
+        assert!(match goes_on(&found) {
+            SettingsAsk::Open(to) => crate::ON_LINUX && to == page,
+            ask => !crate::ON_LINUX && matches!(ask, SettingsAsk::Update),
+        });
+        assert!(matches!(goes_on(&Stage::Idle), SettingsAsk::Update), "looking is the app's own");
     }
 
     // One with Linux on it is one.

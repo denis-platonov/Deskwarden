@@ -2093,7 +2093,12 @@ mod tests {
         run.click(t("prefs.update_check_button"));
         run.until(|w| matches!(stage(w), Stage::Available(_)));
         run.settle();
-        assert!(run.sees("What is new"));
+        assert!(run.sees(t("prefs.update_download_button")));
+        assert_ne!(run.sees(t("mac.update_news")), crate::ON_LINUX);
+        if crate::ON_LINUX {
+            // The button leads to a web page, and nothing is fetched here.
+            return assert!(installs.lock().unwrap().is_empty());
+        }
         run.click(t("prefs.update_download_button"));
         run.until(|w| matches!(stage(w), Stage::Ready(_)));
         run.settle();

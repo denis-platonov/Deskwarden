@@ -28,8 +28,8 @@ Builds from this section report their version with a `-dev` suffix -- see
   first where the desktop's accessibility service is switched on. The `.deb`
   can also unlock the vault with your computer's login, by fingerprint or
   password. Both come for Intel, AMD and ARM processors. The window
-  has its own buttons in its top bar, as on Windows, and no title bar. Its
-  updates come as new packages.
+  has its own buttons in its top bar, as on Windows, and no title bar. It
+  tells you when a newer version is out and opens its page.
 
 ### Changed
 

@@ -273,6 +273,16 @@ pub fn opened_by_login() -> bool {
     std::env::args().skip(1).any(|word| word == AT_LOGIN)
 }
 
+/// How a release names the package this copy came in.
+pub(crate) fn package() -> &'static str {
+    match (in_flatpak(), std::env::consts::ARCH) {
+        (true, "aarch64") => "-linux-aarch64.flatpak",
+        (true, _) => "-linux-x86_64.flatpak",
+        (false, "aarch64") => "-linux-arm64.deb",
+        (false, _) => "-linux-amd64.deb",
+    }
+}
+
 pub(crate) fn in_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
 }

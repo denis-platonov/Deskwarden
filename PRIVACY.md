@@ -237,7 +237,8 @@ asking it to contact GitHub now. The page says so, between the switch and the
 button, so this is not a behaviour you have to come here to discover.
 
 **On the Mac** both are the same, in Settings → About, and what is fetched is
-the Mac app instead of the installer.
+the Mac app instead of the installer. **On Linux** the check is the same too,
+and *Download* opens the release's page in your browser.
 
 **Neither check downloads anything.** A check reads the latest release's
 version number and its release notes and stops there. The installer is
