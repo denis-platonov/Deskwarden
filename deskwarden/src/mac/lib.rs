@@ -25,10 +25,10 @@ pub const ON_LINUX: bool = true;
 pub const ON_LINUX: bool = false;
 
 /// Whether the system lets this app type into others and hear its shortcuts
-/// while they are in front. Wayland does not.
+/// while they are in front. Wayland's have to be asked first.
 #[cfg(target_os = "linux")]
 pub fn reaches_other_apps() -> bool {
-    x11::here()
+    x11::here() || wayland::this().is_some()
 }
 #[cfg(not(target_os = "linux"))]
 pub fn reaches_other_apps() -> bool {
@@ -70,5 +70,7 @@ pub mod words;
 pub mod a11y;
 #[cfg(target_os = "linux")]
 pub mod tray;
+#[cfg(target_os = "linux")]
+pub mod wayland;
 #[cfg(target_os = "linux")]
 pub mod x11;

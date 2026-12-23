@@ -1399,6 +1399,8 @@ mod tests {
         // Hears the shortcuts pressed in other apps, for as long as this one
         // is open.
         ("mac/x11.rs", 1),
+        // Asks the desktop for its permission, and hears its shortcuts.
+        ("mac/wayland.rs", 2),
         // Hears when the desktop's tray comes back, as long as the app is open.
         ("mac/tray.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,
@@ -3533,7 +3535,9 @@ mod tests {
             // that (3783, 0xca20_962b_eabd_391c).
             // x11rb, for shortcuts in any app and typing into them on X11; before
             // that (3881, 0x033f_d1dc_0a37_57d1).
-            (4040, 0x084e_ff7a_1fc7_1cd3_u64),
+            // the Linux app reads which letters the keyboard layout in use can type; before
+            // that (4040, 0x084e_ff7a_1fc7_1cd3).
+            (4112, 0x45e4_c79d_5351_bbcf_u64),
             "`src/mac/Cargo.toml` is not the file this module pinned. Read the message on the \
              `Cargo.toml` pin above: the same rule applies."
         );

@@ -18,7 +18,7 @@
       <li>Weak, reused and leaked passwords found for you</li>
       <li>Locks itself when the computer sleeps or its screen is locked</li>
     </ul>
-    <p>It is an independent app and is not made by Bitwarden, Inc. Accounts on bitwarden.com do not work yet, and logins can be typed into other apps only on X11, not on Wayland.</p>
+    <p>It is an independent app and is not made by Bitwarden, Inc. Accounts on bitwarden.com do not work yet, and on Wayland, typing logins into other apps needs GNOME or KDE.</p>
   </description>
   <launchable type="desktop-id">io.github.denis_platonov.Deskwarden.desktop</launchable>
   <url type="homepage">https://github.com/denis-platonov/deskwarden</url>

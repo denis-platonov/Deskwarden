@@ -19,15 +19,18 @@ Builds from this section report their version with a `-dev` suffix -- see
 
 - A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
   the rest: the vault, one-time codes, sharing links, password health and
-  settings, on X11 and Wayland. On X11 it also types a login into the app you
-  are in, has shortcuts that work in any app, waits in the tray when its
-  window is closed, and can open when you log in. Wayland does not let an app
-  do these. In a browser, the logins for the website you are on come first
+  settings, on X11 and Wayland. It types a login into the app you are in, has
+  shortcuts that work in any app, and waits in the tray when its window is
+  closed. On X11 it can also open when you log in. On Wayland, filling is off
+  until you switch it on in Settings > Shortcuts, because the desktop asks
+  first; it needs GNOME or KDE. In a browser, the logins for the website you are on come first
   where the desktop's accessibility service is switched on. Its updates come
   as new packages.
 
 ### Changed
 
+- On the Mac, a message about something that went wrong is shown in full and
+  stays long enough to be read.
 - Settings' rows and frame are shared with the Mac app. Nothing on the
   Windows pages changes.
 - The Add 2FA code form's key field, live code and answers are shared with

@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::words::tf;
+use crate::words::{t, tf};
 use deskwarden_core::fill_choice::{self, FillAction, FillChoice};
 use deskwarden_core::key_plan::{self, run, Keyboard, Plan};
 use deskwarden_core::page_address::{self, DocumentVerdict, PageAddress};
@@ -54,6 +54,15 @@ impl Target {
     pub fn place(&self) -> &str {
         let host = self.page.as_ref().and_then(|page| page.url.host_str());
         host.map_or(&self.app, |host| host.strip_prefix("www.").unwrap_or(host))
+    }
+
+    /// `named` with the place in it, or `unnamed` where nobody says which app
+    /// is in front.
+    pub fn words(&self, named: &'static str, unnamed: &'static str) -> String {
+        match self.place() {
+            "" => t(unnamed).to_string(),
+            place => tf(named, &[("app", place)]),
+        }
     }
 
     /// What a login can be kept for. Not a browser: every website is one app
@@ -131,6 +140,15 @@ impl Job {
     }
 }
 
+/// Where the user turns Fill on in this app, and whether they have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Off,
+    /// The desktop is asking them.
+    Asking,
+    On,
+}
+
 /// macOS, or a test's stand-in.
 pub trait Hands: Send + Sync {
     /// The app in front, unless it is this one. On the main thread.
@@ -143,6 +161,15 @@ pub trait Hands: Send + Sync {
     fn type_into(&self, target: &Target, job: &Job) -> Result<(), String>;
     /// Types into this app's own window, for as long as `open` says so.
     fn type_here(&self, plan: &Plan, open: &AtomicBool) -> Result<(), String>;
+    /// `None` where there is nothing to turn on in this app.
+    fn switch(&self) -> Option<Switch> {
+        None
+    }
+    fn turn_off(&self) {}
+    /// Why it could not be turned on, said once.
+    fn trouble(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Types one login at a time, away from the window.
@@ -236,7 +263,7 @@ pub(crate) fn type_when_in_front<K: Keyboard>(
     let until = Instant::now() + patience;
     while !keys.holds_foreground(hwnd) {
         if Instant::now() >= until {
-            return Err(tf("mac.fill_not_back", &[("app", &target.app)]));
+            return Err(target.words("mac.fill_not_back", "mac.fill_no_app"));
         }
         keys.wait(Duration::from_millis(30));
     }
@@ -331,7 +358,10 @@ fn system() -> Option<Arc<dyn Hands>> {
 
 #[cfg(target_os = "linux")]
 fn system() -> Option<Arc<dyn Hands>> {
-    crate::x11::here().then(|| Arc::new(crate::x11::X11) as _)
+    if crate::x11::here() {
+        return Some(Arc::new(crate::x11::X11));
+    }
+    crate::wayland::this().map(|desktop| Arc::new(crate::wayland::Asked(desktop)) as _)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

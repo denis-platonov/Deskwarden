@@ -22,6 +22,7 @@ use eframe::egui::{Context, Ui};
 
 use crate::language::on_mac;
 use crate::desktop::{AnyApp, AtLogin};
+use crate::fill::Switch;
 use crate::health_view::{now_unix_millis, Health};
 use crate::look;
 use crate::transfer::Transfer;
@@ -65,6 +66,8 @@ pub struct Who<'a> {
     pub update: Option<&'a Stage>,
     /// macOS's own languages, first choice first.
     pub languages: &'a [String],
+    /// Where Fill has a switch: with it off, no shortcut is heard either.
+    pub fill: Option<Switch>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,6 +75,7 @@ pub enum SettingsAsk {
     Back,
     TouchOff,
     AtLogin(bool),
+    Fill(bool),
     Open(String),
     /// The update's button, whatever it says now.
     Update,
@@ -144,7 +148,10 @@ pub fn draw(
             }
             Page::Vault => vault(ui, settings),
             Page::ImportExport => asked = import_export(ui, transfer),
-            Page::Shortcuts => shortcuts(ui, screen, settings, who.works),
+            Page::Shortcuts => match who.fill {
+                Some(now) => asked = fill_switch(ui, now),
+                None => shortcuts(ui, screen, settings, who.works),
+            },
             Page::Account => account(ui, screen, settings, who),
             _ => asked = about(ui, settings, who.update),
         },
@@ -334,6 +341,17 @@ fn vault(ui: &mut Ui, s: &mut Settings) {
 }
 
 /// The shortcuts that work in any app.
+/// On Wayland the desktop has the shortcuts, and asks which keys.
+fn fill_switch(ui: &mut Ui, now: Switch) -> Option<SettingsAsk> {
+    let mut on = now != Switch::Off;
+    card(ui, |ui| {
+        switch_row(ui, t("mac.wl_fill"), t("mac.wl_sub"), "", &mut on, now != Switch::Asking);
+        row_rule(ui);
+        rows::note_row(ui, t("settings.page_shortcuts"), t("mac.wl_keys_sub"), "");
+    });
+    (on != (now != Switch::Off)).then_some(SettingsAsk::Fill(on))
+}
+
 fn shortcuts(ui: &mut Ui, screen: &mut SettingsScreen, s: &mut Settings, works: [bool; AnyApp::COUNT]) {
     card(ui, |ui| {
         for (i, (which, works)) in AnyApp::ALL.into_iter().zip(works).enumerate() {

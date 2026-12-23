@@ -142,7 +142,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
     let mut asked = None;
     let drawn = ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let title = tf("mac.fill_title", &[("app", screen.target.place())]);
+        let title = screen.target.words("mac.fill_title", "mac.fill_front");
         let mut job = tokens::job(Role { size: 24.0, face: theme::BOLD, tracking_em: 0.0 }, &title, p.ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         ui.label(job);
@@ -182,7 +182,7 @@ fn not_allowed(ui: &mut Ui) -> Option<FillAsk> {
     card::card(ui, tokens::R_CARD, Margin::same(20), |ui| {
         ui.label(tokens::job(tokens::ROW_TITLE, t("mac.allow_once"), p.ink));
         ui.add_space(6.0);
-        let words = t("mac.allow_typing");
+        let words = if crate::ON_LINUX { t("mac.wl_sub") } else { t("mac.allow_typing") };
         ui.label(tokens::job(tokens::SUBTITLE, words, p.text_muted));
         ui.add_space(14.0);
         controls::button(ui, controls::ButtonKind::Primary, controls::LARGE, t("mac.allow_button"), None)
@@ -205,8 +205,8 @@ fn choose(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut Sit
     let (rows, likely) = screen.rows(v);
     let over = match (likely, screen.query.trim().is_empty(), rows.is_empty()) {
         (_, _, true) => t("list.nothing_matches").to_string(),
-        (true, ..) => tf("mac.fill_likely", &[("app", screen.target.place())]),
-        (false, true, _) => tf("mac.fill_unlikely", &[("app", screen.target.place())]),
+        (true, ..) => screen.target.words("mac.fill_likely", "mac.fill_front"),
+        (false, true, _) => screen.target.words("mac.fill_unlikely", "sidebar.logins"),
         (false, false, _) => t("list.results").to_string(),
     };
     ui.add_space(16.0);

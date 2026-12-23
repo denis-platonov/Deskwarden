@@ -7,6 +7,7 @@
 //! ```
 //!
 //! With `stay` after the folder it only signs in, and stays open to be used.
+//! With `allow` after that it also turns Fill on where that is a switch.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -418,6 +419,7 @@ fn save(path: &std::path::Path, image: &egui::ColorImage) {
 }
 
 fn main() -> eframe::Result {
+    env_logger::init();
     let into = PathBuf::from(std::env::args().nth(1).expect("the folder to put the pictures in"));
     std::fs::create_dir_all(&into).expect("the pictures' folder");
     let stays = std::env::args().nth(2).is_some_and(|word| word == "stay");
@@ -443,7 +445,11 @@ fn main() -> eframe::Result {
             // Without macOS's leave there is nothing to try out, and asking
             // for it would put a question over every picture.
             let ctx = cc.egui_ctx.clone();
-            let filler = Filler::system(move || ctx.request_repaint()).filter(|filler| filler.hands.allowed());
+            let filler = Filler::system(move || ctx.request_repaint()).filter(|filler| filler.hands.allowed() || filler.hands.switch().is_some());
+            // As the switch in Settings does.
+            if let Some(filler) = filler.as_ref().filter(|_| std::env::args().nth(3).is_some_and(|word| word == "allow")) {
+                filler.hands.ask_to_be_allowed();
+            }
             println!("may type: {}", filler.is_some());
             println!("opens at login: {:?}", desktop.as_ref().map(|d| d.at_login));
             // Its own files, new each time: sharing keeps some.

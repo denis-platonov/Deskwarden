@@ -34,7 +34,7 @@ use crate::auth_view::{self, CodeAsk, CodeForm, KeyAsk, KeySignIn, SignInAsk, Si
 use crate::clip::{self, Clip};
 use crate::desktop::{self, AnyApp, Call, Desktop};
 use crate::dialogs::Dialogs;
-use crate::fill::{self, Filler, Target};
+use crate::fill::{self, Filler, Switch, Target};
 use crate::fill_view::{self, FillAsk, FillScreen};
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
@@ -85,6 +85,8 @@ pub struct MacWindow {
     opening: bool,
     /// A sentence for the next frame's toast.
     say: Option<String>,
+    /// What went wrong, for the same.
+    problem: Option<String>,
     /// See [`Self::scan_with`].
     breach_check: Option<BreachCheck>,
     /// The app's own updates. See [`Self::update_from`].
@@ -151,6 +153,7 @@ impl MacWindow {
             had_focus: true,
             opening: false,
             say: None,
+            problem: None,
             breach_check: None,
             updates: None,
             listener: None,
@@ -272,7 +275,7 @@ impl MacWindow {
         let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
         if let Err(e) = folder.and_then(|()| self.settings.persist_preferences(path)) {
             log::warn!("the settings could not be saved: {e}");
-            self.say = Some(t("mac.settings_unsaved").into());
+            self.problem = Some(t("mac.settings_unsaved").into());
         }
     }
 
@@ -424,12 +427,12 @@ impl MacWindow {
         };
         if !filler.hands.allowed() {
             filler.hands.ask_to_be_allowed();
-            toast::show(ctx, t("mac.fill_not_allowed"));
+            toast::show_problem(ctx, t("mac.fill_not_allowed"));
             return;
         }
         match TryOut::of(sequence) {
             Ok(trying) => v.trying = Some(trying),
-            Err(why) => toast::show(ctx, why),
+            Err(why) => toast::show_problem(ctx, why),
         }
     }
 
@@ -459,7 +462,7 @@ impl MacWindow {
     /// Has a login chosen for `target`, after unlocking if need be.
     pub fn start_filling(&mut self, target: Target, allowed: bool) {
         if let MacScreen::SignIn(form) = &mut self.screen {
-            form.why = Some(tf("mac.fill_unlock", &[("app", target.place())]));
+            form.why = Some(target.words("mac.fill_unlock", "mac.fill_front"));
         }
         self.fill = Some(FillScreen::over(target, allowed));
     }
@@ -619,7 +622,7 @@ impl MacWindow {
                         self.start_filling(target, allowed);
                     }
                     None if self.fill.is_some() => return,
-                    None => self.say = Some(t("mac.fill_no_app").into()),
+                    None => self.problem = Some(t("mac.fill_no_app").into()),
                 }
                 self.come_forward(ctx, now);
             }
@@ -660,9 +663,15 @@ impl MacWindow {
             screen.allowed = filler.hands.allowed();
             ctx.request_repaint_after(Duration::from_secs(1));
         }
+        if filler.hands.switch() == Some(Switch::Asking) {
+            ctx.request_repaint_after(Duration::from_millis(300));
+        }
+        if let Some(why) = filler.hands.trouble() {
+            toast::show_problem(ctx, why);
+        }
         if let Some(Err(why)) = filler.ended() {
             log::warn!("a login was not typed to its end");
-            self.say = Some(why);
+            self.problem = Some(why);
             self.come_forward(ctx, SystemTime::now());
         }
     }
@@ -926,13 +935,13 @@ impl MacWindow {
                     }
                     open.icon_write = false;
                 }
-                self.say = Some(why);
+                self.problem = Some(why);
             }
             (WorkerTold::Created { item, vault, kept_old }, MacScreen::Vault(v)) => {
                 v.made(*item, vault);
                 self.say = Some(t(if kept_old { "vault.import_replaced_nothing" } else { "mac.saved" }).into());
             }
-            (WorkerTold::CreateFailed(why), MacScreen::Vault(v)) => self.say = v.not_made(why),
+            (WorkerTold::CreateFailed(why), MacScreen::Vault(v)) => self.problem = v.not_made(why),
             (WorkerTold::Received(read), MacScreen::Vault(v)) => {
                 if let Some(form) = &mut v.received {
                     form.in_flight = false;
@@ -954,7 +963,7 @@ impl MacWindow {
                     fill.trouble = Some(why);
                 }
                 // The login was typed meanwhile, and the window is gone.
-                None => self.say = Some(why),
+                None => self.problem = Some(why),
             },
             (WorkerTold::TrashRead { vault, trash, after, stopped }, MacScreen::Vault(v)) => {
                 v.sync = Sync::Done;
@@ -1003,7 +1012,7 @@ impl MacWindow {
                 } else {
                     v.sends.refused(step == SendKind::Create, &why);
                     if step == SendKind::Create {
-                        self.say = Some(why);
+                        self.problem = Some(why);
                     }
                 }
             }
@@ -1012,7 +1021,7 @@ impl MacWindow {
                 v.deleting = false;
                 match (&mut v.delete, after) {
                     (Some(asking), TrashStep::Delete(_) | TrashStep::Purge(_)) => asking.error = Some(why),
-                    _ => self.say = Some(why),
+                    _ => self.problem = Some(why),
                 }
             }
             (WorkerTold::CheckFailed(why), MacScreen::Vault(v)) => {
@@ -1092,6 +1101,9 @@ impl MacWindow {
         if let Some(words) = self.say.take() {
             toast::show(ui.ctx(), words);
         }
+        if let Some(words) = self.problem.take() {
+            toast::show_problem(ui.ctx(), words);
+        }
         select::protect_copies(ui.ctx(), clip::copy_selected);
         match &mut self.screen {
             MacScreen::Vault(_) if self.fill.is_some() => self.draw_fill(ui),
@@ -1144,7 +1156,8 @@ impl MacWindow {
                 let before = self.settings.clone();
                 let (at_login, works) = self.desktop.as_ref().map_or((None, [true; AnyApp::COUNT]), |d| (d.at_login, d.works));
                 let update = self.updates.as_ref().map(Updates::stage);
-                let who = Who { email, server, touch, at_login, works, update, languages: &self.languages };
+                let fill = self.filler.as_ref().and_then(|filler| filler.hands.switch());
+                let who = Who { email, server, touch, at_login, works, update, languages: &self.languages, fill };
                 let asked = vault_view::draw(ui, v, &mut self.icons, &mut self.settings, &who);
                 match asked {
                     Some(VaultAsk::Lock) => self.lock(None),
@@ -1152,6 +1165,15 @@ impl MacWindow {
                     Some(VaultAsk::AtLogin(on)) => {
                         if let Some(words) = self.desktop.as_mut().and_then(|d| d.open_at_login(on)) {
                             toast::show(ui.ctx(), words);
+                        }
+                    }
+                    Some(VaultAsk::Fill(on)) => {
+                        if let Some(filler) = &self.filler {
+                            if on {
+                                filler.hands.ask_to_be_allowed();
+                            } else {
+                                filler.hands.turn_off();
+                            }
                         }
                     }
                     Some(VaultAsk::Refresh) => {
@@ -1886,7 +1908,7 @@ mod tests {
         run.window.settings.auto_lock_minutes = 3;
         let ctx = run.ctx.clone();
         run.window.settings_changed(&ctx);
-        assert!(run.window.say.is_some(), "nothing said it was not saved");
+        assert!(run.window.problem.is_some(), "nothing said it was not saved");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not settings");
     }
 

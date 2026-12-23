@@ -53,6 +53,9 @@ impl Place {
 /// What the window was before it became the panel.
 pub struct Panel {
     size: Vec2,
+    /// It filled the screen, which a Linux desktop takes for its size until it
+    /// is told otherwise.
+    maximized: bool,
     at: Option<Pos2>,
     over: Option<Place>,
     tall: f32,
@@ -86,9 +89,9 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Wanted>, hidden: Option<I
     };
     match (held.as_mut(), wanted) {
         (None, Some(wanted)) => {
-            let (inner, outer, full) = ctx.input(|i| {
+            let (inner, outer, full, maximized) = ctx.input(|i| {
                 let view = i.viewport();
-                (view.inner_rect, view.outer_rect, view.fullscreen == Some(true))
+                (view.inner_rect, view.outer_rect, view.fullscreen == Some(true), crate::ON_LINUX && view.maximized == Some(true))
             });
             // It has a screen to itself, and nothing to be small over.
             if full {
@@ -96,6 +99,9 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Wanted>, hidden: Option<I
             }
             let size = inner.map_or_else(|| ctx.content_rect().size(), |inner| inner.size());
             let tall = wanted.tall();
+            if maximized {
+                send(ViewportCommand::Maximized(false));
+            }
             send(ViewportCommand::MinInnerSize(vec2(SIZE.x, LEAST)));
             send(ViewportCommand::InnerSize(vec2(SIZE.x, tall)));
             // Where one of the full size goes, so its top edge stays put
@@ -105,7 +111,7 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Wanted>, hidden: Option<I
                 (None, Some(outer)) => send(ViewportCommand::OuterPosition(outer.center() - SIZE / 2.0)),
                 (None, None) => {}
             }
-            *held = Some(Panel { size, at: outer.map(|outer| outer.min), over: wanted.over, tall });
+            *held = Some(Panel { size, maximized, at: outer.map(|outer| outer.min), over: wanted.over, tall });
         }
         // Asked again, over another window.
         (Some(panel), Some(wanted)) if panel.over != wanted.over => {
@@ -129,11 +135,16 @@ pub fn follow(held: &mut Option<Panel>, wanted: Option<Wanted>, hidden: Option<I
                 ctx.request_repaint_after(left);
                 return;
             }
-            send(ViewportCommand::InnerSize(panel.size.max(look::SMALLEST)));
+            // What it is made smaller to later, if it fills the screen now.
+            let size = if panel.maximized { panel.size * 0.85 } else { panel.size };
+            send(ViewportCommand::InnerSize(size.max(look::SMALLEST)));
             if let Some(at) = panel.at {
                 send(ViewportCommand::OuterPosition(at));
             }
             send(ViewportCommand::MinInnerSize(look::SMALLEST));
+            if panel.maximized {
+                send(ViewportCommand::Maximized(true));
+            }
             *held = None;
         }
         _ => {}

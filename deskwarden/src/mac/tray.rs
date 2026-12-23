@@ -47,7 +47,11 @@ type Said7 = [(String, bool); ROWS.len()];
 fn said(unlocked: bool) -> Said7 {
     ROWS.map(|row| match row {
         // An underscore marks the letter that chooses a row.
-        Some(call) => (words(call).replace('_', "__"), unlocked || !matches!(call, Call::Lock | Call::Sync)),
+        Some(call) => (words(call).replace('_', "__"), match call {
+            Call::Lock | Call::Sync => unlocked,
+            Call::Fill => crate::reaches_other_apps(),
+            _ => true,
+        }),
         None => (String::new(), true),
     })
 }

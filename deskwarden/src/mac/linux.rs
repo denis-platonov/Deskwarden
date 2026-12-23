@@ -25,6 +25,7 @@ use crate::desktop::{AnyApp, AtLogin, Call, Chords, System, Tell};
 use crate::dialogs::Pick;
 use crate::qr::{Codes, Miss};
 use crate::tray::Tray;
+use crate::wayland::{self, Wayland};
 use crate::x11::{self, Outside};
 
 /// The app's name on D-Bus, in its `.desktop` file and on Flathub.
@@ -121,14 +122,15 @@ pub fn only_copy() -> Option<OnlyCopy> {
 // --- Sleep, and the screen's lock --------------------------------------------
 
 /// Hears when the user leaves. Closing the window quits, unless the tray has
-/// the app: a Wayland window cannot hide and come back, and not every desktop
-/// has a tray.
+/// the app: not every desktop has one.
 pub struct Linux {
     /// Held for as long as the app is open: letting go of it gives up its
     /// place as the only copy.
     _bus: Option<Connection>,
-    /// `None` on Wayland, which keeps every app to its own window.
+    /// `None` where this window does not go through X11.
     outside: Option<Outside>,
+    wayland: Option<Arc<Wayland>>,
+    tell: Tell,
     /// Only where the window can be brought back from it.
     tray: Option<Tray>,
 }
@@ -136,18 +138,16 @@ pub struct Linux {
 impl Linux {
     pub fn new(tell: Tell, only: &OnlyCopy) -> Self {
         let _ = only.tell.set(tell.clone());
-        let outside = x11::here().then(|| Outside::new(tell.clone())).and_then(|outside| {
-            outside.inspect_err(|e| log::warn!("no shortcut works in other apps: {e}")).ok()
-        });
+        let outside = Outside::new(tell.clone()).inspect_err(|e| log::warn!("the window cannot be hidden: {e}")).ok();
         // At login the desktop may still be putting its tray up.
         let patience = Duration::from_secs(if opened_by_login() { 10 } else { 0 });
         let tray = outside.as_ref().and_then(|_| {
             Tray::new(tell.clone(), patience).inspect_err(|e| log::warn!("the tray could not be asked: {e}")).ok()
         });
-        let slept = tell.clone();
+        let (slept, ours) = (tell.clone(), tell.clone());
         hear(move || hear_sleep(&slept));
         hear(move || hear_the_screen_lock(&tell));
-        Self { _bus: only.bus.clone(), outside, tray }
+        Self { _bus: only.bus.clone(), outside, wayland: wayland::this(), tell: ours, tray }
     }
 }
 
@@ -231,7 +231,13 @@ impl System for Linux {
         }
     }
     fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT] {
-        self.outside.as_ref().map_or([true; AnyApp::COUNT], |outside| outside.claim(chords))
+        if x11::here() {
+            return self.outside.as_ref().map_or([true; AnyApp::COUNT], |outside| outside.claim(chords));
+        }
+        if let Some(wayland) = &self.wayland {
+            wayland.claim(self.tell.clone(), chords);
+        }
+        [true; AnyApp::COUNT]
     }
     /// Offered with the tray alone: it is there that the app then waits.
     fn at_login(&self) -> Option<AtLogin> {
@@ -294,41 +300,83 @@ fn starts(entry: &str) -> bool {
 
 // --- The portals -------------------------------------------------------------
 
+pub(crate) const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub(crate) const PORTAL_AT: &str = "/org/freedesktop/portal/desktop";
+
+/// One conversation with them.
+pub(crate) struct Portals {
+    pub(crate) bus: Connection,
+}
+
+impl Portals {
+    /// As this app, by name: a desktop keeps a permission for the app it was
+    /// given to. The portals take the name only as the first thing they hear,
+    /// and in a Flatpak know it already.
+    pub(crate) fn open() -> Result<Self, Said> {
+        let bus = Connection::session()?;
+        let unnamed: HashMap<&str, Value<'_>> = HashMap::new();
+        let registry = Some("org.freedesktop.host.portal.Registry");
+        if let Err(e) = bus.call_method(Some(PORTAL), PORTAL_AT, registry, "Register", &(APP_ID, unnamed)) {
+            log::info!("the portals took no name: {e}");
+        }
+        Ok(Self { bus })
+    }
+
+    /// One question, and what the desktop answers. `None` is Cancel. `body`
+    /// puts the options where this question has them.
+    pub(crate) fn ask<'v, B: serde::Serialize + zbus::zvariant::DynamicType>(
+        &self,
+        interface: &str,
+        method: &str,
+        mut options: HashMap<&'static str, Value<'v>>,
+        body: impl FnOnce(HashMap<&'static str, Value<'v>>) -> B,
+    ) -> Result<Option<HashMap<String, OwnedValue>>, Said> {
+        const REQUEST: &str = "org.freedesktop.portal.Request";
+        let token = Self::token();
+        let me = self.bus.unique_name().ok_or("no name on the session bus")?.trim_start_matches(':').replace('.', "_");
+        options.insert("handle_token", Value::from(token.clone()));
+        // Listening first: the answer may come before the question's own reply.
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(REQUEST)?
+            .member("Response")?
+            .path(format!("{PORTAL_AT}/request/{me}/{token}"))?
+            .build();
+        let mut answers = MessageIterator::for_match_rule(rule, &self.bus, None)?;
+        self.bus.call_method(Some(PORTAL), PORTAL_AT, Some(interface), method, &body(options))?;
+        let answer = answers.next().ok_or("the desktop went away")??;
+        let (ended, results): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
+        match ended {
+            0 => Ok(Some(results)),
+            1 => Ok(None),
+            _ => Err("the desktop could not ask".into()),
+        }
+    }
+
+    /// Something that lasts until it is closed, or this conversation ends.
+    pub(crate) fn session(&self, interface: &str) -> Result<Option<OwnedObjectPath>, Said> {
+        let options = HashMap::from([("session_handle_token", Value::from(Self::token()))]);
+        let Some(mut went) = self.ask(interface, "CreateSession", options, |options| (options,))? else { return Ok(None) };
+        let session = String::try_from(went.remove("session_handle").ok_or("no session")?)?;
+        Ok(Some(OwnedObjectPath::try_from(session)?))
+    }
+
+    fn token() -> String {
+        static ASKED: AtomicU32 = AtomicU32::new(0);
+        format!("deskwarden{}", ASKED.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// One question to the desktop, and the address it answers with, which is
 /// empty where it names none. `None` is Cancel. `about` is a dialog's title,
 /// or the page to open.
-fn portal(interface: &str, method: &str, about: Option<&str>, mut options: HashMap<&str, Value<'_>>) -> Result<Option<String>, Said> {
-    const DESKTOP: &str = "org.freedesktop.portal.Desktop";
-    const REQUEST: &str = "org.freedesktop.portal.Request";
-    static ASKED: AtomicU32 = AtomicU32::new(0);
-
-    let bus = Connection::session()?;
-    let token = format!("deskwarden{}", ASKED.fetch_add(1, Ordering::Relaxed));
-    let me = bus.unique_name().ok_or("no name on the session bus")?.trim_start_matches(':').replace('.', "_");
-    options.insert("handle_token", Value::from(token.clone()));
-    // Listening first: the answer may come before the question's own reply.
-    let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(REQUEST)?
-        .member("Response")?
-        .path(format!("/org/freedesktop/portal/desktop/request/{me}/{token}"))?
-        .build();
-    let mut answers = MessageIterator::for_match_rule(rule, &bus, None)?;
-    let (at, interface) = ("/org/freedesktop/portal/desktop", Some(interface));
-    let _: OwnedObjectPath = match about {
-        Some(about) => bus.call_method(Some(DESKTOP), at, interface, method, &("", about, options))?,
-        None => bus.call_method(Some(DESKTOP), at, interface, method, &("", options))?,
-    }
-    .body()
-    .deserialize()?;
-    let answer = answers.next().ok_or("the desktop went away")??;
-    let body = answer.body();
-    let (ended, mut results): (u32, HashMap<String, OwnedValue>) = body.deserialize()?;
-    match ended {
-        0 => {}
-        1 => return Ok(None),
-        _ => return Err("the desktop could not ask".into()),
-    }
+fn portal(interface: &str, method: &str, about: Option<&str>, options: HashMap<&'static str, Value<'_>>) -> Result<Option<String>, Said> {
+    let portals = Portals::open()?;
+    let went = match about {
+        Some(about) => portals.ask(interface, method, options, |options| ("", about, options))?,
+        None => portals.ask(interface, method, options, |options| ("", options))?,
+    };
+    let Some(mut results) = went else { return Ok(None) };
     let one = match results.remove("uris") {
         Some(all) => Vec::<String>::try_from(all)?.into_iter().next(),
         None => results.remove("uri").map(String::try_from).transpose()?,

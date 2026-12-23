@@ -1074,6 +1074,7 @@ dependencies = [
  "url",
  "winit",
  "x11rb",
+ "xkeysym",
  "zbus",
  "zeroize",
 ]

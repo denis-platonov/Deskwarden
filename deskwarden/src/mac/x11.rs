@@ -1,8 +1,8 @@
 //! What X11 lets an app do outside its own window: shortcuts that work in any
 //! app, seeing which window is in front, and typing into it.
 //!
-//! Wayland allows none of this, on purpose, so there [`here`] is false and the
-//! app offers no Fill.
+//! Wayland allows none of this, on purpose, so there [`here`] is false. The
+//! desktop itself is asked instead: see [`crate::wayland`].
 //!
 //! X11 gives a key press to whichever window has the keyboard, and cannot be
 //! told which one it is meant for. The window in front is therefore looked at
@@ -21,6 +21,7 @@ use deskwarden_core::key_sequence::KeyDef;
 use eframe::egui::{pos2, vec2, Rect};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::randr::ConnectionExt as _;
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GrabMode, KeyButMask, ModMask,
 };
@@ -32,6 +33,7 @@ use crate::desktop::{AnyApp, Chords, Tell};
 use crate::fill::{type_when_in_front, Hands, Job, Target, COMES_BACK};
 use crate::linux::{Said, APP_ID};
 use crate::panel::Place;
+use crate::wayland::Letters;
 use crate::words::{t, tf};
 
 /// Whether the desktop itself is an X11 one. On Wayland this window is still
@@ -44,6 +46,12 @@ pub fn here() -> bool {
 /// One of the other apps' windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window(u32);
+
+impl Window {
+    pub(crate) fn number(self) -> u32 {
+        self.0
+    }
+}
 
 x11rb::atom_manager! {
     Names: NamesCookie {
@@ -60,14 +68,14 @@ x11rb::atom_manager! {
 }
 
 /// One conversation with the X server.
-struct Server {
+pub(crate) struct Server {
     bus: RustConnection,
     root: u32,
     names: Names,
 }
 
 impl Server {
-    fn open() -> Result<Self, Said> {
+    pub(crate) fn open() -> Result<Self, Said> {
         let (bus, screen) = x11rb::connect(None)?;
         let root = bus.setup().roots[screen].root;
         let names = Names::new(&bus)?.reply()?;
@@ -86,7 +94,7 @@ impl Server {
     }
 
     /// The window in front, as the window manager keeps it.
-    fn active(&self) -> Option<u32> {
+    pub(crate) fn active(&self) -> Option<u32> {
         self.numbers(self.root, self.names._NET_ACTIVE_WINDOW).first().copied().filter(|window| *window != 0)
     }
 
@@ -105,7 +113,7 @@ impl Server {
         self.numbers(self.root, self.names._NET_CLIENT_LIST).into_iter().find(|window| self.is_ours(*window))
     }
 
-    fn is_in_front(&self) -> bool {
+    pub(crate) fn is_in_front(&self) -> bool {
         self.active().is_some_and(|window| self.is_ours(window))
     }
 
@@ -162,6 +170,24 @@ impl Server {
         let first = setup.min_keycode;
         let map = self.bus.get_keyboard_mapping(first, setup.max_keycode - first + 1)?.reply()?;
         Ok(Layout { first, wide: usize::from(map.keysyms_per_keycode).max(1), symbols: map.keysyms })
+    }
+
+    /// What the layout in use can type. On Wayland, the one that was when an X11
+    /// window last had the keyboard.
+    pub(crate) fn letters(&self) -> Result<Letters, Said> {
+        let ours = u16::from(xkb::ID::USE_CORE_KBD);
+        self.bus.xkb_use_extension(1, 0)?.reply()?;
+        let now = self.bus.xkb_get_state(ours)?.reply()?;
+        let (all, none) = (xkb::MapPart::KEY_TYPES | xkb::MapPart::KEY_SYMS, xkb::MapPart::default());
+        let map = self.bus.xkb_get_map(ours, all, none, 0, 0, 0, 0, 0, 0, 0, 0, xkb::VMod::default(), 0, 0, 0, 0, 0, 0)?.reply()?;
+        let group = usize::from(u8::from(now.group));
+        let keys = map.map.syms_rtrn.unwrap_or_default().into_iter().filter_map(move |key| {
+            let groups = usize::from(key.group_info & 0x0f);
+            let wide = usize::from(key.width).max(1);
+            // A key with fewer layouts than the keyboard starts over.
+            Some(key.syms.chunks(wide).nth(group.checked_rem(groups)?)?.to_vec())
+        });
+        Ok(Letters::on(keys, u16::from(now.locked_mods) & u16::from(ModMask::LOCK) != 0))
     }
 
     fn held(&self) -> KeyButMask {
@@ -351,6 +377,26 @@ fn name_of(class: &str) -> String {
 }
 
 pub struct X11;
+
+/// What Wayland lets be seen of the app in front: an X11 one entirely, and of
+/// any other only that it is not this one.
+pub(crate) fn in_front_on_wayland() -> Option<Target> {
+    let server = Server::open().inspect_err(|e| log::warn!("the display could not be asked: {e}")).ok()?;
+    if server.is_in_front() {
+        return None;
+    }
+    let unknown = || Target {
+        pid: 0,
+        app: String::new(),
+        bundle: None,
+        browser: false,
+        title: String::new(),
+        page: None,
+        window: None,
+        over: None,
+    };
+    Some(X11.in_front().unwrap_or_else(unknown))
+}
 
 impl Hands for X11 {
     fn in_front(&self) -> Option<Target> {
@@ -584,7 +630,7 @@ impl Drop for Keys<'_> {
 }
 
 /// The X symbol of a key, by its name in a sequence.
-fn token_symbol(token: &str) -> Option<u32> {
+pub(crate) fn token_symbol(token: &str) -> Option<u32> {
     Some(match token {
         "ENTER" => 0xff0d,
         "TAB" => 0xff09,

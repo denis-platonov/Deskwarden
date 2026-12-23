@@ -162,6 +162,8 @@ pub enum VaultAsk {
     Lock,
     /// Open the app when the user logs in, or no longer.
     AtLogin(bool),
+    /// Turn Fill on, where the desktop asks about it, or off.
+    Fill(bool),
     Refresh,
     /// The label, and the value to copy.
     Copy(String, Zeroizing<String>),
@@ -615,6 +617,7 @@ pub fn draw(
             Some(SettingsAsk::Import) => v.transfer.open_wizard(),
             Some(SettingsAsk::Export) => ask = Some(VaultAsk::PickExport),
             Some(SettingsAsk::TouchOff) => ask = Some(VaultAsk::TouchOff),
+            Some(SettingsAsk::Fill(on)) => ask = Some(VaultAsk::Fill(on)),
             Some(SettingsAsk::AtLogin(on)) => ask = Some(VaultAsk::AtLogin(on)),
             Some(SettingsAsk::Open(url)) => ask = Some(VaultAsk::Open(url)),
             Some(SettingsAsk::Update) => ask = Some(VaultAsk::Update),
