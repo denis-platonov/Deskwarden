@@ -19,8 +19,25 @@ use crate::camera::{self, Camera, CameraFeed, Open};
 use crate::dialogs::{Dialogs, Pick};
 
 /// The ways to look that this system has.
-pub const WAYS: &[Look] =
-    if crate::ON_LINUX { &[Look::Screens, Look::Picture] } else { &[Look::Screens, Look::Picture, Look::Camera] };
+pub fn ways() -> &'static [Look] {
+    const ALL: &[Look] = &[Look::Screens, Look::Picture, Look::Camera];
+    if has_camera() {
+        ALL
+    } else {
+        &ALL[..2]
+    }
+}
+
+/// A Flatpak is shown no cameras.
+#[cfg(target_os = "linux")]
+fn has_camera() -> bool {
+    !crate::linux::in_flatpak()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_camera() -> bool {
+    true
+}
 
 /// How often the camera is asked for a new picture.
 const EACH_PICTURE: Duration = Duration::from_millis(33);

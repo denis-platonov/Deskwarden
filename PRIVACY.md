@@ -127,6 +127,10 @@ your permission the first time, the Mac's usual camera comes on first with a
 button for the next one if there is another, and it also goes off when the
 window is hidden or has been out of sight for a few seconds.
 
+**On Linux** it is the Mac's form, and all of that holds, except that no
+question is asked: a program you run may use the camera of a computer you sit
+at. The Flatpak is shown no camera and does not offer one.
+
 ## What leaves your machine, and to whom
 
 Deskwarden makes network requests to exactly six destinations. Five are

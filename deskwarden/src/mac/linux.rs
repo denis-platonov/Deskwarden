@@ -26,6 +26,7 @@ use crate::dialogs::Pick;
 use crate::qr::{Codes, Miss};
 use crate::tray::Tray;
 use crate::wayland::{self, Wayland};
+use crate::words::t;
 use crate::x11::{self, Outside};
 
 /// The app's name on D-Bus, in its `.desktop` file and on Flathub.
@@ -242,10 +243,16 @@ impl System for Linux {
     /// Offered with the tray alone: it is there that the app then waits.
     fn at_login(&self) -> Option<AtLogin> {
         let file = autostart().filter(|_| self.stays())?;
+        if in_flatpak() {
+            return Some(if file.exists() { AtLogin::On } else { AtLogin::Off });
+        }
         Some(if starts(&std::fs::read_to_string(file).unwrap_or_default()) { AtLogin::On } else { AtLogin::Off })
     }
     fn open_at_login(&self, on: bool) -> Result<(), String> {
         let file = autostart().ok_or("there is no folder for it")?;
+        if in_flatpak() {
+            return ask_to_open_at_login(on, file);
+        }
         let went = if on {
             let app = std::env::current_exe().map_err(|e| e.to_string())?;
             let entry = entry(app.to_str().ok_or("this app's path is not text")?);
@@ -266,12 +273,40 @@ pub fn opened_by_login() -> bool {
     std::env::args().skip(1).any(|word| word == AT_LOGIN)
 }
 
-/// The file that has the desktop open this app at login. `None` in a Flatpak,
-/// which sees a folder of its own instead of the desktop's.
+pub(crate) fn in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+/// A Flatpak cannot write the desktop's file, and asks for it instead. The
+/// desktop does not say later whether it is there, so that is written down.
+fn ask_to_open_at_login(on: bool, noted: PathBuf) -> Result<(), String> {
+    const BACKGROUND: &str = "org.freedesktop.portal.Background";
+    let ask = move || -> Result<(), Said> {
+        let options = HashMap::from([
+            ("reason", Value::from(t("mac.at_login_sub"))),
+            ("autostart", Value::from(on)),
+            ("commandline", Value::from(vec!["deskwarden", AT_LOGIN])),
+        ]);
+        let went = Portals::open()?.ask(BACKGROUND, "RequestBackground", options, |options| ("", options))?;
+        let does = went.and_then(|mut went| went.remove("autostart")).and_then(|does| bool::try_from(does).ok()).unwrap_or_default();
+        if does {
+            std::fs::create_dir_all(noted.parent().unwrap_or(&noted))?;
+            std::fs::write(&noted, "")?;
+        } else if noted.exists() {
+            std::fs::remove_file(&noted)?;
+        }
+        if does == on { Ok(()) } else { Err("the desktop said no".into()) }
+    };
+    let (tell, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(ask().map_err(|e| e.to_string())));
+    // Desktops answer this at once. One that asks the user first is heard when
+    // the window next comes forward.
+    heard.recv_timeout(Duration::from_secs(3)).unwrap_or(Ok(()))
+}
+
+/// The file that has the desktop open this app at login. A Flatpak sees a
+/// folder of its own instead of the desktop's, where the same file is a note.
 fn autostart() -> Option<PathBuf> {
-    if Path::new("/.flatpak-info").exists() {
-        return None;
-    }
     let set = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
     let settings = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")))?;
     Some(settings.join("autostart").join(format!("{APP_ID}.desktop")))
@@ -446,7 +481,11 @@ pub fn picture(path: &Path) -> Codes {
     let bytes = small.then(|| std::fs::read(path).ok()).flatten().map(Zeroizing::new).ok_or(Miss::NotAPicture)?;
     let picture = image::load_from_memory(&bytes).map_err(|_| Miss::NotAPicture)?.into_luma8();
     let (width, height) = (picture.width() as usize, picture.height() as usize);
-    let pixels = Zeroizing::new(picture.into_raw());
+    Ok(codes_in(&Zeroizing::new(picture.into_raw()), [width, height]))
+}
+
+/// Every different code in a picture of brightnesses.
+pub(crate) fn codes_in(pixels: &[u8], [width, height]: [usize; 2]) -> Vec<Zeroizing<String>> {
     let mut codes = Vec::new();
     // Twice the size reads a small code that its own size does not.
     for scale in [1, 2] {
@@ -463,7 +502,7 @@ pub fn picture(path: &Path) -> Codes {
             break;
         }
     }
-    Ok(codes)
+    codes
 }
 
 // --- The clipboard -----------------------------------------------------------

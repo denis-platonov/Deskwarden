@@ -130,7 +130,7 @@ pub fn draw(ui: &mut Ui, screen: &mut FillScreen, v: &VaultScreen, icons: &mut S
     // The top edge moves it. A double click there does not make it large.
     let strip = Rect::from_min_size(full.min, vec2(full.width(), look::TITLE_BAR));
     if ui.interact(strip, ui.id().with("panel-bar"), Sense::drag()).drag_started() {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        crate::frame::hand_over(ui.ctx(), egui::ViewportCommand::StartDrag);
     }
     let width = WIDTH.min(full.width() - 48.0);
     // Lower down only in a window that could not be made the panel.

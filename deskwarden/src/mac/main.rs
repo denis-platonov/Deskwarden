@@ -26,6 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     let viewport = viewport
         .with_app_id(deskwarden_mac::linux::APP_ID)
+        // `frame` draws one.
+        .with_decorations(false)
         .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../assets/linux/deskwarden-256.png"))?);
     let options = eframe::NativeOptions {
         #[cfg(target_os = "linux")]

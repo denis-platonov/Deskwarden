@@ -172,15 +172,9 @@ pub fn draw(
 
     // Right to left: the caption buttons, the avatar, the pill.
     let captions_left = bar.right() - CAPTION.x * 3.0;
-    for (index, kind) in [Caption::Minimize, Caption::Maximize, Caption::Close].into_iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(captions_left + CAPTION.x * index as f32, bar.top()), CAPTION);
-        if caption_button(ui, rect, kind, maximized).clicked() {
-            action = match kind {
-                Caption::Minimize => TopBarAction::Minimize,
-                Caption::Maximize => TopBarAction::ToggleMaximize,
-                Caption::Close => TopBarAction::Close,
-            };
-        }
+    match captions(ui, bar.right_top(), palette(ui.ctx()).text_icon, maximized) {
+        TopBarAction::None => {}
+        pressed => action = pressed,
     }
     if controls_only {
         return action;
@@ -343,14 +337,31 @@ enum Caption {
     Close,
 }
 
+/// The three caption buttons, with their right top corner in `corner`, and
+/// which was pressed. For a window that has no title bar.
+pub fn captions(ui: &mut Ui, corner: egui::Pos2, ink: Color32, maximized: bool) -> TopBarAction {
+    let mut action = TopBarAction::None;
+    for (index, kind) in [Caption::Minimize, Caption::Maximize, Caption::Close].into_iter().enumerate() {
+        let rect = Rect::from_min_size(pos2(corner.x - CAPTION.x * (3 - index) as f32, corner.y), CAPTION);
+        if caption_button(ui, rect, kind, ink, maximized).clicked() {
+            action = match kind {
+                Caption::Minimize => TopBarAction::Minimize,
+                Caption::Maximize => TopBarAction::ToggleMaximize,
+                Caption::Close => TopBarAction::Close,
+            };
+        }
+    }
+    action
+}
+
 /// One caption button, painted: a bar, a square (two when maximised), a cross.
-fn caption_button(ui: &mut Ui, rect: Rect, kind: Caption, maximized: bool) -> egui::Response {
+fn caption_button(ui: &mut Ui, rect: Rect, kind: Caption, ink: Color32, maximized: bool) -> egui::Response {
     let p = palette(ui.ctx());
     let response = ui.interact(rect, ui.id().with(("caption", kind as u8)), Sense::click());
     let (bg, ink) = match (kind, response.hovered()) {
         (Caption::Close, true) => (p.close_hover, Color32::WHITE),
         (_, true) => (p.hover, p.text_icon),
-        (_, false) => (Color32::TRANSPARENT, p.text_icon),
+        (_, false) => (Color32::TRANSPARENT, ink),
     };
     if bg != Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, CornerRadius::ZERO, bg);

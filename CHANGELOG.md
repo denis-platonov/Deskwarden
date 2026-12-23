@@ -20,12 +20,14 @@ Builds from this section report their version with a `-dev` suffix -- see
 - A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
   the rest: the vault, one-time codes, sharing links, password health and
   settings, on X11 and Wayland. It types a login into the app you are in, has
-  shortcuts that work in any app, and waits in the tray when its window is
-  closed. On X11 it can also open when you log in. On Wayland, filling is off
-  until you switch it on in Settings > Shortcuts, because the desktop asks
-  first; it needs GNOME or KDE. In a browser, the logins for the website you are on come first
-  where the desktop's accessibility service is switched on. Its updates come
-  as new packages.
+  shortcuts that work in any app, waits in the tray when its window is closed,
+  and can open when you log in. One-time codes are read off the screen, out of
+  a picture, or, in the `.deb`, with a webcam. On Wayland, filling is off until
+  you switch it on in Settings > Shortcuts, because the desktop asks first; it
+  needs GNOME or KDE. In a browser, the logins for the website you are on come
+  first where the desktop's accessibility service is switched on. The window
+  has its own buttons in its top bar, as on Windows, and no title bar. Its
+  updates come as new packages.
 
 ### Changed
 

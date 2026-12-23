@@ -42,6 +42,7 @@ pub mod clip;
 pub mod desktop;
 pub mod dialogs;
 pub mod fill;
+pub mod frame;
 pub mod fill_view;
 pub mod health_view;
 pub mod icon_pick;
@@ -70,6 +71,8 @@ pub mod words;
 pub mod a11y;
 #[cfg(target_os = "linux")]
 pub mod tray;
+#[cfg(target_os = "linux")]
+pub mod v4l2;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(target_os = "linux")]

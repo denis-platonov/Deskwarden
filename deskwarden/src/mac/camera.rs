@@ -1,6 +1,7 @@
 //! Reading a one-time code's QR code with a camera.
 //!
-//! `scripts/mac/read_camera.swift` runs it, on threads of macOS' own. **The
+//! `scripts/mac/read_camera.swift` runs it, on threads of macOS' own, and on
+//! Linux [`crate::v4l2`]. **The
 //! camera is on for as long as a [`Camera`] lives**, so closing the form,
 //! locking and hiding the window all turn it off by letting go of it.
 
@@ -183,8 +184,11 @@ pub mod mac {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::v4l2 as mac;
+
 /// Anywhere else this crate is only built to be tested.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub mod mac {
     use super::{CameraNews, CameraFeed, Refusal};
 

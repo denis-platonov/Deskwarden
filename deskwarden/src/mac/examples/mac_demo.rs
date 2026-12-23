@@ -336,6 +336,10 @@ impl Demo {
 }
 
 impl eframe::App for Demo {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.window.raw_input_hook(ctx, input);
+    }
+
     /// As in the app: this runs while the window is hidden, and `ui` does not.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.stays {
@@ -424,7 +428,7 @@ fn main() -> eframe::Result {
     std::fs::create_dir_all(&into).expect("the pictures' folder");
     let stays = std::env::args().nth(2).is_some_and(|word| word == "stay");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_app_id("io.github.denis_platonov.Deskwarden").with_inner_size([1280.0, 820.0]),
+        viewport: egui::ViewportBuilder::default().with_app_id("io.github.denis_platonov.Deskwarden").with_inner_size([1280.0, 820.0]).with_min_inner_size(deskwarden_mac::look::SMALLEST).with_decorations(!deskwarden_mac::ON_LINUX),
         #[cfg(target_os = "linux")]
         event_loop_builder: deskwarden_mac::linux::through_x11(),
         ..Default::default()

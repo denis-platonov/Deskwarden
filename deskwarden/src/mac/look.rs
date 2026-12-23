@@ -69,6 +69,10 @@ fn fonts_of(needs: Fonts) -> egui::FontDefinitions {
 /// buttons float over the top left of the window's own drawing.
 pub const TITLE_BAR: f32 = 30.0;
 
+/// How much of the window's top moves it. On Linux, as on Windows, all of the
+/// top bar does.
+const DRAGS: f32 = if crate::ON_LINUX { 72.0 } else { TITLE_BAR };
+
 /// The design's fonts and style, once per window.
 pub fn apply(ctx: &egui::Context) {
     theme::apply(ctx);
@@ -125,17 +129,13 @@ pub fn set_text_size(ctx: &egui::Context, size: TextSize) {
 /// The strip along the top that moves the window, and zooms it on a double
 /// click. Call it before whatever is drawn over it, so that keeps its clicks.
 pub fn title_bar(ui: &Ui, full: Rect) {
-    // Linux's window has a title bar of its own.
-    if crate::ON_LINUX {
-        return;
-    }
-    let strip = Rect::from_min_size(full.min, egui::vec2(full.width(), TITLE_BAR));
+    let strip = Rect::from_min_size(full.min, egui::vec2(full.width(), DRAGS));
     let response = ui.interact(strip, ui.id().with("title-bar"), Sense::click_and_drag());
     if response.double_clicked() {
         let zoomed = ui.input(|i| i.viewport().maximized.unwrap_or(false));
         ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(!zoomed));
     } else if response.drag_started() {
-        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+        crate::frame::hand_over(ui.ctx(), ViewportCommand::StartDrag);
     }
 }
 

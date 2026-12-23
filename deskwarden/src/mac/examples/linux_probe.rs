@@ -1,9 +1,9 @@
 //! Tries what this app asks of a real Linux desktop: the clipboard, QR codes
-//! out of pictures, hearing that the screen was locked, and being the only
+//! out of pictures and off a webcam, hearing that the screen was locked, and being the only
 //! copy. `scripts/linux/check.sh` runs it under a virtual screen.
 //!
 //! ```text
-//! linux_probe copy <text> | qr <picture> | screens | open | save | browse <page> | leaving | fill <name> <password> | login [off] | fonts
+//! linux_probe copy <text> | qr <picture> | screens | camera [which] | open | save | browse <page> | leaving | fill <name> <password> | login [off] | fonts
 //! ```
 
 #[cfg(target_os = "linux")]
@@ -40,6 +40,32 @@ fn main() {
         }
         "qr" => codes(linux::picture(given.as_ref())),
         "screens" => codes(linux::screens()),
+        // Watches a webcam for a code, as the form does.
+        "camera" => {
+            use deskwarden_mac::camera::{mac::open, CameraNews};
+            let started = std::time::Instant::now();
+            let mut feed = open(given.parse().unwrap_or(0));
+            let mut seen = false;
+            while started.elapsed() < Duration::from_secs(5) {
+                match feed.take() {
+                    Ok(CameraNews::Code(code)) => {
+                        println!("code {}", code.as_str());
+                        break;
+                    }
+                    Ok(CameraNews::Picture(picture)) if !std::mem::replace(&mut seen, true) => {
+                        println!("pictures of {:?}, {} bytes, of {} cameras", picture.size, picture.pixels.len(), picture.cameras);
+                    }
+                    Ok(_) => {}
+                    Err(why) => {
+                        println!("refused {why:?}");
+                        break;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            drop(feed);
+            println!("done");
+        }
         "open" | "save" => {
             let (answer, heard) = std::sync::mpsc::channel();
             let pick = if what == "open" { Pick::Open } else { Pick::Save("vault.json") };

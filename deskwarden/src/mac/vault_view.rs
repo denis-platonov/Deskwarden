@@ -44,7 +44,7 @@ use crate::rehearsal::TryOut;
 use crate::pane::{self, PaneAsk, PaneMode, PaneParts};
 use crate::items::{self, ListEntry, ListFilter};
 use crate::look;
-use crate::qr::{Look, Scan, WAYS};
+use crate::qr::{Look, Scan};
 use crate::session::{SendStep, TrashStep};
 use crate::shared_view::{self, SharedAsk, SharedScreen, SharedSends};
 use crate::transfer::Transfer;
@@ -56,6 +56,8 @@ const LIST_WIDTH: f32 = 380.0;
 const SEARCH: Vec2 = vec2(460.0, 46.0);
 /// Room for the window's own buttons above the rail's wordmark.
 const ABOVE_WORDMARK: f32 = if crate::ON_LINUX { 0.0 } else { 20.0 };
+/// On Linux the window's own buttons are at that end.
+const RIGHT_OF_ACCOUNT: f32 = if crate::ON_LINUX { crate::frame::BUTTONS + 16.0 } else { 28.0 };
 const LIST_PAD: f32 = 14.0;
 const LIST_GAP: f32 = 4.0;
 /// Around the open item.
@@ -819,12 +821,13 @@ fn shared_ask(v: &mut VaultScreen, asked: SharedAsk) -> Option<VaultAsk> {
 /// last one.
 fn draw_ways(ui: &mut Ui, scan: &Scan) -> Option<Look> {
     let mut look = None;
+    let ways = crate::qr::ways();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        let gaps = WAYS.len().saturating_sub(1) as f32;
-        let each = (ui.available_width() - 10.0 * gaps) / WAYS.len() as f32;
+        let gaps = ways.len().saturating_sub(1) as f32;
+        let each = (ui.available_width() - 10.0 * gaps) / ways.len() as f32;
         ui.add_enabled_ui(!scan.busy(), |ui| {
-            for &way in WAYS {
+            for &way in ways {
                 let words = match way {
                     Look::Screens => t("mac.scan_screen"),
                     Look::Picture => t("mac.scan_picture"),
@@ -1083,7 +1086,7 @@ fn draw_bar(ui: &mut Ui, v: &mut VaultScreen, email: &str) -> bool {
     let bar = ui.max_rect();
     let middle = bar.center().y;
 
-    let disc = Rect::from_center_size(pos2(bar.right() - 28.0 - 19.0, middle), Vec2::splat(38.0));
+    let disc = Rect::from_center_size(pos2(bar.right() - RIGHT_OF_ACCOUNT - 19.0, middle), Vec2::splat(38.0));
     ui.painter().circle_filled(disc.center(), 19.0, p.ink);
     let role = Role { size: 14.0, face: theme::BOLD, tracking_em: 0.0 };
     let letters = ui.painter().layout_job(tokens::job(role, &theme::initials(email), p.card));

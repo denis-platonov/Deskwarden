@@ -1395,12 +1395,15 @@ mod tests {
         // Linux's three: one site for the two that hear of sleep and of the
         // screen's lock for as long as the app is open, one that waits for a
         // file dialog's answer, and one that asks the desktop for the browser.
-        ("mac/linux.rs", 3),
+        // The last asks it to open this app at login, from a Flatpak.
+        ("mac/linux.rs", 4),
         // Hears the shortcuts pressed in other apps, for as long as this one
         // is open.
         ("mac/x11.rs", 1),
         // Asks the desktop for its permission, and hears its shortcuts.
         ("mac/wayland.rs", 2),
+        // Watches a webcam until the user turns away from it, and is waited for.
+        ("mac/v4l2.rs", 1),
         // Hears when the desktop's tray comes back, as long as the app is open.
         ("mac/tray.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,

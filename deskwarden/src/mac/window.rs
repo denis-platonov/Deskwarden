@@ -35,6 +35,7 @@ use crate::clip::{self, Clip};
 use crate::desktop::{self, AnyApp, Call, Desktop};
 use crate::dialogs::Dialogs;
 use crate::fill::{self, Filler, Switch, Target};
+use crate::frame;
 use crate::fill_view::{self, FillAsk, FillScreen};
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
@@ -1249,6 +1250,9 @@ impl MacWindow {
         }
         // Over whatever is drawn: shown while the vault opens, then faded.
         splash::host(ui.ctx(), full, self.opening, false);
+        if crate::ON_LINUX {
+            frame::draw(ui.ctx(), self.fill.is_some(), self.opening);
+        }
     }
 }
 
@@ -1293,7 +1297,8 @@ fn offer(touch: &TouchId, remembered: &Remembered) -> TouchOffer {
 }
 
 impl eframe::App for MacWindow {
-    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        frame::let_go(ctx, input);
         if let Some(desktop) = &self.desktop {
             desktop.focus(input);
         }
@@ -1338,7 +1343,6 @@ mod tests {
     use crate::icon_pick::IconPick;
     use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
-    #[cfg(not(target_os = "linux"))]
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
     use crate::update::Stage;
 
@@ -2135,7 +2139,7 @@ mod tests {
             deskwarden_core::i18n::with_language(language.tag, || {
                 run.settle();
                 let keys = ["mac.scan_screen", "mac.scan_picture", "mac.scan_camera"];
-                let places = keys[..crate::qr::WAYS.len()].iter().map(|key| run.place(t(key))).collect::<Vec<_>>();
+                let places = keys[..crate::qr::ways().len()].iter().map(|key| run.place(t(key))).collect::<Vec<_>>();
                 // The words are centred in equal buttons 10 apart.
                 let each = places[1].center().x - places[0].center().x - 10.0;
                 for at in places {
@@ -2175,21 +2179,18 @@ mod tests {
         assert!(!run.open_of().saving);
     }
 
-    #[cfg(not(target_os = "linux"))]
     /// A camera that shows these one after another, and how many are on.
     struct TestCamera {
         shows: std::vec::IntoIter<Result<CameraNews, Refusal>>,
         on: std::sync::Arc<std::sync::atomic::AtomicIsize>,
     }
 
-    #[cfg(not(target_os = "linux"))]
     impl Drop for TestCamera {
         fn drop(&mut self) {
             self.on.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
     impl CameraFeed for TestCamera {
         fn take(&mut self) -> Result<CameraNews, Refusal> {
             self.shows.next().unwrap_or(Ok(CameraNews::Nothing))
@@ -2198,7 +2199,6 @@ mod tests {
 
     /// The form with the camera on, which shows `shows`; which cameras were
     /// turned on, and how many are on now.
-    #[cfg(not(target_os = "linux"))]
     #[allow(clippy::type_complexity)]
     fn watching(
         shows: impl Fn(usize) -> Vec<Result<CameraNews, Refusal>> + Send + std::marker::Sync + 'static,
@@ -2217,18 +2217,14 @@ mod tests {
         (run, asked, move || on.load(std::sync::atomic::Ordering::SeqCst))
     }
 
-    #[cfg(not(target_os = "linux"))]
     fn view(cameras: usize) -> Result<CameraNews, Refusal> {
         Ok(CameraNews::Picture(CameraPicture { size: [4, 3], pixels: Zeroizing::new(vec![90; 36]), cameras }))
     }
 
-    #[cfg(not(target_os = "linux"))]
     fn holding(code: &str) -> Result<CameraNews, Refusal> {
         Ok(CameraNews::Code(Zeroizing::new(code.into())))
     }
 
-    // There is no way to the camera on Linux.
-    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_code_held_up_to_the_camera_is_read_and_the_camera_goes_off() {
         // A poster comes by first.
@@ -2240,8 +2236,6 @@ mod tests {
         assert_eq!(on(), 0);
     }
 
-    // There is no way to the camera on Linux.
-    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_camera_is_on_only_while_it_is_in_sight() {
         let (mut run, asked, on) = watching(|_| vec![view(2)]);
@@ -2265,8 +2259,6 @@ mod tests {
         assert_eq!(on(), 0, "it watches with the window hidden");
     }
 
-    // There is no way to the camera on Linux.
-    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_camera_that_cannot_be_used_says_why_on_the_form() {
         for why in [Refusal::NotAllowed, Refusal::NoCamera, Refusal::Lost, Refusal::Unwatched] {

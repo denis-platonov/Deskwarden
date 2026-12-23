@@ -420,7 +420,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libgl1-mesa-dri libegl1 fontconfig fonts-noto-cjk desktop-file-utils appstream \
             xvfb openbox xdotool wmctrl xclip qrencode imagemagick dbus python3-dbus python3-gi \
-            python3-tk gir1.2-gtk-3.0 x11-xkb-utils x11-xserver-utils xterm sway xwayland jq
+            python3-tk gir1.2-gtk-3.0 x11-xkb-utils x11-xserver-utils xterm sway xwayland jq xauth gcc
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -454,6 +454,11 @@ jobs:
           done
           bash ../scripts/linux/check-tray.sh "$PWD/target/debug/examples/linux_probe" /usr/bin/deskwarden \
             "$PWD/target/debug/examples/mac_demo"
+
+      - name: Move, resize and close the window, and read codes off a webcam
+        run: |
+          bash ../scripts/linux/check-window.sh "$PWD/target/debug/examples/mac_demo" "$PWD/target/linux/pictures"
+          sudo bash ../scripts/linux/check-camera.sh "$PWD/target/debug/examples/linux_probe"
 
       - name: Lock a vault nobody can see, on Wayland
         run: bash ../scripts/linux/check-wayland.sh "$PWD/target/debug/examples/mac_demo"
