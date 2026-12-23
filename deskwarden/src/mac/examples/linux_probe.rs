@@ -3,7 +3,7 @@
 //! copy. `scripts/linux/check.sh` runs it under a virtual screen.
 //!
 //! ```text
-//! linux_probe copy <text> | qr <picture> | screens | open | save | browse <page> | leaving | fill <name> <password> | fonts
+//! linux_probe copy <text> | qr <picture> | screens | open | save | browse <page> | leaving | fill <name> <password> | login [off] | fonts
 //! ```
 
 #[cfg(target_os = "linux")]
@@ -57,6 +57,13 @@ fn main() {
             println!("into {:?} {:?} browser {} at {:?}", target.app, target.title, target.browser, target.over);
             let job = Job::login(&given, &args.next().unwrap_or_default()).expect("a login");
             println!("typed: {:?}", deskwarden_mac::x11::X11.type_into(&target, &job));
+        }
+        // Has the desktop open the app at login, or with `off` no longer.
+        "login" => {
+            let mut desktop = deskwarden_mac::desktop::Desktop::on_linux(&deskwarden_mac::linux::OnlyCopy::unasked(), || {});
+            println!("before: {:?}", desktop.at_login);
+            println!("said: {:?}", desktop.open_at_login(given != "off"));
+            println!("after: {:?}", desktop.at_login);
         }
         "leaving" => {
             let Some(only) = linux::only_copy() else { return println!("another copy is open") };

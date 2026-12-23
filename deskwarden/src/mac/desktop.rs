@@ -335,7 +335,10 @@ pub fn opened_by_login() -> bool {
     mac::opened_by_login()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub use crate::linux::opened_by_login;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn opened_by_login() -> bool {
     false
 }
@@ -873,7 +876,7 @@ pub(crate) mod tests {
         asked.borrow_mut().at_login = Some(AtLogin::NotAllowed);
         assert!(desktop.open_at_login(true).unwrap().contains("Login Items"));
         asked.borrow_mut().at_login = Some(AtLogin::Off);
-        assert!(desktop.open_at_login(true).unwrap().contains("Applications"));
+        assert_eq!(desktop.open_at_login(true), Some(t("mac.login_items_failed")));
     }
 
     #[test]

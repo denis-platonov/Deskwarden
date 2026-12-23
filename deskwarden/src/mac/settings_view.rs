@@ -166,6 +166,7 @@ fn general(ui: &mut Ui, s: &mut Settings, who: &Who<'_>) -> Option<SettingsAsk> 
             card(ui, |ui| {
                 let sub = match now {
                     AtLogin::NotAllowed => t("mac.login_items_off"),
+                    AtLogin::Off | AtLogin::On if crate::ON_LINUX => t("settings.start_in_tray_label"),
                     AtLogin::Off | AtLogin::On => t("mac.at_login_sub"),
                 };
                 let mut on = now == AtLogin::On;

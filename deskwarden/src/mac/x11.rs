@@ -50,6 +50,9 @@ x11rb::atom_manager! {
         _NET_CLIENT_LIST,
         _NET_WM_NAME,
         _NET_WM_PID,
+        _NET_WM_STATE,
+        _NET_WM_STATE_SKIP_PAGER,
+        _NET_WM_STATE_SKIP_TASKBAR,
         UTF8_STRING,
         WM_CHANGE_STATE,
     }
@@ -118,6 +121,13 @@ impl Server {
         // 2: as a taskbar asks, which no window manager takes for an app
         // pushing itself to the front.
         self.ask(window, self.names._NET_ACTIVE_WINDOW, [2, x11rb::CURRENT_TIME, 0, 0, 0])
+    }
+
+    /// Whether the taskbar and the window switcher leave it out.
+    fn keep_unlisted(&self, window: u32, on: bool) -> Result<(), Said> {
+        let names = &self.names;
+        let (first, second) = (names._NET_WM_STATE_SKIP_TASKBAR, names._NET_WM_STATE_SKIP_PAGER);
+        self.ask(window, names._NET_WM_STATE, [on.into(), first, second, 2, 0])
     }
 
     fn put_away(&self, window: u32) -> Result<(), Said> {
@@ -291,14 +301,21 @@ impl Outside {
     }
 
     pub fn show(&self) {
-        self.with_ours(Server::bring_forward);
+        self.with_ours(|server, ours| {
+            server.keep_unlisted(ours, false)?;
+            server.bring_forward(ours)
+        });
     }
 
-    pub fn hide(&self) {
-        self.with_ours(Server::put_away);
+    /// Minimises the window. With `away` only the tray has it from then on.
+    pub fn hide(&self, away: bool) {
+        self.with_ours(|server, ours| {
+            server.put_away(ours)?;
+            server.keep_unlisted(ours, away)
+        });
     }
 
-    fn with_ours(&self, ask: fn(&Server, u32) -> Result<(), Said>) {
+    fn with_ours(&self, ask: impl Fn(&Server, u32) -> Result<(), Said>) {
         let Some(ours) = self.server.ours() else { return };
         if let Err(e) = ask(&self.server, ours) {
             log::warn!("the window manager could not be asked: {e}");

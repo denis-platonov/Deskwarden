@@ -452,6 +452,8 @@ jobs:
             bash ../scripts/linux/check-fill.sh "$PWD/target/debug/examples/linux_probe" /usr/bin/deskwarden \
               "$PWD/target/linux/pictures" $part "$PWD/target/debug/examples/mac_demo"
           done
+          bash ../scripts/linux/check-tray.sh "$PWD/target/debug/examples/linux_probe" /usr/bin/deskwarden \
+            "$PWD/target/debug/examples/mac_demo"
 
       - name: Pack the tree the Flatpak is made from
         run: tar -C target/linux -cf target/linux/tree.tar tree

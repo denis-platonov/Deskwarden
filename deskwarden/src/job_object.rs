@@ -1399,6 +1399,8 @@ mod tests {
         // Hears the shortcuts pressed in other apps, for as long as this one
         // is open.
         ("mac/x11.rs", 1),
+        // Hears when the desktop's tray comes back, as long as the app is open.
+        ("mac/tray.rs", 1),
         // Takes a picture of the screens, or waits for a file to be chosen,
         // and reads the QR codes in it. Ends with its one answer.
         ("mac/qr.rs", 1),

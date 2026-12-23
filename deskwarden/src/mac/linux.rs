@@ -20,11 +20,12 @@ use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 use zeroize::Zeroizing;
 
-use crate::x11::{self, Outside};
 use crate::clip::Board;
 use crate::desktop::{AnyApp, AtLogin, Call, Chords, System, Tell};
 use crate::dialogs::Pick;
 use crate::qr::{Codes, Miss};
+use crate::tray::Tray;
+use crate::x11::{self, Outside};
 
 /// The app's name on D-Bus, in its `.desktop` file and on Flathub.
 pub const APP_ID: &str = "io.github.denis_platonov.Deskwarden";
@@ -105,15 +106,17 @@ pub fn only_copy() -> Option<OnlyCopy> {
 
 // --- Sleep, and the screen's lock --------------------------------------------
 
-/// Hears when the user leaves. The window is an ordinary one: closing it quits,
-/// since a Wayland window cannot hide and come back, and not every desktop has
-/// a tray.
+/// Hears when the user leaves. Closing the window quits, unless the tray has
+/// the app: a Wayland window cannot hide and come back, and not every desktop
+/// has a tray.
 pub struct Linux {
     /// Held for as long as the app is open: letting go of it gives up its
     /// place as the only copy.
     _bus: Option<Connection>,
     /// `None` on Wayland, which keeps every app to its own window.
     outside: Option<Outside>,
+    /// Only where the window can be brought back from it.
+    tray: Option<Tray>,
 }
 
 impl Linux {
@@ -122,10 +125,15 @@ impl Linux {
         let outside = x11::here().then(|| Outside::new(tell.clone())).and_then(|outside| {
             outside.inspect_err(|e| log::warn!("no shortcut works in other apps: {e}")).ok()
         });
+        // At login the desktop may still be putting its tray up.
+        let patience = Duration::from_secs(if opened_by_login() { 10 } else { 0 });
+        let tray = outside.as_ref().and_then(|_| {
+            Tray::new(tell.clone(), patience).inspect_err(|e| log::warn!("the tray could not be asked: {e}")).ok()
+        });
         let slept = tell.clone();
         hear(move || hear_sleep(&slept));
         hear(move || hear_the_screen_lock(&tell));
-        Self { _bus: only.bus.clone(), outside }
+        Self { _bus: only.bus.clone(), outside, tray }
     }
 }
 
@@ -183,7 +191,7 @@ fn hear_the_screen_lock(tell: &Tell) -> zbus::Result<()> {
 impl System for Linux {
     fn hide(&self) {
         if let Some(outside) = &self.outside {
-            outside.hide();
+            outside.hide(self.stays());
         }
     }
     fn show(&self) {
@@ -200,19 +208,74 @@ impl System for Linux {
         self.outside.as_ref().is_none_or(Outside::is_in_front)
     }
     fn stays(&self) -> bool {
-        false
+        self.outside.is_some() && self.tray.as_ref().is_some_and(Tray::is_there)
     }
     fn float(&self, _: bool) {}
-    fn show_menu(&mut self, _: bool, _: Option<deskwarden_core::chord::Chord>, _: Option<deskwarden_core::chord::Chord>) {}
+    fn show_menu(&mut self, unlocked: bool, _: Option<deskwarden_core::chord::Chord>, _: Option<deskwarden_core::chord::Chord>) {
+        if let Some(tray) = &self.tray {
+            tray.say(unlocked);
+        }
+    }
     fn claim(&mut self, chords: Chords) -> [bool; AnyApp::COUNT] {
         self.outside.as_ref().map_or([true; AnyApp::COUNT], |outside| outside.claim(chords))
     }
+    /// Offered with the tray alone: it is there that the app then waits.
     fn at_login(&self) -> Option<AtLogin> {
-        None
+        let file = autostart().filter(|_| self.stays())?;
+        Some(if starts(&std::fs::read_to_string(file).unwrap_or_default()) { AtLogin::On } else { AtLogin::Off })
     }
-    fn open_at_login(&self, _: bool) -> Result<(), String> {
-        Err("Deskwarden does not open at login on Linux yet".into())
+    fn open_at_login(&self, on: bool) -> Result<(), String> {
+        let file = autostart().ok_or("there is no folder for it")?;
+        let went = if on {
+            let app = std::env::current_exe().map_err(|e| e.to_string())?;
+            let entry = entry(app.to_str().ok_or("this app's path is not text")?);
+            std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|()| std::fs::write(&file, entry))
+        } else {
+            std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        };
+        went.map_err(|e| e.to_string())
     }
+}
+
+// --- Opening at login --------------------------------------------------------
+
+const AT_LOGIN: &str = "--at-login";
+
+/// Whether the desktop opened this copy because the user logged in.
+pub fn opened_by_login() -> bool {
+    std::env::args().skip(1).any(|word| word == AT_LOGIN)
+}
+
+/// The file that has the desktop open this app at login. `None` in a Flatpak,
+/// which sees a folder of its own instead of the desktop's.
+fn autostart() -> Option<PathBuf> {
+    if Path::new("/.flatpak-info").exists() {
+        return None;
+    }
+    let set = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    let settings = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")))?;
+    Some(settings.join("autostart").join(format!("{APP_ID}.desktop")))
+}
+
+fn entry(app: &str) -> String {
+    // Quoted, then written as a string: a backslash is escaped by both.
+    let mut path = String::new();
+    for letter in app.chars() {
+        match letter {
+            '\\' => path.push_str(r"\\\\"),
+            '"' | '`' | '$' => path.extend(['\\', '\\', letter]),
+            '%' => path.push_str("%%"),
+            _ => path.push(letter),
+        }
+    }
+    format!("[Desktop Entry]\nType=Application\nName=Deskwarden\nExec=\"{path}\" {AT_LOGIN}\nIcon={APP_ID}\nTerminal=false\n")
+}
+
+/// Whether a desktop would start this. Their own settings switch one off by
+/// a line in it.
+fn starts(entry: &str) -> bool {
+    let off = |line: &str| matches!(line.replace(' ', "").as_str(), "Hidden=true" | "X-GNOME-Autostart-enabled=false");
+    entry.lines().any(|line| line.starts_with("Exec=")) && !entry.lines().any(off)
 }
 
 // --- The portals -------------------------------------------------------------
@@ -507,6 +570,15 @@ pub fn fallbacks() -> Vec<Face> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_is_told_to_open_the_app_at_login() {
+        let plain = entry("/usr/bin/deskwarden");
+        assert!(plain.contains("\nExec=\"/usr/bin/deskwarden\" --at-login\n") && starts(&plain));
+        assert!(entry(r#"/a b/$x%\d"#).contains(r#"Exec="/a b/\\$x%%\\\\d""#), "{}", entry(r#"/a b/$x%\d"#));
+        assert!(!starts("") && !starts(&format!("{plain}Hidden=true\n")));
+        assert!(!starts(&format!("{plain}X-GNOME-Autostart-enabled=false\n")), "switched off in the desktop's settings");
+    }
 
     #[test]
     fn the_sessions_languages_are_read_as_gettext_reads_them() {

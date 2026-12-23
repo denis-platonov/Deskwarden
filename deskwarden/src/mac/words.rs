@@ -40,6 +40,11 @@ mod linux {
         // The keys have words on them.
         let words = words.replace('\u{2303}', "Ctrl").replace('\u{2325}', "Alt").replace('\u{2318}', "Super");
         let words = words.replace("macOS", "Linux");
+        // Nothing has to be moved for it there.
+        if key == "mac.login_items_failed" {
+            let end = words.find(['.', '\u{3002}']).map_or(words.len(), |at| at + 1);
+            return words[..end].trim_end_matches(['.', '\u{3002}']).to_string();
+        }
         if NAMES_THE_SYSTEM.contains(&key) {
             return words.replace("Mac", "Linux");
         }
@@ -65,6 +70,7 @@ mod tests {
         }
         i18n::with_language("en", || {
             assert_eq!(t("mac.locked_sleep"), "Locked when your PC went to sleep");
+            assert_eq!(t("mac.login_items_failed"), "Linux didn't change that");
             assert_eq!(t("mac.not_yet"), "That isn't on Linux yet.");
             assert_eq!(tf("mac.server_said", &[("words", "Hello from a Mac")]), "The server said: Hello from a Mac");
         });

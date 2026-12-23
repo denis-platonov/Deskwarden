@@ -334,15 +334,15 @@ impl Demo {
 
 impl eframe::App for Demo {
     /// As in the app: this runs while the window is hidden, and `ui` does not.
-    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.window.keep_house(ctx);
-        ctx.request_repaint();
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.stays {
             if self.shot == 0 {
                 self.next(ctx);
             }
-            return;
+            return eframe::App::logic(&mut self.window, ctx, frame);
         }
+        self.window.keep_house(ctx);
+        ctx.request_repaint();
         if self.dialog.as_ref().is_some_and(OpenDialog::is_done) {
             self.dialog = None;
             self.leaving = Some(Leaving::both_ways());
