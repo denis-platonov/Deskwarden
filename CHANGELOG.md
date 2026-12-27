@@ -15,47 +15,30 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.5 - 2026-12-27
+
+> Deskwarden comes to the Mac and to Linux, links can go out by email, and a
+> security key works as the second step of signing in.
+
 ### Added
 
-- A security key (FIDO2) or passkey as the second step of signing in. Windows asks for it itself; on a Mac and on Linux your server's page does.
-- **Send by email** on a finished link: your own mail app opens with the letter written. The server isn't told who it goes to.
-- **Shared by me** and **Shared with me** are folders in the sidebar: each lists its items, with the people's names under them. Pasting an invite link moved to **Invitations**.
-- A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
-  the rest: the vault, one-time codes, sharing links, password health and
-  settings, on X11 and Wayland. It types a login into the app you are in, has
-  shortcuts that work in any app, waits in the tray when its window is closed,
-  and can open when you log in. One-time codes are read off the screen, out of
-  a picture, or, in the `.deb`, with a webcam. On Wayland, filling is off until
-  you switch it on in Settings > Shortcuts, because the desktop asks first; it
-  needs GNOME or KDE. In a browser, the logins for the website you are on come
-  first where the desktop's accessibility service is switched on. The `.deb`
-  can also unlock the vault with your computer's login, by fingerprint or
-  password. Both come for Intel, AMD and ARM processors. The window
-  has its own buttons in its top bar, as on Windows, and no title bar. It
-  tells you when a newer version is out and opens its page.
+- A Mac app, for Macs with an Apple chip. It is not signed by Apple yet, so macOS
+  asks before it opens it the first time.
+- A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for the
+  rest, for Intel, AMD and ARM processors. On Wayland, filling is off until you
+  switch it on in Settings > Shortcuts; it needs GNOME or KDE.
+- A security key (FIDO2) or passkey as the second step of signing in. Windows
+  asks for it itself; on a Mac and on Linux your server's page does.
+- **Send by email** on a finished link: your own mail app opens with the letter
+  written. The server isn't told who it goes to.
+- **Shared by me** and **Shared with me** are folders in the sidebar: each lists
+  its items, with the people's names under them. Pasting an invite link moved to
+  **Invitations**.
 
 ### Changed
 
-- On the Mac, a message about something that went wrong is shown in full and
-  stays long enough to be read.
-- Settings' rows and frame are shared with the Mac app. Nothing on the
-  Windows pages changes.
-- The Add 2FA code form's key field, live code and answers are shared with
-  the Mac app. The screen scan, the image file and the webcam stay Windows'
-  own, and nothing about them changes.
-- The breach scan's card and its history in Settings are shared with the Mac
-  app. Nothing on the Windows page changes.
-- The Import wizard and the export formats it reads are shared with the Mac
-  app. Nothing about importing on Windows changes.
-- The Shortcuts page's keys and how they are chosen are shared with the Mac
-  app. `settings.json` holds two more shortcuts, `open` and `lock`, which only
-  the Mac app uses.
-- How a login is ranked for an app, how a browser's address is checked against
-  its page, and how a login is planned for typing are shared with the Mac
-  app. What Windows offers and types is unchanged.
-- How a download is checked against GitHub's SHA-256 is shared with the Mac
-  app, which can now update itself. Windows' own updates are unchanged, and
-  each release gains two files for the Mac.
+- Much of the app is now shared between Windows, the Mac and Linux. What Windows
+  offers, types and imports is unchanged.
 
 ### Fixed
 
