@@ -1434,7 +1434,11 @@ mod tests {
         /// does not open a window" is a decision someone has to make; a module
         /// missing from BOTH lists fails below rather than being quietly
         /// unguarded.
-        const OPENS_NO_WINDOW: [&str; 114] = [
+        const OPENS_NO_WINDOW: [&str; 116] = [
+            // What a security key is asked, and Windows asking it: the window
+            // that puts up is Windows' own, over ours.
+            "security_key",
+            "windows_key",
             // What a Send is: dates, states and refusals.
             "send_model",
             // How a secret is wrapped on disk, what the vault cache asks of

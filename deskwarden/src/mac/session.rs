@@ -16,6 +16,7 @@ use deskwarden_core::rest::api::{
     SecondFactorAnswer,
 };
 use deskwarden_core::rest::backend::RestBackend;
+use deskwarden_core::security_key::{self, Words};
 use deskwarden_core::vault_backend::VaultBackend;
 use deskwarden_core::vault_bridge::{NewItem, VaultError, VaultItem};
 use deskwarden_core::send_model::{CreatedSend, SendError, SendPlan, SendSummary, SystemClock};
@@ -46,6 +47,8 @@ pub enum WorkerAsk {
     ApiKey { server: String, email: String, device: String, id: String, secret: Zeroizing<String>, password: Zeroizing<String> },
     Code { factor: SecondFactor, code: Zeroizing<String> },
     EmailCode,
+    /// The address of the page that asks a security key.
+    KeyPage,
     Refresh,
     /// Is this the account's master password? For an item that asks again.
     Check { item: String, password: Zeroizing<String> },
@@ -90,6 +93,7 @@ pub enum WorkerTold {
     NeedsCode(Vec<SecondFactor>),
     CodeFailed(String),
     CodeEmailed,
+    KeyPage(String),
     Refreshed(VaultSnapshot),
     RefreshFailed(String),
     /// The server no longer accepts this session.
@@ -365,6 +369,16 @@ impl WorkerState {
                 }
                 self.touch_off();
                 WorkerTold::TouchKept(false)
+            }
+            WorkerAsk::KeyPage => {
+                let challenge = self.challenge.as_ref()?;
+                let options = challenge.providers().iter().find_map(|factor| match factor {
+                    SecondFactor::SecurityKey { options } => Some(options),
+                    _ => None,
+                })?;
+                let heading = t("second_factor.heading_security_key");
+                let words = Words { heading, button: t("second_factor.continue"), back: t("second_factor.back") };
+                WorkerTold::KeyPage(security_key::page(challenge.server_url(), options, &words))
             }
             WorkerAsk::Code { factor, code } => {
                 let challenge = self.challenge.as_ref()?;

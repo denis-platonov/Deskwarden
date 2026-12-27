@@ -93,6 +93,10 @@ windows = { version = "0.58", features = [
     # (MonitorFromWindow/GetMonitorInfoW) and pixel access for extracting an
     # app icon from its HICON (GetDIBits) in the Add-app picker.
     "Win32_Graphics_Gdi",
+    # Asking a security key through webauthn.dll, found when it is wanted
+    # (src/windows_key.rs).
+    "Win32_Networking_WindowsWebServices",
+    "Win32_System_LibraryLoader",
     # SHGetFileInfoW, for reading an exe's small icon (picker_ui.rs), and
     # ShellExecuteW, for opening a vault item's website in the default
     # browser (vault_window/mod.rs::webbrowser_open) without shelling out to

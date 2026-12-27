@@ -450,6 +450,8 @@ impl Drop for CodeForm {
 /// What the code step asks for.
 pub enum CodeAsk {
     Submit(SecondFactor),
+    /// Open the page that asks a security key.
+    KeyPage,
     SendEmail,
     Back,
     /// The form for the account's API key.
@@ -466,6 +468,11 @@ impl CodeForm {
             trouble: None,
             sent: false,
         }
+    }
+
+    /// The security key, while it is what is asked for.
+    pub fn security_key(&self) -> Option<&SecondFactor> {
+        self.chosen.as_ref().filter(|factor| matches!(factor, SecondFactor::SecurityKey { .. }))
     }
 
     /// The next method after the chosen one that this app can do.
@@ -507,6 +514,8 @@ fn code_stage(ui: &mut Ui, form: &mut CodeForm) -> Option<CodeAsk> {
         };
     };
     let key = matches!(chosen, SecondFactor::YubiKey);
+    // Asked on a page of the server's, not typed.
+    let page = form.security_key().is_some();
     let (tile, heading, hint) = match &chosen {
         SecondFactor::Email { masked } => (
             ENVELOPE,
@@ -515,6 +524,11 @@ fn code_stage(ui: &mut Ui, form: &mut CodeForm) -> Option<CodeAsk> {
                 Some(to) => tf("second_factor.hint_email_masked", &[("address", to)]),
                 None => t("second_factor.hint_email_unmasked").to_string(),
             },
+        ),
+        SecondFactor::SecurityKey { .. } => (
+            glyph::PASSKEY,
+            t("second_factor.heading_security_key"),
+            t("second_factor.hint_security_key_page").to_string(),
         ),
         SecondFactor::YubiKey => {
             (glyph::PASSKEY, t("second_factor.heading_yubikey"), t("second_factor.hint_yubikey").to_string())
@@ -548,22 +562,28 @@ fn code_stage(ui: &mut Ui, form: &mut CodeForm) -> Option<CodeAsk> {
 
     let id = Id::new("mac-code");
     let bad = form.trouble.is_some();
-    let entry = if key {
-        ui.add_enabled_ui(!form.busy, |ui| auth::field_text(ui, id, &mut form.code, "", width, bad, None)).inner
-    } else {
-        auth::code_boxes(ui, id, &mut form.code, bad, width, !form.busy)
-    };
-    if !form.busy {
-        entry.request_focus();
+    if !page {
+        let entry = if key {
+            ui.add_enabled_ui(!form.busy, |ui| auth::field_text(ui, id, &mut form.code, "", width, bad, None)).inner
+        } else {
+            auth::code_boxes(ui, id, &mut form.code, bad, width, !form.busy)
+        };
+        if !form.busy {
+            entry.request_focus();
+        }
     }
     under(ui, form.trouble.clone());
-    ui.add_space(STAGE_GAP);
+    if !page || bad {
+        ui.add_space(STAGE_GAP);
+    }
 
     let label = if form.busy { t("login.checking") } else { t("second_factor.continue") };
     let pressed = auth::submit_button(ui, label, form.busy, width).clicked();
     if !form.busy && (pressed || ui.input(|i| i.key_pressed(Key::Enter))) {
         let length = form.code.trim().len();
-        if length == 0 || (!key && length < 6) {
+        if page {
+            ask = Some(CodeAsk::KeyPage);
+        } else if length == 0 || (!key && length < 6) {
             form.trouble = Some(t("second_factor.short_code").to_string());
         } else {
             ask = Some(CodeAsk::Submit(chosen));

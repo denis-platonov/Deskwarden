@@ -294,6 +294,12 @@ pub fn draw_composer(
             sends.composer = None;
             None
         }
+        RecordUiAction::Email => {
+            if let Some(letter) = record_ui::letter(composer) {
+                crate::pane::open_mail(&letter);
+            }
+            None
+        }
         RecordUiAction::SeeInShared => {
             sends.composer = None;
             sends.screen = Some(SharedScreen::default());

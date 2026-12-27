@@ -17,12 +17,14 @@ use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_ui::theme::SystemFaces;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue, Value};
+use deskwarden_core::security_key::CALLBACK;
 use zbus::MatchRule;
 use zeroize::Zeroizing;
 
 use crate::clip::Board;
 use crate::desktop::{AnyApp, AtLogin, Call, Chords, System, Tell};
 use crate::dialogs::Pick;
+use crate::key_page::Returned;
 use crate::qr::{Codes, Miss};
 use crate::tray::Tray;
 use crate::wayland::{self, Wayland};
@@ -76,6 +78,18 @@ impl Activated {
             tell(Call::Open);
         }
     }
+
+    /// Links the browser gave that copy.
+    fn open(&self, uris: Vec<String>, _platform_data: HashMap<String, OwnedValue>) {
+        if let Some(tell) = self.0.get() {
+            uris.into_iter().filter(|uri| is_key_page(uri)).take(1).for_each(|uri| tell(Call::Back(Returned::to(uri))));
+        }
+    }
+}
+
+/// The one kind of link this app is there for, and no longer than one is.
+fn is_key_page(uri: &str) -> bool {
+    uri.starts_with(CALLBACK) && uri.len() <= 16 * 1024
 }
 
 /// This copy's place on the session bus.
@@ -104,7 +118,11 @@ pub fn only_copy() -> Option<OnlyCopy> {
             Ok(_) => Ok(Some(bus)),
             Err(zbus::Error::NameTaken) => {
                 let nothing: HashMap<&str, Value<'_>> = HashMap::new();
-                bus.call_method(Some(APP_ID), APP_PATH, Some("org.freedesktop.Application"), "Activate", &(nothing,))?;
+                let application = Some("org.freedesktop.Application");
+                match std::env::args().skip(1).find(|word| is_key_page(word)) {
+                    Some(link) => bus.call_method(Some(APP_ID), APP_PATH, application, "Open", &(vec![link], nothing))?,
+                    None => bus.call_method(Some(APP_ID), APP_PATH, application, "Activate", &(nothing,))?,
+                };
                 Ok(None)
             }
             Err(e) => Err(e),
@@ -450,17 +468,17 @@ pub fn ask(pick: Pick, answer: Sender<Option<PathBuf>>, wake: Arc<dyn Fn() + Sen
     std::thread::spawn(work);
 }
 
-/// Opens a web page in the browser, through the desktop: this app starts no
-/// program of its own.
+/// Opens a web page in the browser, or a letter in the mail app, through the
+/// desktop: this app starts no program of its own.
 pub fn open(address: &str) {
-    if !address.starts_with("https://") && !address.starts_with("http://") {
-        log::warn!("only web pages are opened");
+    if !["https://", "http://", "mailto:"].iter().any(|kind| address.starts_with(kind)) {
+        log::warn!("only web pages and letters are opened");
         return;
     }
     let address = address.to_string();
     std::thread::spawn(move || {
         if let Err(e) = portal("org.freedesktop.portal.OpenURI", "OpenURI", Some(&address), HashMap::new()) {
-            log::warn!("the browser did not open: {e}");
+            log::warn!("the address did not open: {e}");
         }
     });
 }

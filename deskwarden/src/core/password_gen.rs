@@ -766,7 +766,7 @@ pub fn generate_passphrase(
 /// once and calls this fifteen thousand times, so it exercises the same
 /// indices, the same clamping and the same separator logic with the file read
 /// out of the loop.
-fn generate_passphrase_from(
+pub fn generate_passphrase_from(
     words: &[String],
     recipe: &PassphraseRecipe,
 ) -> Result<Zeroizing<String>, PasswordGenError> {

@@ -153,6 +153,8 @@
 //! success. Both sides of it are argued in
 //! [`crate::rest::api::RestClient::delete_folder`].
 
+mod attachments;
+pub use attachments::{Attachment, AttachmentFailure, LARGEST as LARGEST_ATTACHMENT};
 mod passkeys;
 
 pub use passkeys::{FoundPasskey, PasskeyFailure};

@@ -29,14 +29,14 @@ const MENU: &str = "com.canonical.dbusmenu";
 const ROWS: [Option<Call>; 7] =
     [Some(Call::Open), Some(Call::Fill), None, Some(Call::Lock), Some(Call::Sync), None, Some(Call::Quit)];
 
-fn words(call: Call) -> &'static str {
+fn words(call: &Call) -> &'static str {
     match call {
         Call::Open => AnyApp::Open.label(),
         Call::Fill => AnyApp::Fill.label(),
         Call::Lock => t("tray.lock"),
         Call::Sync => t("tray.sync"),
         Call::Quit => t("tray.quit"),
-        Call::Away(_) => "",
+        Call::Away(_) | Call::Back(_) => "",
     }
 }
 
@@ -47,7 +47,7 @@ type Said7 = [(String, bool); ROWS.len()];
 fn said(unlocked: bool) -> Said7 {
     ROWS.map(|row| match row {
         // An underscore marks the letter that chooses a row.
-        Some(call) => (words(call).replace('_', "__"), match call {
+        Some(call) => (words(&call).replace('_', "__"), match call {
             Call::Lock | Call::Sync => unlocked,
             Call::Fill => crate::reaches_other_apps(),
             _ => true,
@@ -157,7 +157,7 @@ impl Menu {
         }
         let at = usize::try_from(id).ok().and_then(|id| id.checked_sub(1));
         if let Some(Some(call)) = at.and_then(|at| ROWS.get(at)) {
-            (self.tell)(*call);
+            (self.tell)(call.clone());
         }
     }
 

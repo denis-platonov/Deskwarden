@@ -14,7 +14,7 @@ swiftc=$(xcrun --sdk macosx --find swiftc)
 "$swiftc" -O -parse-as-library -emit-library -static -module-name DeskwardenTouchID \
   -sdk "$sdk" -target "$(uname -m)-apple-macosx${MACOSX_DEPLOYMENT_TARGET:-13.0}" \
   -o "$out/libdeskwarden_touch_id.a" "$here/touch_id.swift" "$here/read_qr.swift" \
-  "$here/read_camera.swift" "$here/replace_app.swift" >&2
+  "$here/read_camera.swift" "$here/replace_app.swift" "$here/key_page.swift" >&2
 
 # Where the linker finds what Swift's objects ask for: the system's own Swift,
 # and the compiler's small compatibility archives.

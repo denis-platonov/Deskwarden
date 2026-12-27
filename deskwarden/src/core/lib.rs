@@ -40,6 +40,7 @@ pub mod http_agent;
 /// The translations and the functions that read them. Which languages the
 /// system prefers is the app's to find out and pass to `init`.
 pub mod i18n;
+pub mod import_formats;
 pub mod invite_link;
 pub mod item_facts;
 pub mod key_sequence;
@@ -66,6 +67,7 @@ pub mod rest;
 pub mod scan_history;
 pub mod sent_history;
 /// A Bitwarden Send as both back ends see it.
+pub mod security_key;
 pub mod send_model;
 /// The sentences a Send's errors and dates are told in.
 pub mod send_words;

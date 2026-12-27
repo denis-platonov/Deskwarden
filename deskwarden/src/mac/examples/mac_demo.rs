@@ -50,6 +50,7 @@ const SHOTS: &[(&str, Option<&str>)] = &[
     ("5h2-new-login", None),
     ("5h3-new-card", None),
     ("5i-share", Some("GitHub")),
+    ("5i1-share-link", Some("GitHub")),
     ("5i2-shared-item", Some("Acme VPN")),
     ("5i3-share-with-someone", Some("Acme VPN")),
     ("5j-shared", None),
@@ -292,6 +293,10 @@ impl Demo {
             Some(("5i-share", Some(item))) => {
                 self.window.open_item(item);
                 self.window.share_open_item();
+            }
+            Some(("5i1-share-link", Some(item))) => {
+                self.window.open_item(item);
+                self.window.show_finished_link("https://vault.example/#/send/made-up/link");
             }
             Some(("5i3-share-with-someone", Some(item))) => {
                 self.window.open_item(item);

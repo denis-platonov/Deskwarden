@@ -17,7 +17,8 @@ use zeroize::Zeroize;
 /// this prompt's opinion about which box to put the cursor in -- not a fact
 /// about the enum, which `rest::api` owns and which has no reason to know that
 /// a YubiKey is faster to reach for than an emailed code.
-const PRIORITY: [fn(&SecondFactor) -> bool; 3] = [
+const PRIORITY: [fn(&SecondFactor) -> bool; 4] = [
+    |f| matches!(f, SecondFactor::SecurityKey { .. }),
     |f| matches!(f, SecondFactor::YubiKey),
     |f| matches!(f, SecondFactor::Authenticator),
     |f| matches!(f, SecondFactor::Email { .. }),
@@ -132,6 +133,7 @@ pub fn factor_title(factor: &SecondFactor) -> &'static str {
     match factor {
         SecondFactor::Authenticator => i18n::t("second_factor.title_authenticator"),
         SecondFactor::Email { .. } => i18n::t("second_factor.title_email"),
+        SecondFactor::SecurityKey { .. } => i18n::t("second_factor.title_security_key"),
         SecondFactor::YubiKey => "YubiKey",
         SecondFactor::Unsupported(_) => i18n::t("second_factor.title_generic"),
     }
@@ -155,6 +157,7 @@ pub fn factor_hint(factor: &SecondFactor) -> String {
             i18n::t("second_factor.hint_email_unmasked")
                 .to_string()
         }
+        SecondFactor::SecurityKey { .. } => i18n::t("second_factor.hint_security_key").to_string(),
         SecondFactor::YubiKey => {
             i18n::t("second_factor.hint_yubikey")
                 .to_string()
@@ -254,6 +257,7 @@ pub fn message_for(trouble: Trouble) -> &'static str {
         Trouble::Unreachable => {
             i18n::t("login.err_unreachable")
         }
+        Trouble::KeyNotUsed => i18n::t("second_factor.err_key_unused"),
     }
 }
 
@@ -267,7 +271,10 @@ impl Prompt {
     /// password.
     pub fn went_wrong(&mut self, trouble: Trouble) {
         self.busy = false;
-        self.error = Some(message_for(trouble).to_string());
+        // A key has no code to check.
+        let key = trouble == Trouble::CodeRejected && matches!(self.chosen, Some(SecondFactor::SecurityKey { .. }));
+        let message = if key { i18n::t("second_factor.err_key_rejected") } else { message_for(trouble) };
+        self.error = Some(message.to_string());
         match trouble {
             Trouble::CodeRejected => {
                 self.code.zeroize();
@@ -276,7 +283,7 @@ impl Prompt {
             // The box is left exactly as it was: a send that failed may be the
             // SECOND send, and the code from the first one is still good.
             Trouble::EmailSendFailed => self.email_sent = false,
-            Trouble::ChallengeExpired | Trouble::Unreachable => {}
+            Trouble::ChallengeExpired | Trouble::Unreachable | Trouble::KeyNotUsed => {}
         }
     }
 }
@@ -298,6 +305,8 @@ pub enum PromptAction {
     /// No `Debug` on this enum, because this variant carries a live one-time
     /// code and [`crate::rest::api::SecondFactorAnswer`] refuses to print one.
     Submit(crate::rest::api::SecondFactorAnswer),
+    /// Ask the security key.
+    UseKey,
     /// Back to the master password.
     Back,
     /// **The unsupported-only card's one way forward**: the personal API key
@@ -329,6 +338,7 @@ pub fn draw(ui: &mut egui::Ui, prompt: &mut Prompt) -> Option<PromptAction> {
 pub fn stage_heading(factor: &SecondFactor) -> &'static str {
     match factor {
         SecondFactor::Authenticator | SecondFactor::Email { .. } => i18n::t("second_factor.heading_code"),
+        SecondFactor::SecurityKey { .. } => i18n::t("second_factor.heading_security_key"),
         SecondFactor::YubiKey => i18n::t("second_factor.heading_yubikey"),
         SecondFactor::Unsupported(_) => i18n::t("second_factor.title_generic"),
     }
@@ -348,7 +358,7 @@ fn tile_glyph(factor: &SecondFactor) -> &'static str {
     match factor {
         SecondFactor::Authenticator => crate::kit::auth::PHONE_CODE,
         SecondFactor::Email { .. } => "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 7l-10 6L2 7",
-        SecondFactor::YubiKey => crate::kit::icon::glyph::PASSKEY,
+        SecondFactor::SecurityKey { .. } | SecondFactor::YubiKey => crate::kit::icon::glyph::PASSKEY,
         SecondFactor::Unsupported(_) => crate::kit::auth::LOCK_TILE,
     }
 }
@@ -433,34 +443,40 @@ fn draw_form(ui: &mut egui::Ui, prompt: &mut Prompt) -> Option<PromptAction> {
         ui.add_space(20.0);
     }
 
+    // A security key is asked, not typed.
+    let key = matches!(chosen, SecondFactor::SecurityKey { .. });
     let entry_id = egui::Id::new("auth-second-factor-code");
     let bad = prompt.error.is_some();
-    let entry = if six_digits(&chosen) {
+    let entry = (!key).then(|| if six_digits(&chosen) {
         auth::code_boxes(ui, entry_id, &mut prompt.code, bad, width, !prompt.busy)
     } else {
         ui.add_enabled_ui(!prompt.busy, |ui| {
             auth::field_text(ui, entry_id, &mut prompt.code, "", width, bad, None)
         })
         .inner
-    };
+    });
     // A YubiKey types its code and presses Enter itself, which is why the
     // focus goes here on entry and why Enter submits.
-    if !prompt.busy {
+    if let Some(entry) = entry.as_ref().filter(|_| !prompt.busy) {
         entry.request_focus();
     }
-    let entered = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let entered = entry.is_none_or(|entry| entry.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
     if let Some(error) = prompt.error.as_deref() {
         ui.add_space(8.0);
         auth::field_error(ui, error);
     }
 
-    ui.add_space(20.0);
+    if !key || bad {
+        ui.add_space(20.0);
+    }
     let label = if prompt.busy { crate::login_ui::checking_label() } else { continue_label() };
     let go = auth::submit_button(ui, label, prompt.busy, width).clicked();
     if (go || entered) && !prompt.busy && asked.is_none() {
         let code = prompt.code.trim().to_string();
-        if code.is_empty() || (six_digits(&chosen) && code.len() < 6) {
+        if key {
+            asked = Some(PromptAction::UseKey);
+        } else if code.is_empty() || (six_digits(&chosen) && code.len() < 6) {
             prompt.error = Some(short_code().to_string());
         } else {
             asked = Some(PromptAction::Submit(crate::rest::api::SecondFactorAnswer::new(
@@ -1090,6 +1106,28 @@ mod tests {
         let mut prompt = Prompt::new(vec![SecondFactor::Authenticator]);
         prompt.code = "482913".to_string();
         assert!(matches!(press_continue(&mut prompt), Some(PromptAction::Submit(_))));
+    }
+
+    /// Nothing to type: Continue has Windows ask for it, and what goes wrong
+    /// is said of a key and not of a code.
+    #[test]
+    fn a_security_key_is_asked_and_not_typed() {
+        let mut prompt = Prompt::new(vec![
+            SecondFactor::Authenticator,
+            SecondFactor::SecurityKey { options: String::new() },
+        ]);
+        let (_, painted) = stage_frames(&mut prompt);
+        assert!(painted.text(i18n::t("second_factor.heading_security_key")).is_some());
+        assert!(matches!(press_continue(&mut prompt), Some(PromptAction::UseKey)));
+        for (trouble, says) in [
+            (Trouble::CodeRejected, "second_factor.err_key_rejected"),
+            (Trouble::KeyNotUsed, "second_factor.err_key_unused"),
+            (Trouble::Unreachable, "login.err_unreachable"),
+        ] {
+            prompt.went_wrong(trouble);
+            assert_eq!(prompt.error.as_deref(), Some(i18n::t(says)));
+        }
+        assert!(matches!(press_continue(&mut prompt), Some(PromptAction::UseKey)), "a key can be asked again");
     }
 
     #[test]

@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let desktop = deskwarden_mac::desktop::Desktop::system(move || ctx.request_repaint());
             #[cfg(target_os = "linux")]
             let desktop = Some(deskwarden_mac::desktop::Desktop::on_linux(&only, move || ctx.request_repaint()));
-            let window = window.on_desktop(desktop);
+            let window = window.on_desktop(desktop).asking_keys(deskwarden_mac::key_page::KeyPage::system());
             let ctx = cc.egui_ctx.clone();
             let window = window.fill_with(deskwarden_mac::fill::Filler::system(move || ctx.request_repaint()));
             let ctx = cc.egui_ctx.clone();

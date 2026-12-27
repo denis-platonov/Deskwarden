@@ -369,6 +369,16 @@ pub fn open_in_browser(url: &str) {
     open(url);
 }
 
+/// Opens a letter, as `record_ui::letter` writes it, in the user's mail app.
+/// It holds a link, so it is not logged.
+pub fn open_mail(letter: &str) {
+    if !letter.starts_with("mailto:") {
+        log::warn!("refused to open a letter that is not one");
+        return;
+    }
+    open(letter);
+}
+
 #[cfg(target_os = "macos")]
 fn open(url: &str) {
     use objc2_app_kit::NSWorkspace;
@@ -378,7 +388,7 @@ fn open(url: &str) {
         return;
     };
     if !NSWorkspace::sharedWorkspace().openURL(&address) {
-        log::warn!("the browser did not open the address");
+        log::warn!("no app opened the address");
     }
 }
 
@@ -388,7 +398,7 @@ use crate::linux::open;
 /// Anywhere else this crate is only built to be tested.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open(_: &str) {
-    log::info!("opening a web address is the Mac's");
+    log::info!("opening an address is the Mac's");
 }
 
 /// The pane's egui id for `item`, so its scroll position is the item's own.

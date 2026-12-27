@@ -17,6 +17,7 @@ use deskwarden_core::look::ThemeChoice;
 use deskwarden_core::record::payload::read_json;
 use deskwarden_core::rest::notifications::HubListener;
 use deskwarden_core::scan_history::SCAN_HISTORY_FILE_NAME;
+use deskwarden_core::security_key;
 use deskwarden_core::settings::{AutoLock, ClearInterval, Settings, SETTINGS_FILE_NAME};
 use deskwarden_core::vault_bridge::ItemKind;
 use deskwarden_ui::brand_mark;
@@ -39,6 +40,7 @@ use crate::frame;
 use crate::fill_view::{self, FillAsk, FillScreen};
 use crate::health_view::Health;
 use crate::icons::SiteIcons;
+use crate::key_page::KeyPage;
 use crate::look;
 use crate::panel::{self, Panel};
 use crate::qr::Reader;
@@ -110,9 +112,16 @@ pub struct MacWindow {
     fill: Option<FillScreen>,
     /// The window is small for it. See [`panel`].
     panel: Option<Panel>,
+    /// See [`Self::asking_keys`].
+    key_page: KeyPage,
+    /// It is open, or was when last looked at.
+    key_page_open: bool,
     /// When the window was last put out of sight, until it comes forward.
     hidden: Cell<Option<Instant>>,
 }
+
+/// How often the page that asks a security key is looked at.
+const KEY_PAGE_EVERY: Duration = Duration::from_millis(200);
 
 /// Opens a connection the server announces changes over.
 pub type Listener = Box<dyn Fn() -> HubListener>;
@@ -167,6 +176,8 @@ impl MacWindow {
             filler: None,
             fill: None,
             panel: None,
+            key_page: KeyPage::none(),
+            key_page_open: false,
             hidden: Cell::new(None),
         };
         window.obey_settings(ctx);
@@ -192,6 +203,13 @@ impl MacWindow {
     /// a scan button that starts nothing, so no test and no demo asks anyone.
     pub fn scan_with(mut self, check: BreachCheck) -> Self {
         self.breach_check = Some(check);
+        self
+    }
+
+    /// How the page that asks a security key is opened. **Only `main` says**:
+    /// a window without it opens none.
+    pub fn asking_keys(mut self, page: KeyPage) -> Self {
+        self.key_page = page;
         self
     }
 
@@ -393,6 +411,17 @@ impl MacWindow {
         }
     }
 
+    /// Opens the same dialog where it ends, with `link` made.
+    pub fn show_finished_link(&mut self, link: &str) {
+        self.share_open_item();
+        if let MacScreen::Vault(v) = &mut self.screen {
+            if let Some(composer) = v.sends.composer.as_mut() {
+                composer.summary = deskwarden_ui::vault_window::record_ui::done_summary(&composer.draft, false);
+                composer.done = Some(Zeroizing::new(link.to_string()));
+            }
+        }
+    }
+
     /// Opens the dialog that shares the open item with someone.
     pub fn share_open_item_with_someone(&mut self) {
         if let MacScreen::Vault(v) = &mut self.screen {
@@ -523,6 +552,12 @@ impl MacWindow {
         if ctx.input(|i| !i.events.is_empty()) {
             self.last_active = now;
         }
+        if self.key_page_open {
+            match (self.key_page.take)() {
+                Some(back) => self.key_answered(back.address()),
+                None => ctx.request_repaint_after(KEY_PAGE_EVERY),
+            }
+        }
         while let Some(told) = self.worker.next() {
             self.hear(told);
         }
@@ -608,10 +643,28 @@ impl MacWindow {
         }
     }
 
+    /// The page that asked a security key came back to this address.
+    fn key_answered(&mut self, back: &str) {
+        self.key_page_open = false;
+        let MacScreen::Code(form) = &mut self.screen else { return };
+        let Some(factor) = form.security_key().filter(|_| !form.busy).cloned() else { return };
+        match security_key::answer(back) {
+            Some(answer) => {
+                (form.busy, form.trouble) = (true, None);
+                self.worker.ask(WorkerAsk::Code { factor, code: Zeroizing::new(answer) });
+            }
+            None => form.trouble = Some(t("second_factor.err_key_unused").into()),
+        }
+    }
+
     fn answer(&mut self, ctx: &egui::Context, call: Call, now: SystemTime) {
         match call {
             Call::Open => {
                 self.fill = None;
+                self.come_forward(ctx, now);
+            }
+            Call::Back(back) => {
+                self.key_answered(back.address());
                 self.come_forward(ctx, now);
             }
             Call::Fill => {
@@ -842,7 +895,16 @@ impl MacWindow {
             }
             (WorkerTold::CodeFailed(why), MacScreen::Code(form)) => {
                 form.busy = false;
-                form.trouble = Some(why);
+                // A key has no code to check.
+                let key = form.security_key().is_some() && why == t("mac.code_refused");
+                form.trouble = Some(if key { t("second_factor.err_key_rejected").into() } else { why });
+            }
+            (WorkerTold::KeyPage(url), MacScreen::Code(form)) => {
+                form.busy = false;
+                self.key_page_open = (self.key_page.open)(&url);
+                if !self.key_page_open {
+                    form.trouble = Some(t("second_factor.err_key_unused").into());
+                }
             }
             (WorkerTold::CodeEmailed, MacScreen::Code(form)) => {
                 form.busy = false;
@@ -1134,6 +1196,10 @@ impl MacWindow {
                         (form.busy, form.trouble, form.sent) = (true, None, false);
                         self.worker.ask(WorkerAsk::EmailCode);
                     }
+                    Some(CodeAsk::KeyPage) => {
+                        (form.busy, form.trouble) = (true, None);
+                        self.worker.ask(WorkerAsk::KeyPage);
+                    }
                     Some(CodeAsk::Submit(factor)) => {
                         (form.busy, form.trouble) = (true, None);
                         let code = Zeroizing::new(std::mem::take(&mut form.code));
@@ -1341,6 +1407,7 @@ mod tests {
     use deskwarden_ui::item_icon;
     use deskwarden_ui::vault_window::{icon_modal, item_list, record_ui, sequence_builder, share_ui};
     use crate::icon_pick::IconPick;
+    use crate::key_page::Returned;
     use crate::pane::{PaneAsk, PaneMode};
     use egui::{Modifiers, Pos2, Rect, Shape};
     use crate::camera::{CameraNews, CameraPicture, CameraFeed, Refusal};
@@ -1618,6 +1685,43 @@ mod tests {
         assert!(run.sees(t("second_factor.send_code")));
         run.click(t("second_factor.continue"));
         assert!(run.sees(t("second_factor.short_code")));
+    }
+
+    #[test]
+    fn a_security_key_is_asked_on_the_servers_page() {
+        let mut run = TestWindow::locked(&[]);
+        let key = SecondFactor::SecurityKey { options: "{}".into() };
+        run.tell(WorkerTold::NeedsCode(vec![SecondFactor::Authenticator, key]));
+        assert!(run.sees(t("second_factor.heading_security_key")) && !run.sees(t("second_factor.heading_code")));
+        let form = |run: &TestWindow| match &run.window.screen {
+            MacScreen::Code(form) => (form.busy, form.trouble.clone()),
+            _ => panic!("not the second step"),
+        };
+        run.click(t("second_factor.continue"));
+        assert_eq!(form(&run), (true, None));
+
+        // A page that cannot be opened, one that is closed, and a stray link.
+        let unused = Some(t("second_factor.err_key_unused").to_string());
+        run.tell(WorkerTold::KeyPage("https://vault.example.com/page".into()));
+        assert_eq!(form(&run), (false, unused.clone()));
+        run.window.key_page = KeyPage { open: |url| url == "https://vault.example.com/page", take: || Some(Returned::to(String::new())) };
+        run.click(t("second_factor.continue"));
+        run.tell(WorkerTold::KeyPage("https://vault.example.com/page".into()));
+        assert_eq!((form(&run), run.window.key_page_open), ((false, unused.clone()), false));
+        let ctx = run.ctx.clone();
+        run.window.answer(&ctx, Call::Back(Returned::to("bitwarden://webauthn-callback?data=%7B%7D".into())), SystemTime::now());
+        assert_eq!(form(&run), (false, unused));
+
+        let answer = "bitwarden://webauthn-callback?data=%7B%22response%22%3A%7B%22signature%22%3A%22AQ%22%7D%7D";
+        run.window.answer(&ctx, Call::Back(Returned::to(answer.into())), SystemTime::now());
+        assert_eq!(form(&run), (true, None));
+        run.tell(WorkerTold::CodeFailed(t("mac.code_refused").into()));
+        assert_eq!(form(&run), (false, Some(t("second_factor.err_key_rejected").into())));
+
+        run.click(t("second_factor.other_method"));
+        assert!(run.sees(t("second_factor.heading_code")));
+        run.window.answer(&ctx, Call::Back(Returned::to(answer.into())), SystemTime::now());
+        assert_eq!(form(&run), (false, None), "an answer nobody asked for");
     }
 
     #[test]

@@ -48,6 +48,7 @@ pub mod health_view;
 pub mod icon_pick;
 pub mod icons;
 pub mod items;
+pub mod key_page;
 pub mod language;
 #[cfg(target_os = "linux")]
 pub mod linux;

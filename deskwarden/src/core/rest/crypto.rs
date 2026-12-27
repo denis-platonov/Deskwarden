@@ -850,6 +850,34 @@ pub fn open_bytes(key: &[u8; SYMMETRIC_KEY_LEN], sealed: &str) -> Result<Zeroizi
     decrypt(&SymmetricKey::from_okm(key), &sealed.parse()?)
 }
 
+/// A file's contents sealed as Bitwarden's apps upload them: the type, the IV,
+/// the MAC and the ciphertext, as bytes and not as text.
+pub fn seal_file(key: &SymmetricKey, plain: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    let EncString::AesCbc256HmacSha256B64 { iv, ct, mac } = encrypt(key, plain)? else {
+        return Err(CryptoError::UnknownType);
+    };
+    let mut out = Vec::with_capacity(1 + iv.len() + mac.len() + ct.len());
+    out.push(2);
+    out.extend_from_slice(&iv);
+    out.extend_from_slice(&mac);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// What [`seal_file`] made of it, or another app of Bitwarden's.
+pub fn open_file(key: &SymmetricKey, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    const HEAD: usize = 1 + BLOCK + KEY_LEN;
+    if sealed.first() != Some(&2) {
+        return Err(CryptoError::UnknownType);
+    }
+    if sealed.len() <= HEAD {
+        return Err(CryptoError::Malformed("the file is cut short"));
+    }
+    let iv = sealed[1..=BLOCK].try_into().expect("a block");
+    let mac = sealed[1 + BLOCK..HEAD].try_into().expect("a MAC");
+    decrypt(key, &EncString::AesCbc256HmacSha256B64 { iv, ct: sealed[HEAD..].to_vec(), mac })
+}
+
 /// [`encrypt`] with the IV handed in rather than generated.
 ///
 /// Split out so that the *randomness* is in exactly one place -- the four

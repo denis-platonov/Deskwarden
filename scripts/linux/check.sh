@@ -51,6 +51,7 @@ for _ in $(seq 1 30); do grep -q ready "$work/portal" && break; sleep 0.2; done
 "$probe" open > "$work/open" 2>&1; has "$work/open" "chosen: Ok(None)"
 "$probe" browse https://example.com/page > "$work/browse" 2>&1; has "$work/portal" "opened https://example.com/page"
 [ ! -s "$work/browse" ] || fail "opening a page complained" "$work/browse"
+"$probe" browse "mailto:ann@example.com?subject=a%20link" > "$work/browse" 2>&1; has "$work/portal" "opened mailto:ann@example.com?subject=a%20link"
 "$probe" browse file:///etc/passwd > "$work/browse" 2>&1; ! grep -q passwd "$work/portal" || fail "it opened a file"
 "$probe" screens > "$work/shot" 2>&1; has "$work/shot" "1 read: $code"
 [ ! -e "$work/shot one.png" ] || fail "the picture of the screen was left behind"

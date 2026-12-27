@@ -114,7 +114,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::http_agent::TotalBounded;
-use crate::rest::crypto::{CryptoError, Kdf, MasterKey, master_key};
+use crate::rest::crypto::{CryptoError, EncString, Kdf, MasterKey, master_key};
 use crate::rest::sync::SyncResponse;
 use crate::rest::write::{MappedCipher, MappedFolder};
 
@@ -161,6 +161,10 @@ const SYNC_DEADLINE: Duration = Duration::from_secs(120);
 /// deadline that someone later tunes for a slow KDF should not silently
 /// re-tune how long a save hangs for.
 const WRITE_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Total-time bound for one attachment's contents, either way: its size is the
+/// user's own choice, and a phone's connection is slow.
+const FILE_DEADLINE: Duration = Duration::from_secs(600);
 
 /// The deadline on the two anonymous Send-access routes and on the grant that
 /// feeds them.
@@ -427,11 +431,16 @@ pub enum SecondFactor {
     Email { masked: Option<String> },
     /// Provider 3: a YubiKey OTP, typed by the key itself.
     YubiKey,
+    /// Provider 7: a security key (WebAuthn). `options` is what the server
+    /// asks of the key, as it sent them; see [`crate::security_key`]. A
+    /// server that names the provider without them leaves nothing to ask a
+    /// key with, and that is [`Self::Unsupported`].
+    SecurityKey { options: String },
     /// A provider this client cannot complete -- Duo (2), OrganizationDuo
-    /// (6), WebAuthn (7).
+    /// (6).
     ///
     /// **Not an error, and it carries its number for a reason.** An account
-    /// with WebAuthn *and* an authenticator app must still be offered the
+    /// with Duo *and* an authenticator app must still be offered the
     /// authenticator, and an account with nothing else needs to be told which
     /// provider it wants, so the message can name Duo instead of saying
     /// "two-step login" and leaving the user to guess.
@@ -447,6 +456,7 @@ impl SecondFactor {
             Self::Authenticator => 0,
             Self::Email { .. } => 1,
             Self::YubiKey => 3,
+            Self::SecurityKey { .. } => 7,
             Self::Unsupported(number) => *number,
         }
     }
@@ -457,6 +467,9 @@ impl SecondFactor {
             0 => Self::Authenticator,
             1 => Self::Email { masked: masked_email(detail) },
             3 => Self::YubiKey,
+            7 if detail.is_some_and(|d| d.get("challenge").is_some_and(serde_json::Value::is_string)) => {
+                Self::SecurityKey { options: detail.map(ToString::to_string).unwrap_or_default() }
+            }
             other => Self::Unsupported(other),
         }
     }
@@ -464,8 +477,8 @@ impl SecondFactor {
 
 /// The one factor to offer first when an account has several.
 ///
-/// Bitwarden's own priority order, restricted to the three completed here:
-/// YubiKey, then Authenticator, then Email. Email is last because it is the
+/// Bitwarden's own priority order, restricted to the four completed here:
+/// a security key, YubiKey, then Authenticator, then Email. Email is last because it is the
 /// only one that costs a round trip and a wait; the other two are already on
 /// the user's phone or key.
 ///
@@ -476,7 +489,8 @@ impl SecondFactor {
 pub fn preferred_second_factor(factors: &[SecondFactor]) -> Option<&SecondFactor> {
     factors
         .iter()
-        .find(|f| matches!(f, SecondFactor::YubiKey))
+        .find(|f| matches!(f, SecondFactor::SecurityKey { .. }))
+        .or_else(|| factors.iter().find(|f| matches!(f, SecondFactor::YubiKey)))
         .or_else(|| factors.iter().find(|f| matches!(f, SecondFactor::Authenticator)))
         .or_else(|| factors.iter().find(|f| matches!(f, SecondFactor::Email { .. })))
 }
@@ -988,6 +1002,8 @@ pub struct RestClient {
     sync_agent: TotalBounded,
     /// The cipher write endpoints. See [`WRITE_DEADLINE`].
     write_agent: TotalBounded,
+    /// An attachment's contents. See [`FILE_DEADLINE`].
+    file_agent: TotalBounded,
     /// **The Send-access routes, and nothing else.** See
     /// [`SEND_ACCESS_DEADLINE`] for the number, and
     /// [`RestClient::mint_send_access_token`] for why these three requests are
@@ -1007,6 +1023,7 @@ impl RestClient {
             auth_agent: crate::http_agent::bounded_total(CONNECT_TIMEOUT, AUTH_DEADLINE),
             sync_agent: crate::http_agent::bounded_total(CONNECT_TIMEOUT, SYNC_DEADLINE),
             write_agent: crate::http_agent::bounded_total(CONNECT_TIMEOUT, WRITE_DEADLINE),
+            file_agent: crate::http_agent::bounded_total(CONNECT_TIMEOUT, FILE_DEADLINE),
             anon_agent: crate::http_agent::bounded_total(CONNECT_TIMEOUT, SEND_ACCESS_DEADLINE),
         }
     }
@@ -1688,6 +1705,103 @@ impl RestClient {
         self.refreshing(session, |session| {
             self.unit_from(self.bearer(self.write_agent.delete(&url), session).call())
         })
+    }
+
+    // ---- attachments --------------------------------------------------------
+
+    /// `POST /api/ciphers/{id}/attachment/v2` -- says that a file is coming.
+    /// The answer names it, and says where and how to send its contents.
+    pub fn offer_attachment(
+        &self,
+        session: &mut Session,
+        id: &str,
+        name: &EncString,
+        key: &EncString,
+        size: usize,
+    ) -> Result<serde_json::Value, RestError> {
+        let url = self.cipher_url(id, "/attachment/v2")?;
+        let offer = AttachmentOffer::new(name, key, size);
+        self.refreshing(session, |session| {
+            attachment_answer(self.bearer(self.write_agent.post(&url), session).send_json(offer.body()))?
+                .into_json()
+                .map_err(|_| RestError::Parse("a JSON body"))
+        })
+    }
+
+    /// The request that sends the contents where `offer` says. It is made with
+    /// the session and sent without it: nothing else waits for a slow upload.
+    pub fn attachment_upload(
+        &self,
+        session: &Session,
+        id: &str,
+        offer: &serde_json::Value,
+    ) -> Result<AttachmentUpload, RestError> {
+        // The server's own storage, or an address that lets in whoever has it.
+        let away = offer.get("fileUploadType").and_then(serde_json::Value::as_u64) == Some(1);
+        let request = if away {
+            let request = self.file_agent.put(&self.file_address(offer)?);
+            request.set("x-ms-blob-type", "BlockBlob").set("Content-Type", "application/octet-stream")
+        } else {
+            let url = self.attachment_url(id, &string_at(offer, "attachmentId"))?;
+            let request = self.bearer(self.file_agent.post(&url), session);
+            request.set("Content-Type", &format!("multipart/form-data; boundary={FILE_EDGE}"))
+        };
+        Ok(AttachmentUpload { request, away })
+    }
+
+    /// `GET /api/ciphers/{id}/attachment/{attachment}` -- where its contents
+    /// are, and its wrapped key, if it has one.
+    pub fn find_attachment(
+        &self,
+        session: &mut Session,
+        id: &str,
+        attachment: &str,
+    ) -> Result<serde_json::Value, RestError> {
+        let url = self.attachment_url(id, attachment)?;
+        self.refreshing(session, |session| {
+            self.value_from(self.bearer(self.sync_agent.get(&url), session).call())
+        })
+    }
+
+    /// The contents [`Self::find_attachment`] told of, still sealed, and no
+    /// more than `most` bytes of them.
+    pub fn fetch_attachment(&self, about: &serde_json::Value, most: u64) -> Result<Vec<u8>, RestError> {
+        use std::io::Read as _;
+        let answer = attachment_answer(self.file_agent.get(&self.file_address(about)?).call())?;
+        let mut sealed = Vec::new();
+        let read = answer.into_reader().take(most + 1).read_to_end(&mut sealed);
+        read.map_err(|e| RestError::Transport(e.to_string()))?;
+        if sealed.len() as u64 > most {
+            return Err(RestError::Status(413));
+        }
+        Ok(sealed)
+    }
+
+    /// `DELETE /api/ciphers/{id}/attachment/{attachment}` -- for good.
+    pub fn delete_attachment(&self, session: &mut Session, id: &str, attachment: &str) -> Result<(), RestError> {
+        let url = self.attachment_url(id, attachment)?;
+        self.refreshing(session, |session| {
+            self.unit_from(self.bearer(self.write_agent.delete(&url), session).call())
+        })
+    }
+
+    fn attachment_url(&self, id: &str, attachment: &str) -> Result<String, RestError> {
+        if !is_url_path_safe(attachment) {
+            return Err(RestError::UnsafeId);
+        }
+        self.cipher_url(id, &format!("/attachment/{attachment}"))
+    }
+
+    /// Where the server keeps a file. It may be another company's storage, but
+    /// not one reached in the clear unless the server itself is.
+    fn file_address(&self, about: &serde_json::Value) -> Result<String, RestError> {
+        let url = string_at(about, "url");
+        let its_own = url.strip_prefix(&self.base_url).is_some_and(|rest| rest.starts_with('/'));
+        if its_own || url.starts_with("https://") {
+            Ok(url)
+        } else {
+            Err(RestError::Parse("an address for the file"))
+        }
     }
 
     /// `PUT /api/ciphers/{id}/archive` -- into the archive.
@@ -2469,6 +2583,62 @@ fn classify_json_400(json: &serde_json::Value) -> RestError {
     RestError::Rejected { error, description }
 }
 
+/// Between the parts of an upload to the server's own storage.
+const FILE_EDGE: &str = "deskwarden-file-edge-4b1f0c7e92d8";
+
+/// What an offer of a file says: two sealed texts and a size, and no way to
+/// put anything else in it.
+struct AttachmentOffer(serde_json::Value);
+
+impl AttachmentOffer {
+    fn new(name: &EncString, key: &EncString, size: usize) -> Self {
+        Self(serde_json::json!({
+            "fileName": name.to_string(), "key": key.to_string(), "fileSize": size, "adminRequest": false,
+        }))
+    }
+
+    fn body(&self) -> &serde_json::Value {
+        &self.0
+    }
+}
+
+/// See [`RestClient::attachment_upload`].
+pub struct AttachmentUpload {
+    request: ureq::Request,
+    away: bool,
+}
+
+impl AttachmentUpload {
+    pub fn send(self, sealed: &[u8]) -> Result<(), RestError> {
+        if self.away {
+            return attachment_answer(self.request.send_bytes(sealed)).map(drop);
+        }
+        let mut body = format!(
+            "--{FILE_EDGE}\r\nContent-Disposition: form-data; name=\"data\"; filename=\"file\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(sealed);
+        body.extend_from_slice(format!("\r\n--{FILE_EDGE}--\r\n").as_bytes());
+        attachment_answer(self.request.send_bytes(&body)).map(drop)
+    }
+}
+
+/// An attachment route's outcome. A refusal keeps the server's own sentence:
+/// it may be that the account does not pay for files.
+fn attachment_answer(answer: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, RestError> {
+    match answer {
+        Ok(ok) => Ok(ok),
+        Err(ureq::Error::Status(401, _)) => Err(RestError::Unauthorized),
+        Err(ureq::Error::Status(400, body)) => {
+            let description = string_at(&json_body_of(body), "message");
+            Err(RestError::Rejected { error: String::new(), description })
+        }
+        Err(ureq::Error::Status(code, _)) => Err(RestError::Status(code)),
+        Err(e @ ureq::Error::Transport(_)) => Err(RestError::Transport(transport_text(&e))),
+    }
+}
+
 /// A sharing route's outcome.
 ///
 /// Its own classifier and not [`RestClient::value_from`], for two
@@ -3100,6 +3270,22 @@ mod tests {
             providers: providers.clone(),
         };
         assert_eq!(failure.into_rest(), RestError::TwoFactorRequired { providers });
+    }
+
+    /// What the server asks of the key goes with the factor, whole.
+    #[test]
+    fn a_security_key_comes_with_its_challenge_and_first() {
+        let json = challenge_body(
+            r#"{"TwoFactorProviders":["0","7"],"TwoFactorProviders2":{"0":null,"7":{"challenge":"AQID","rpId":"v.example"}}}"#,
+        );
+        let providers = provider_strings(&json).expect("the array");
+        let factors = second_factors_from(&providers, &json);
+        let Some(SecondFactor::SecurityKey { options }) = preferred_second_factor(&factors) else {
+            panic!("not offered first: {factors:?}");
+        };
+        let told: serde_json::Value = serde_json::from_str(options).expect("JSON");
+        assert_eq!((told["challenge"].as_str(), told["rpId"].as_str()), (Some("AQID"), Some("v.example")));
+        assert_eq!(factors[1].number(), 7);
     }
 
     /// Bitwarden's priority order, restricted to what this client completes.
@@ -3884,11 +4070,17 @@ mod tests {
         // sends a `SharingRequest`'s body, and that type has no constructor
         // outside `rest::sharing_api`, so every body through it is
         // enumerable in one file; see the door's own doc.
+        //
+        // **Twelve, and the twelfth offers an attachment.** Its name and its
+        // key come in as `EncString`s, which only an encryption makes, and
+        // the third field is a size. The named assertion below holds it.
         assert_eq!(
             production.matches("send_json(").count(),
-            11,
+            12,
             "a new JSON body sender appeared in rest::api"
         );
+        assert!(production.contains("fn new(name: &EncString, key: &EncString, size: usize) -> Self"));
+        assert_eq!(production.matches("self.write_agent.post(&url), session).send_json(offer.body())").count(), 1);
         // Two of them are the cipher writers, and both send a mapped cipher.
         assert_eq!(
             production.matches("send_json(cipher.body())").count(),
@@ -3984,11 +4176,12 @@ mod tests {
         // the half the total cannot say -- that the new body went out on the
         // *write* agent with the vault's session, which is where a Send the
         // account owns belongs, and not on `anon_agent`, which is reached by
-        // a link a stranger pasted.
+        // a link a stranger pasted. **The seventh offers an attachment**, which
+        // belongs to an item of the vault's own.
         assert_eq!(
             production.matches("self.write_agent.post(&url), session).send_json").count()
                 + production.matches("self.write_agent.put(&url), session).send_json").count(),
-            6,
+            7,
             "the write agent gained another body-carrying call -- and a receive that moved \
              this number is a receive that was handed the vault's session"
         );

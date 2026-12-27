@@ -11,15 +11,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deskwarden_core::chord::Chord;
+use crate::key_page::Returned;
 use crate::words::t;
 use deskwarden_core::lock_reason::AwayEvent;
 use deskwarden_core::settings::Shortcuts;
 use eframe::egui::{Event, RawInput};
 
 /// Something asked of the app from outside its window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
     Open,
+    /// The page that asks a security key came back to this address.
+    Back(Returned),
     /// Choose a login for the app in front.
     Fill,
     Lock,

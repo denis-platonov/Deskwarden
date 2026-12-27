@@ -12,7 +12,7 @@ pub mod detail_slide;
 pub use deskwarden_ui::vault_window::folder_modal;
 pub mod generator_screen;
 pub use deskwarden_ui::vault_window::icon_modal;
-pub use deskwarden_ui::vault_window::import_formats;
+pub use deskwarden_core::import_formats;
 pub mod import_ui;
 pub use deskwarden_ui::vault_window::item_list;
 pub use deskwarden_ui::vault_window::new_item_modal;
@@ -7559,6 +7559,11 @@ pub fn build_frame_with_search(
                     record_send = None;
                     sends_selected = true;
                 }
+                record_ui::RecordUiAction::Email => {
+                    if let Some(letter) = record_ui::letter(state) {
+                        mail_open(&letter);
+                    }
+                }
                 // The import form's two actions are unreachable from this
                 // modal, which draws the export form alone -- the import form
                 // is drawn by the block immediately below, out of its own
@@ -7744,7 +7749,7 @@ pub fn build_frame_with_search(
             let mut close = false;
             match action {
                 // The import form has no done state.
-                record_ui::RecordUiAction::SeeInShared => {}
+                record_ui::RecordUiAction::SeeInShared | record_ui::RecordUiAction::Email => {}
                 record_ui::RecordUiAction::FetchLink => {
                     let link = state.draft.link.trim().to_string();
                     if !state.in_flight && !link.is_empty() {
@@ -16225,7 +16230,21 @@ pub(crate) fn webbrowser_open(url: &str) {
     // (leading/trailing whitespace can't change a scheme check's verdict),
     // and the two should agree on which string is "the URL" -- validate and
     // use the same value rather than checking one and opening the other.
-    let url = url.trim();
+    shell_open(url.trim());
+}
+
+/// Opens a letter in the user's mail app. `letter` is [`record_ui::letter`]'s,
+/// which encodes whatever it is given. It holds a link, so it is not logged.
+fn mail_open(letter: &str) {
+    if !letter.starts_with("mailto:") {
+        log::warn!("refusing to open a letter that is not a mailto: address");
+        return;
+    }
+    shell_open(letter);
+}
+
+/// The one call that hands an address to Windows; both openers check it first.
+fn shell_open(url: &str) {
     let wide_url: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
     let wide_verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     // Safety: `wide_url`/`wide_verb` are NUL-terminated UTF-16 buffers kept

@@ -125,6 +125,9 @@ pub enum SecondFactorCommand {
     Answer(crate::rest::api::SecondFactorAnswer),
     /// Email only: ask the server to send a code.
     SendEmail,
+    /// Ask the user's security key, over this window, and complete the sign-in
+    /// with what it says.
+    UseKey(isize),
     /// The user closed the window or backed out. The worker drops what it is
     /// holding and returns.
     Abandon,
@@ -160,6 +163,9 @@ pub struct SecondFactorSeam<C = crate::rest::api::Challenge> {
     /// trouble -- the user has nothing to check either way -- so this one
     /// carries only a log line.
     pub send_email: fn(&C) -> Result<(), String>,
+    /// Asks a security key about this challenge, over the window given.
+    /// `None` when none answered.
+    pub ask_key: fn(&C, isize) -> Option<crate::rest::api::SecondFactorAnswer>,
     /// The retry, carrying the same hash the first grant derived. Its `Err`
     /// carries the classification as well as the log line, because "the server
     /// said no to these digits" and "the server said nothing at all" are two
@@ -215,6 +221,9 @@ pub enum Trouble {
     ChallengeExpired,
     /// Neither the grant nor the send got an answer at all.
     Unreachable,
+    /// No security key answered: cancelled, or none was there. The server was
+    /// never asked.
+    KeyNotUsed,
 }
 
 impl Trouble {

@@ -2740,10 +2740,23 @@ fn finish_direct_rest(
         .map_err(|e| GrantRefusal { trouble: trouble_for(&e), log: e.to_string() })
 }
 
+/// The production [`SecondFactorSeam::ask_key`].
+fn ask_a_security_key(challenge: &crate::rest::api::Challenge, window: isize) -> Option<crate::rest::api::SecondFactorAnswer> {
+    let factor = challenge.providers().iter().find(|f| matches!(f, crate::rest::api::SecondFactor::SecurityKey { .. }))?;
+    let crate::rest::api::SecondFactor::SecurityKey { options } = factor else { return None };
+    let Some(assertion) = crate::security_key::Assertion::new(challenge.server_url(), options) else {
+        log::warn!("the server's question for the security key is not one about its own address");
+        return None;
+    };
+    let answer = crate::windows_key::ask(&assertion, window)?;
+    Some(crate::rest::api::SecondFactorAnswer::new(factor.clone(), &answer))
+}
+
 /// The seam's one production value, written in exactly one place.
 pub const PRODUCTION_SECOND_FACTOR: SecondFactorSeam = SecondFactorSeam {
     start: start_direct_rest,
     send_email: send_direct_rest_email,
+    ask_key: ask_a_security_key,
     finish: finish_direct_rest,
 };
 
@@ -2835,7 +2848,7 @@ pub fn complete_second_factor<C>(
     // poll loop would spin for as long as it takes somebody to find their
     // phone. `Err` is a disconnected channel, which is a closed window.
     while let Ok(command) = commands.recv() {
-        match command {
+        let answer = match command {
             SecondFactorCommand::Abandon => return None,
             SecondFactorCommand::SendEmail => {
                 if let Err(e) = (seam.send_email)(challenge) {
@@ -2844,14 +2857,23 @@ pub fn complete_second_factor<C>(
                     log::warn!("could not send the second-factor email: {e}");
                     let _ = report.send(Trouble::EmailSendFailed);
                 }
+                continue;
             }
-            SecondFactorCommand::Answer(answer) => match (seam.finish)(challenge, &answer) {
-                Ok(authenticated) => return Some(authenticated),
-                Err(refusal) => {
-                    log::warn!("the second factor was not accepted: {}", refusal.log);
-                    let _ = report.send(refusal.trouble);
+            SecondFactorCommand::Answer(answer) => answer,
+            SecondFactorCommand::UseKey(window) => match (seam.ask_key)(challenge, window) {
+                Some(answer) => answer,
+                None => {
+                    let _ = report.send(Trouble::KeyNotUsed);
+                    continue;
                 }
             },
+        };
+        match (seam.finish)(challenge, &answer) {
+            Ok(authenticated) => return Some(authenticated),
+            Err(refusal) => {
+                log::warn!("the second factor was not accepted: {}", refusal.log);
+                let _ = report.send(refusal.trouble);
+            }
         }
     }
     None
@@ -11261,6 +11283,7 @@ pub(crate) mod password_lifetime_tests {
     fn tidy_seam() -> SecondFactorSeam<String> {
         SecondFactorSeam::<String> {
             start: |_, _, _, _| Err("the loop never grants".to_string()),
+            ask_key: |_, _| None,
             send_email: |challenge| {
                 std::hint::black_box(challenge.len());
                 Ok(())
@@ -13285,6 +13308,7 @@ mod second_factor_worker {
                 STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 Err("the loop must not re-grant".to_string())
             },
+            ask_key: |_, _| None,
             send_email: |_| Ok(()),
             finish: |challenge, _answer| {
                 assert_eq!(
@@ -13338,6 +13362,7 @@ mod second_factor_worker {
     fn the_reported_trouble_is_the_one_the_grant_diagnosed() {
         let seam = SecondFactorSeam::<&'static str> {
             start: |_, _, _, _| Err("unused".to_string()),
+            ask_key: |_, _| None,
             send_email: |_| Ok(()),
             finish: |_, _| {
                 Err(GrantRefusal {
@@ -13383,6 +13408,7 @@ mod second_factor_worker {
     fn a_failed_send_is_not_a_rejected_code() {
         let seam = SecondFactorSeam::<&'static str> {
             start: |_, _, _, _| Err("unused".to_string()),
+            ask_key: |_, _| None,
             send_email: |_| {
                 Err("503 Service Unavailable /api/two-factor/send-email-login".to_string())
             },
@@ -13410,6 +13436,7 @@ mod second_factor_worker {
     fn a_send_that_worked_reports_nothing() {
         let seam = SecondFactorSeam::<&'static str> {
             start: |_, _, _, _| Err("unused".to_string()),
+            ask_key: |_, _| None,
             send_email: |_| Ok(()),
             finish: |_, _| Ok(fake_authenticated()),
         };
@@ -13425,12 +13452,42 @@ mod second_factor_worker {
         );
     }
 
+    /// **A key that was cancelled costs a word and no request**, and one that
+    /// answered is answered with, against the same challenge.
+    #[test]
+    fn a_security_key_is_asked_and_what_it_says_goes_to_the_server() {
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        ASKED.store(0, std::sync::atomic::Ordering::SeqCst);
+        let seam = SecondFactorSeam::<&'static str> {
+            start: |_, _, _, _| Err("unused".to_string()),
+            send_email: |_| Ok(()),
+            ask_key: |challenge, window| {
+                assert_eq!((*challenge, window), (fake_challenge(), 7), "asked over the window it was given");
+                let first = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                (!first).then(|| {
+                    crate::rest::api::SecondFactorAnswer::new(crate::rest::api::SecondFactor::YubiKey, "signed")
+                })
+            },
+            finish: |_, _| {
+                assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), 2, "a cancelled key reached the server");
+                Ok(fake_authenticated())
+            },
+        };
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (report_tx, report_rx) = mpsc::channel();
+        cmd_tx.send(SecondFactorCommand::UseKey(7)).unwrap();
+        cmd_tx.send(SecondFactorCommand::UseKey(7)).unwrap();
+        assert!(complete_second_factor(&seam, &fake_challenge(), &cmd_rx, &report_tx).is_some());
+        assert_eq!(report_rx.try_iter().collect::<Vec<_>>(), vec![Trouble::KeyNotUsed]);
+    }
+
     /// A closed command channel -- the window went away -- ends the loop and
     /// drops the challenge, rather than blocking a detached thread forever.
     #[test]
     fn a_closed_window_ends_the_loop() {
         let seam = SecondFactorSeam::<&'static str> {
             start: |_, _, _, _| Err("unused".to_string()),
+            ask_key: |_, _| None,
             send_email: |_| Ok(()),
             finish: |_, _| panic!("nothing was answered, so nothing may be finished"),
         };
@@ -13450,6 +13507,7 @@ mod second_factor_worker {
         FINISHES.store(0, std::sync::atomic::Ordering::SeqCst);
         let seam = SecondFactorSeam::<&'static str> {
             start: |_, _, _, _| Err("unused".to_string()),
+            ask_key: |_, _| None,
             send_email: |_| Ok(()),
             finish: |_, _| {
                 FINISHES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

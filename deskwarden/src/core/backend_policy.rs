@@ -670,6 +670,9 @@ pub mod tests {
         fn never_send(_: &crate::rest::api::Challenge) -> Result<(), String> {
             Err("this fixture never asks for a second factor".to_string())
         }
+        fn never_a_key(_: &crate::rest::api::Challenge, _: isize) -> Option<crate::rest::api::SecondFactorAnswer> {
+            None
+        }
         fn never_finish(
             _: &crate::rest::api::Challenge,
             _: &crate::rest::api::SecondFactorAnswer,
@@ -683,6 +686,7 @@ pub mod tests {
             second_factor: crate::direct_login::SecondFactorSeam {
                 start: never,
                 send_email: never_send,
+                ask_key: never_a_key,
                 finish: never_finish,
             },
             prompt: None,

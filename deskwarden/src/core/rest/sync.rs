@@ -710,7 +710,7 @@ impl VaultKeys {
 
     /// The key a cipher's *own* key is wrapped under, or that its fields are
     /// wrapped under when it has none.
-    fn owner_of(&self, organization_id: Option<&str>) -> Option<&SymmetricKey> {
+    pub(crate) fn owner_of(&self, organization_id: Option<&str>) -> Option<&SymmetricKey> {
         match organization_id {
             None => Some(&self.user),
             Some(id) => self.orgs.iter().find(|(known, _)| known == id).map(|(_, key)| key),

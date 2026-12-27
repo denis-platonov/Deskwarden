@@ -298,7 +298,7 @@ fn id_bytes(id: &str) -> Option<Vec<u8>> {
 }
 
 /// Base64url without padding, as Bitwarden keeps bytes in a passkey.
-fn to_url(bytes: &[u8]) -> Zeroizing<String> {
+pub fn to_url(bytes: &[u8]) -> Zeroizing<String> {
     let mut plain = Zeroizing::new(String::with_capacity(bytes.len().div_ceil(3) * 4));
     base64_into(&mut plain, bytes);
     let mut url = Zeroizing::new(String::with_capacity(plain.len()));
@@ -310,7 +310,7 @@ fn to_url(bytes: &[u8]) -> Zeroizing<String> {
     url
 }
 
-fn from_url(text: &str) -> Option<Vec<u8>> {
+pub fn from_url(text: &str) -> Option<Vec<u8>> {
     let text = text.trim_end_matches('=');
     let mut plain = Zeroizing::new(String::with_capacity(text.len() + 3));
     plain.extend(text.chars().map(|c| match c {

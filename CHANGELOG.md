@@ -17,6 +17,8 @@ Builds from this section report their version with a `-dev` suffix -- see
 
 ### Added
 
+- A security key (FIDO2) or passkey as the second step of signing in. Windows asks for it itself; on a Mac and on Linux your server's page does.
+- **Send by email** on a finished link: your own mail app opens with the letter written. The server isn't told who it goes to.
 - **Shared by me** and **Shared with me** are folders in the sidebar: each lists its items, with the people's names under them. Pasting an invite link moved to **Invitations**.
 - A Linux app, as a `.deb` for Ubuntu, Mint and Debian and as a Flatpak for
   the rest: the vault, one-time codes, sharing links, password health and

@@ -11,7 +11,7 @@ pub mod delete_modal;
 pub mod detail;
 pub mod detail_edit;
 pub mod folder_modal;
-pub mod import_formats;
+pub use deskwarden_core::import_formats;
 pub mod import_ui;
 pub mod icon_modal;
 pub mod item_list;

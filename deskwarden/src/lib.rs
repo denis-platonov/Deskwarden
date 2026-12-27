@@ -93,6 +93,7 @@ pub mod gdi_palette;
 pub mod generate_prompt;
 pub use deskwarden_core::generator_mode;
 pub mod hello;
+pub mod windows_key;
 pub mod hotkey;
 pub use deskwarden_core::http_agent;
 /// Translation: `locales/<tag>.txt` catalogs embedded in the binary, the
@@ -135,6 +136,7 @@ pub mod match_engine;
 pub mod notice_card;
 /// Parses and renders `otpauth://totp` URIs. Pure, and no I/O at all.
 pub use deskwarden_core::otpauth;
+pub use deskwarden_core::security_key;
 #[cfg(test)]
 mod core_seam_tests;
 #[cfg(test)]

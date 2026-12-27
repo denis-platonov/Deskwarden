@@ -78,4 +78,12 @@ echo "== opened again, it comes out"
 timeout 20 "$app"; until_ "the second copy did not bring it out" seen
 "$probe" login off | grep -q "after: Some(Off)" || fail "it was not switched off"
 [ ! -e "$HOME/.config/autostart/$id.desktop" ] || fail "its file was left"
+echo "== a link from a security key's page reaches the copy that is open"
+kill $running; until_ "it did not end" gone
+"$probe" leaving > "$work/heard" 2>&1 &
+heard() { grep -qxF "$1" "$work/heard"; }
+until_ "the probe did not start" heard listening
+link='bitwarden://webauthn-callback?data=%7B%22a%22%3A1%7D'
+gio open "$link"; until_ "the link did not arrive" heard "heard: Back(a link of ${#link})"
+gio open 'bitwarden://something-else'; until_ "any other link does more than open the window" heard "heard: Open"
 echo "== all of it works"

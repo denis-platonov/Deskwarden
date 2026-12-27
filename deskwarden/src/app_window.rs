@@ -1689,6 +1689,12 @@ where
                         let _ =
                             prompt.commands.send(login_ui::SecondFactorCommand::Answer(answer));
                     }
+                    Some(second_factor_ui::PromptAction::UseKey) => {
+                        prompt.state.busy = true;
+                        prompt.state.error = None;
+                        let over = foreground::own_window_titled(WINDOW_TITLE).unwrap_or(0);
+                        let _ = prompt.commands.send(login_ui::SecondFactorCommand::UseKey(over));
+                    }
                     Some(second_factor_ui::PromptAction::UseApiKey) => {
                         // The unsupported-only card. Its own message told the
                         // user to do this, so the sign-in it is abandoning is

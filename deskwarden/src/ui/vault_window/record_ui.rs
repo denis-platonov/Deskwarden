@@ -844,6 +844,8 @@ pub enum RecordUiAction {
     SubmitImport,
     /// The done state's "See in Shared": the Sends screen.
     SeeInShared,
+    /// The done state's "Send by email": [`letter`], in the user's mail app.
+    Email,
     /// Close the form without doing anything.
     Cancel,
 }
@@ -1338,6 +1340,9 @@ pub fn copy_link() -> &'static str {
 pub fn done() -> &'static str {
     crate::i18n::t("record.done")
 }
+pub fn send_by_email() -> &'static str {
+    crate::i18n::t("record.send_by_email")
+}
 pub fn see_in_shared() -> &'static str {
     crate::i18n::t("record.see_in_shared")
 }
@@ -1636,6 +1641,39 @@ fn share_chip(ui: &mut egui::Ui, text: &str, field: IncludeField, on: bool, secr
     enabled && response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// The letter that carries a finished link, as a `mailto:` address for the
+/// user's own mail app. It goes to the recipient, if one was given; otherwise
+/// the mail app asks. The server is told neither. `None` before there is a link.
+///
+/// Everything put in is percent-encoded, so nothing typed can add a second
+/// recipient or another header. It holds the link, so it is never logged.
+pub fn letter(state: &RecordSend) -> Option<zeroize::Zeroizing<String>> {
+    fn put(out: &mut String, text: &str, keep_at: bool) {
+        for byte in text.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(byte as char),
+                b'@' if keep_at => out.push('@'),
+                _ => out.push_str(&format!("%{byte:02X}")),
+            }
+        }
+    }
+    let link = state.done.as_ref()?;
+    let mut out = zeroize::Zeroizing::new(String::with_capacity(4096));
+    out.push_str("mailto:");
+    let to = state.draft.recipient.trim();
+    if to.contains('@') {
+        put(&mut out, to, true);
+    }
+    out.push_str("?subject=");
+    put(&mut out, crate::i18n::t("record.letter_subject"), false);
+    out.push_str("&body=");
+    put(&mut out, crate::i18n::t("record.letter_body"), false);
+    out.push_str("%0D%0A%0D%0A");
+    put(&mut out, link, false);
+    out.push_str("%0D%0A");
+    Some(out)
+}
+
 /// Spec B §6.2.
 pub fn draw_share_done(ui: &mut egui::Ui, summary: &str, link: &str) -> RecordUiAction {
     let p = crate::kit::tokens::palette(ui.ctx());
@@ -1689,9 +1727,12 @@ pub fn draw_share_done(ui: &mut egui::Ui, summary: &str, link: &str) -> RecordUi
                 }
             });
         });
+    let size = crate::kit::controls::ButtonSize { height: 48.0, pad_x: 18.0, radius: 14, font_px: 16.0 };
     ui.add_space(16.0);
+    if crate::kit::controls::button_filling(ui, crate::kit::controls::ButtonKind::Outline, size, send_by_email()).clicked() {
+        action = RecordUiAction::Email;
+    }
     ui.columns(2, |columns| {
-        let size = crate::kit::controls::ButtonSize { height: 48.0, pad_x: 18.0, radius: 14, font_px: 16.0 };
         if crate::kit::controls::button_filling(&mut columns[0], crate::kit::controls::ButtonKind::Outline, size, done()).clicked() {
             action = RecordUiAction::Cancel;
         }
@@ -3144,5 +3185,35 @@ mod v2_share_tests {
         assert!(ctx.read_response(copy_link_id()).is_some(), "the link bar's Copy");
         let see = p.texts.iter().find(|(t, _, _)| t == see_in_shared()).unwrap().2.center();
         assert_eq!(frame(&ctx, 0.3, &mut state, click_at(see)).0, RecordUiAction::SeeInShared);
+    }
+
+    #[test]
+    fn done_offers_to_send_the_link_by_email() {
+        let mut state = RecordSend::opening("1", "Ledgerline");
+        assert!(letter(&state).is_none(), "there is no link yet");
+        state.done = Some(zeroize::Zeroizing::new("https://vault.example/#/send/abc/def".into()));
+        let (ctx, p) = settled(&mut state);
+        let mail = p.texts.iter().find(|(t, _, _)| t == send_by_email()).expect("the button").2.center();
+        assert_eq!(frame(&ctx, 0.3, &mut state, click_at(mail)).0, RecordUiAction::Email);
+        assert!(state.done.is_some(), "the link stays on screen, to be copied as well");
+    }
+
+    #[test]
+    fn the_letter_carries_the_link_and_nothing_typed_can_change_it() {
+        let mut state = RecordSend::opening("1", "Ledgerline");
+        state.done = Some(zeroize::Zeroizing::new("https://vault.example/#/send/abc/def".into()));
+        let link = "https%3A%2F%2Fvault.example%2F%23%2Fsend%2Fabc%2Fdef";
+        assert_eq!(
+            letter(&state).unwrap().as_str(),
+            format!("mailto:?subject=A%20private%20link%20for%20you&body=I%20am%20sharing%20something%20private%20with%20you.%0D%0A%0D%0A{link}%0D%0A"),
+        );
+        state.draft.recipient = " ann@example.com ".into();
+        assert!(letter(&state).unwrap().starts_with("mailto:ann@example.com?subject="));
+        state.draft.recipient = "Ann".into();
+        assert!(letter(&state).unwrap().starts_with("mailto:?subject="), "a name is not an address");
+        state.draft.recipient = "a@b.c,x@y.z?bcc=m@n.o&body=".into();
+        let sly = letter(&state).unwrap();
+        assert!(sly.starts_with("mailto:a@b.c%2Cx@y.z%3Fbcc%3Dm@n.o%26body%3D?subject="), "{}", sly.as_str());
+        assert!(!sly.contains("Ledgerline"), "the letter does not say what is shared");
     }
 }

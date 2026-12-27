@@ -54,9 +54,8 @@
 //! and no decryption at all. Password-protected export is not offered on
 //! either backend; see `vault_export`'s own docs for why.
 //!
-//! Still missing, and it is what keeps `bw.exe` on the machine:
-//! **attachments** (not decrypted by [`sync`], not creatable or deletable by
-//! [`write`]). The receive path is no longer on this list.
+//! **Attachments** are added, opened and deleted by [`backend::attachments`],
+//! and only when asked for: [`sync`] leaves them sealed.
 //!
 //! **Organisations have come half off it**, and the half matters. [`sync`]
 //! has always decrypted an organisation-owned item; what did not exist was
@@ -84,10 +83,9 @@
 //!
 //! # What a write does not carry, and what that costs
 //!
-//! An item's attachments and `fido2Credentials` are still not *decrypted*
-//! ([`sync`]'s own doc says so). They now survive an edit -- they ride the
-//! retained JSON through [`write`] byte-for-byte, which is the whole point of
-//! that module -- but this crate cannot create, replace or delete one.
+//! An item's attachments and `fido2Credentials` are not *decrypted* by
+//! [`sync`]. They survive an edit -- they ride the retained JSON through
+//! [`write`] byte-for-byte, which is the whole point of that module.
 //!
 //! # What is verified, and where the boundary now sits
 //!
