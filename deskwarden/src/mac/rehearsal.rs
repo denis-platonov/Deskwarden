@@ -21,10 +21,15 @@ use crate::fill::Filler;
 /// The dialog's id; its scrim is in `item_list::MODAL_SCRIM_AREAS`.
 const ID: &str = "mac-try-out";
 
+/// How long the box still listens once the typing says it is over.
+const LAST_KEYS: Duration = Duration::from_secs(5);
+
 enum Stage {
     /// Until the box has the keyboard: the passes it was drawn in so far.
     Waiting(Option<Plan>, u8),
     Typing { since: Instant, ended: Receiver<Result<(), String>> },
+    /// Typed in this long; the last letters may still be on their way.
+    Landing(Duration, Instant),
     Over(Duration),
 }
 
@@ -58,6 +63,13 @@ impl TryOut {
         matches!(self.stage, Stage::Over(_))
     }
 
+    /// Whether every letter that was sent is in the box.
+    fn has_landed(&self) -> bool {
+        let letters = |text: &str| text.chars().filter(|c| !c.is_control()).count();
+        let sent: usize = self.sent.iter().map(|a| if let Arrival::Typed(text) = a { letters(text) } else { 0 }).sum();
+        letters(&self.arrived) >= sent
+    }
+
     /// Draws it, and types. False once it was closed.
     pub fn draw(&mut self, ctx: &egui::Context, filler: &Filler) -> bool {
         self.go_on(ctx, filler);
@@ -73,6 +85,7 @@ impl TryOut {
     }
 
     fn go_on(&mut self, ctx: &egui::Context, filler: &Filler) {
+        let landed = self.has_landed();
         match &mut self.stage {
             Stage::Waiting(plan, drawn) => {
                 // The box asks for the keyboard in every pass it lacks it, so
@@ -91,10 +104,18 @@ impl TryOut {
                 match ended.try_recv() {
                     Ok(went) => {
                         self.failure = went.err();
-                        self.stage = Stage::Over(since.elapsed());
+                        self.stage = Stage::Landing(since.elapsed(), Instant::now());
+                        ctx.request_repaint();
                     }
                     Err(_) => ctx.request_repaint(),
                 }
+            }
+            // The box is gone once it is over, and a letter that comes later is lost.
+            Stage::Landing(took, since) => {
+                if landed || self.failure.is_some() || since.elapsed() >= LAST_KEYS {
+                    self.stage = Stage::Over(*took);
+                }
+                ctx.request_repaint();
             }
             Stage::Over(_) => {}
         }

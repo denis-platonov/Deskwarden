@@ -3493,10 +3493,16 @@ mod tests {
         run.frame(vec![]);
         // What is typed lands in its box, Tab and all.
         let tab = egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
-        run.frame(vec![egui::Event::Text("sample-user".into()), tab, egui::Event::Text("pw".into())]);
+        run.frame(vec![egui::Event::Text("sample-user".into()), tab, egui::Event::Text("not-a-real-passwor".into())]);
+        // The typing is over by now, and its last letter comes late.
+        for _ in 0..20 {
+            run.frame(vec![]);
+        }
+        assert!(!run.window.trying().unwrap().is_over());
+        run.frame(vec![egui::Event::Text("d".into())]);
         run.until(|w| w.trying().is_some_and(TryOut::is_over));
         let trying = run.window.trying().unwrap();
-        assert_eq!((trying.arrived.as_str(), &trying.failure), ("sample-user\tpw", &None));
+        assert_eq!((trying.arrived.as_str(), &trying.failure), ("sample-user\tnot-a-real-password", &None));
         assert_eq!(*hands.typed.lock().unwrap(), ["here: sample-user<TAB>not-a-real-password"]);
         run.window.close_dialogs();
         run.settle();
