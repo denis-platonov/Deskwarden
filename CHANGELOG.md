@@ -15,10 +15,14 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.7 - 2026-12-27
+
+> When a server is refused for weak protection, Deskwarden now says so.
+
 ### Changed
 
-- A server refused for protecting your master password too weakly is now named as
-  the reason, with what to change on it.
+- When Deskwarden refuses a server because it protects your master password too
+  weakly, it now gives that as the reason and says what to change on the server.
 
 ## 1.1.6 - 2026-12-27
 
