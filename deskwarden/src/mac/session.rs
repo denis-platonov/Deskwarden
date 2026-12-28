@@ -795,7 +795,7 @@ pub(crate) mod tests {
     #[test]
     fn the_server_is_told_this_is_a_mac() {
         let mut server = server();
-        server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":0,"kdfIterations":1}"#).create();
+        server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":0,"kdfIterations":5000}"#).create();
         server
             .mock("POST", "/identity/connect/token")
             .match_request(|request| {
@@ -813,7 +813,7 @@ pub(crate) mod tests {
     #[test]
     fn a_second_factor_is_asked_for_and_a_wrong_code_can_be_retried() {
         let mut server = server();
-        server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":0,"kdfIterations":1}"#).create();
+        server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":0,"kdfIterations":5000}"#).create();
         server
             .mock("POST", "/identity/connect/token")
             .with_status(400)

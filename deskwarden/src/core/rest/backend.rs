@@ -2476,7 +2476,7 @@ pub mod tests {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         server
             .mock("POST", "/identity/connect/token")
@@ -2661,7 +2661,7 @@ pub mod tests {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         server
             .mock("POST", "/identity/connect/token")
@@ -3598,7 +3598,7 @@ pub mod tests {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         let grant = server
             .mock("POST", "/identity/connect/token")
@@ -3698,7 +3698,7 @@ pub mod tests {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         server
             .mock("POST", "/identity/connect/token")
@@ -3888,7 +3888,7 @@ pub mod tests {
     #[test]
     fn a_master_key_the_profile_does_not_open_is_refused() {
         let (mut server, backend) = signed_in_with_no_sync_route();
-        let elsewhere = master_key(b"not the master password", EMAIL, Kdf::Pbkdf2 { iterations: 1 })
+        let elsewhere = master_key(b"not the master password", EMAIL, Kdf::Pbkdf2 { iterations: 5000 })
             .expect("one iteration");
         server
             .mock("GET", "/api/accounts/profile")
@@ -3914,7 +3914,7 @@ pub mod tests {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         let grant = server
             .mock("POST", "/identity/connect/token")
@@ -4193,7 +4193,7 @@ pub mod fixtures {
     /// The `profile.key` blob, built through the real arrangement: the
     /// fixture master key, stretched, sealing the sixty-four bytes above.
     pub fn protected_user_key() -> String {
-        let master = master_key(PASSWORD, EMAIL, Kdf::Pbkdf2 { iterations: 1 })
+        let master = master_key(PASSWORD, EMAIL, Kdf::Pbkdf2 { iterations: 5000 })
             .expect("one iteration");
         seal(&master.stretch(), &user_key_bytes())
     }
@@ -4311,7 +4311,7 @@ pub mod fixtures {
         let mut server = crate::test_http::server();
         server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         server
             .mock("POST", "/identity/connect/token")

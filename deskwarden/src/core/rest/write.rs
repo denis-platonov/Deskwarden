@@ -915,7 +915,7 @@ pub(crate) mod tests {
     /// the top and get a [`VaultKeys`] the honest way.
     fn account() -> (crate::rest::crypto::MasterKey, String) {
         let master =
-            master_key(b"master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 1 })
+            master_key(b"master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 5000 })
                 .expect("one iteration");
         let protected = seal(&master.stretch(), &key_bytes(1));
         (master, protected)

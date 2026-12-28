@@ -1338,7 +1338,7 @@ pub mod tests {
     /// [`decrypt_vault`] from the top.
     fn account() -> (MasterKey, SymmetricKey, String) {
         let master =
-            master_key(b"master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 1 })
+            master_key(b"master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 5000 })
                 .expect("one iteration");
         let protected = seal(&master.stretch(), &key_bytes(1));
         (master, key(1), protected)
@@ -1704,7 +1704,7 @@ pub mod tests {
     fn the_wrong_master_password_fails_at_the_user_key_and_goes_no_further() {
         let (_, user, protected) = account();
         let wrong =
-            master_key(b"not the master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 1 })
+            master_key(b"not the master", "fixture@example.invalid", Kdf::Pbkdf2 { iterations: 5000 })
                 .expect("one iteration");
         let response: SyncResponse =
             serde_json::from_value(sync_fixture(&user, &protected)).expect("the sync shape");

@@ -6466,7 +6466,7 @@ mod tests {
         with_roster(&mut server, &[roster_row(FIXTURE_USER_ID, Some(FIXTURE_USER_ID), FIXTURE_EMAIL, 2, &[]), carol_invited()]);
         // The fixture account's master key is PBKDF2 of "master" with one
         // iteration; its server hash is one more PBKDF2 round keyed by it.
-        let expected = crate::rest::crypto::master_key(b"master", FIXTURE_EMAIL, crate::rest::crypto::Kdf::Pbkdf2 { iterations: 1 })
+        let expected = crate::rest::crypto::master_key(b"master", FIXTURE_EMAIL, crate::rest::crypto::Kdf::Pbkdf2 { iterations: 5000 })
             .expect("the fixture master key")
             .password_hash(b"master");
         let minted = server

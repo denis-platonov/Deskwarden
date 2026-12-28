@@ -2798,13 +2798,18 @@ fn string_at(json: &serde_json::Value, key: &str) -> String {
 /// or Argon2id without its memory and parallelism, is a server this client
 /// cannot derive the right key for -- and deriving the *wrong* key produces a
 /// rejected login the user reads as a wrong password.
+///
+/// The least that is accepted is the least Bitwarden's own apps accept. A server
+/// that asks for next to nothing would get a password hash it can guess from.
 fn kdf_from(parsed: &PreloginResponse) -> Result<Kdf, RestError> {
+    const WEAK: RestError = RestError::Parse("KDF settings strong enough to be safe");
     let Some(iterations) = parsed.kdf_iterations else {
         return Err(RestError::Parse("the KDF iteration count"));
     };
     match parsed.kdf {
         // 0 is PBKDF2-SHA256. Absent is treated as 0 for one reason: it is
         // the only value that existed before the field did.
+        Some(0) | None if iterations < 5000 => Err(WEAK),
         Some(0) | None => Ok(Kdf::Pbkdf2 { iterations }),
         Some(1) => {
             // `KdfMemory` is **MiB** on this wire -- see [`Kdf::Argon2id`],
@@ -2814,6 +2819,9 @@ fn kdf_from(parsed: &PreloginResponse) -> Result<Kdf, RestError> {
             else {
                 return Err(RestError::Parse("the Argon2id memory or parallelism"));
             };
+            if iterations < 2 || memory_mib < 16 || parallelism < 1 {
+                return Err(WEAK);
+            }
             Ok(Kdf::Argon2id { iterations, memory_mib, parallelism })
         }
         Some(_) => Err(RestError::Parse("a KDF this client understands")),
@@ -3015,6 +3023,25 @@ mod tests {
         server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":1,"kdfIterations":3}"#).create();
         let err = RestClient::new(server.url()).prelogin("a@b.c").expect_err("no memory figure");
         assert_eq!(err, RestError::Parse("the Argon2id memory or parallelism"));
+    }
+
+    /// With one round, a server that wanted to know the master password would
+    /// only have to guess at the hash it was sent.
+    #[test]
+    fn a_server_that_asks_for_next_to_nothing_is_not_sent_a_hash() {
+        for (body, taken) in [
+            (r#"{"kdf":0,"kdfIterations":1}"#, false),
+            (r#"{"kdfIterations":4999}"#, false),
+            (r#"{"kdf":0,"kdfIterations":5000}"#, true),
+            (r#"{"kdf":1,"kdfIterations":1,"kdfMemory":64,"kdfParallelism":4}"#, false),
+            (r#"{"kdf":1,"kdfIterations":3,"kdfMemory":15,"kdfParallelism":4}"#, false),
+            (r#"{"kdf":1,"kdfIterations":3,"kdfMemory":64,"kdfParallelism":0}"#, false),
+            (r#"{"kdf":1,"kdfIterations":2,"kdfMemory":16,"kdfParallelism":1}"#, true),
+        ] {
+            let mut server = crate::test_http::server();
+            server.mock("POST", "/identity/accounts/prelogin").with_body(body).create();
+            assert_eq!(RestClient::new(server.url()).prelogin("a@b.c").is_ok(), taken, "{body}");
+        }
     }
 
     #[test]
@@ -3922,7 +3949,7 @@ mod tests {
         let mut server = crate::test_http::server();
         let mock = server
             .mock("POST", "/identity/accounts/prelogin")
-            .with_body(r#"{"kdf":0,"kdfIterations":1}"#)
+            .with_body(r#"{"kdf":0,"kdfIterations":5000}"#)
             .create();
         RestClient::new(format!("{}/", server.url())).prelogin("a@b.c").expect("prelogin");
         mock.assert();
@@ -3947,7 +3974,7 @@ mod tests {
         let mut printed = vec![format!("{session:?}")];
         let authed = Authenticated {
             session,
-            master_key: master_key(b"master-password", "a@b.c", Kdf::Pbkdf2 { iterations: 1 })
+            master_key: master_key(b"master-password", "a@b.c", Kdf::Pbkdf2 { iterations: 5000 })
                 .expect("one iteration"),
         };
         printed.push(format!("{authed:?}"));
