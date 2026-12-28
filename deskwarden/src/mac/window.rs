@@ -1424,6 +1424,8 @@ mod tests {
         said: Vec<ViewportCommand>,
         /// Seconds, a tenth more each frame.
         time: f64,
+        /// How long the last frame may stand before the next is wanted.
+        rest: Duration,
         _server: MockServer,
     }
 
@@ -1445,7 +1447,7 @@ mod tests {
             let ctx = egui::Context::default();
             let board = TestBoard::default();
             let window = MacWindow::new(&ctx, store, over(&board, Duration::from_secs(60)), touch);
-            let mut run = Self { ctx, window, board, size: SIZE, said: Vec::new(), time: 0.0, _server: server };
+            let mut run = Self { ctx, window, board, size: SIZE, said: Vec::new(), time: 0.0, rest: Duration::ZERO, _server: server };
             run.settle();
             run
         }
@@ -1474,6 +1476,7 @@ mod tests {
             });
             let asked = output.viewport_output.values().flat_map(|view| view.commands.iter().cloned());
             self.said.extend(asked);
+            self.rest = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
             let mut out = Vec::new();
             output.shapes.iter().for_each(|s| texts(&s.shape, &mut out));
             out
@@ -1568,6 +1571,43 @@ mod tests {
 
     fn open_one() -> serde_json::Value {
         fixtures::cipher("o", "Ordinary", &serde_json::json!({ "reprompt": 0 }))
+    }
+
+    /// A window nobody sees is drawn as fast as it asks to be, so one screen
+    /// that never stops asking keeps a whole core busy for days.
+    #[test]
+    fn a_screen_left_alone_stops_asking_to_be_drawn() {
+        fn calm(run: &mut TestWindow, what: &str) -> Option<String> {
+            (0..60).for_each(|_| drop(run.frame(vec![])));
+            // Ten seconds on a display of 120 frames a second. A text cursor blinks.
+            let (until, mut frames) = (run.time + 10.0, 0);
+            while run.time < until && frames < 100 {
+                run.frame(vec![]);
+                frames += 1;
+                run.time += run.rest.min(Duration::from_secs(10)).as_secs_f64().max(1.0 / 120.0) - 0.1;
+            }
+            (frames >= 100).then(|| format!("{what}: {:?}", run.ctx.repaint_causes()))
+        }
+        let mut busy = Vec::new();
+        let mut run = TestWindow::locked(&[open_one(), protected()]);
+        busy.extend(calm(&mut run, "sign-in"));
+        run.window.hide();
+        busy.extend(calm(&mut run, "sign-in, hidden"));
+        let mut run = TestWindow::unlocked(&[open_one(), protected()]);
+        busy.extend(calm(&mut run, "vault"));
+        run.click("Ordinary");
+        busy.extend(calm(&mut run, "item"));
+        for &page in crate::settings_view::pages() {
+            run.window.open_settings(page);
+            busy.extend(calm(&mut run, page.label()));
+        }
+        run.window.lock(Some("why"));
+        busy.extend(calm(&mut run, "locked"));
+        for size in [egui::vec2(900.0, 600.0), egui::vec2(1440.0, 870.0), egui::vec2(1470.5, 923.5)] {
+            run.size = size;
+            busy.extend(calm(&mut run, &format!("locked at {size}")));
+        }
+        assert!(busy.is_empty(), "{busy:#?}");
     }
 
     #[test]

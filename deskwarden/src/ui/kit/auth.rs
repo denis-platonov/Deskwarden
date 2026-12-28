@@ -126,15 +126,15 @@ pub fn apply_caption(ctx: &egui::Context, action: ChromeAction) {
 
 // --------------------------------------------------------------- motion
 
-/// `dw-up` for a screen part: eased progress, restarted when the part has
-/// been off screen for a moment, so a lock screen shown a second time rises
-/// again.
+/// `dw-up` for a screen part: eased progress, restarted when a frame was
+/// drawn without the part, so a lock screen shown a second time rises again.
+/// Frames, not time: a screen at rest is not drawn for as long as it rests.
 fn rise(ctx: &egui::Context, key: &str, delay: f32, duration: f32) -> motion::Pose {
     let id = egui::Id::new(("kit-auth-rise", key));
     let seen = id.with("seen");
-    let now = ctx.input(|i| i.time);
-    let last = ctx.data(|d| d.get_temp::<f64>(seen));
-    if last.is_none_or(|last| now - last > 0.35) {
+    let now = ctx.cumulative_pass_nr();
+    let last = ctx.data(|d| d.get_temp::<u64>(seen));
+    if last.is_none_or(|last| now > last + 1) {
         motion::restart(ctx, id);
     }
     ctx.data_mut(|d| d.insert_temp(seen, now));
@@ -153,15 +153,18 @@ fn column(ui: &mut Ui, rect: Rect, pose: motion::Pose, add: impl FnOnce(&mut Ui)
     child.min_rect().height()
 }
 
-/// The height a column took last frame, so this frame can centre it. A change
-/// asks for one more frame.
-fn remembered_height(ctx: &egui::Context, id: egui::Id, now: f32) -> f32 {
-    let before = ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(now);
-    if (before - now).abs() > 0.5 {
+/// The height a column took last frame, so this frame can centre it.
+fn remembered_height(ctx: &egui::Context, id: egui::Id) -> f32 {
+    ctx.data(|d| d.get_temp(id)).unwrap_or(0.0)
+}
+
+/// Keeps the height a column took. Only a change asks for one more frame: a
+/// screen that always asks is drawn without end.
+fn remember_height(ctx: &egui::Context, id: egui::Id, now: f32) {
+    if (remembered_height(ctx, id) - now).abs() > 0.5 {
         ctx.request_repaint();
     }
     ctx.data_mut(|d| d.insert_temp(id, now));
-    before
 }
 
 // -------------------------------------------------------------- text help
@@ -279,12 +282,12 @@ fn split_timed(ui: &mut Ui, full: Rect, close: Option<CloseControl>, (delay, dur
 
     let width = FORM_WIDTH.min((form_half.width() - 48.0).max(0.0));
     let id = egui::Id::new("kit-auth-form-height");
-    let before = remembered_height(&ctx, id, 0.0);
+    let before = remembered_height(&ctx, id);
     let top = form_half.top() + ((form_half.height() - before) / 2.0).max(CAPTION_CELL.y);
     let rect = Rect::from_min_size(pos2(form_half.center().x - width / 2.0, top), vec2(width, form_half.bottom() - top));
     let pose = rise(&ctx, "split-form", delay, duration);
     let height = column(ui, rect, pose, add_form);
-    remembered_height(&ctx, id, height);
+    remember_height(&ctx, id, height);
     action
 }
 
@@ -1087,6 +1090,22 @@ mod tests {
         assert!(bars(&busy) >= 1, "the 3 high track");
         assert!(busy.text("Checking").is_some());
         assert!(busy.repaint_delay < std::time::Duration::from_secs(1), "the bar keeps moving");
+    }
+
+    #[test]
+    fn a_form_that_has_risen_stops_asking_to_be_drawn() {
+        let ctx = testing::ctx();
+        let draw = |time| {
+            let size = vec2(1200.0, 800.0);
+            testing::frame(&ctx, time, size, vec![], |ui| {
+                let _ = split(ui, Rect::from_min_size(egui::Pos2::ZERO, size), CloseControl::Active, |ui| {
+                    ui.label("A form");
+                });
+            })
+        };
+        assert_eq!(draw(1.0).repaint_delay, std::time::Duration::ZERO, "control: it rises");
+        (1..30).for_each(|i| drop(draw(1.0 + f64::from(i) / 10.0)));
+        assert!(draw(4.1).repaint_delay > std::time::Duration::from_secs(1), "nothing moves any more");
     }
 
     #[test]

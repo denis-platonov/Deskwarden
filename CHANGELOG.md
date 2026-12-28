@@ -17,7 +17,14 @@ Builds from this section report their version with a `-dev` suffix -- see
 
 ## 1.1.7 - 2026-12-27
 
-> When a server is refused for weak protection, Deskwarden now says so.
+> The sign-in and lock screens no longer keep the computer busy, and a server
+> refused for weak protection is told apart from one with a problem.
+
+### Fixed
+
+- The sign-in and lock screens were drawn again and again for as long as they were
+  open. On a Mac that could use a whole processor core for hours, even with the
+  window hidden. They are now drawn only when something changes.
 
 ### Changed
 
