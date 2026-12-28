@@ -15,6 +15,20 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.6 - 2026-12-27
+
+> A security fix for signing in: your master password is safer from a server that
+> has been taken over.
+
+### Security
+
+- Deskwarden refuses to sign in to a server that asks for unusually weak protection
+  of your master password (fewer than 5,000 PBKDF2 rounds, or Argon2id with fewer
+  than 2 passes or 16 MiB). Until now a hostile or hacked server could ask for that,
+  and then guess the master password from what it was sent. Servers with normal
+  settings notice nothing. If yours is refused, raise the key derivation settings
+  in its web vault first.
+
 ## 1.1.5 - 2026-12-27
 
 > Deskwarden comes to the Mac and to Linux, links can go out by email, and a
