@@ -2160,6 +2160,7 @@ mac.address_cloud = bitwarden.com ve bitwarden.eu hesapları Mac'te henüz çal�
 mac.server_unreachable = Sunucuya ulaşılamadı. Adresi ve bağlantınızı kontrol edin.
 mac.server_not_bitwarden = Bu adreste Bitwarden uyumlu bir sunucu yok.
 mac.server_too_many = Çok fazla deneme. Bir dakika bekleyip yeniden deneyin.
+mac.server_weak = Bu sunucu ana parolanızı çok zayıf koruyor, bu yüzden oturum açılmadı. Önce web kasasındaki anahtar türetme (KDF) ayarlarını yükseltin.
 mac.server_trouble = Sunucuda şu anda bir sorun var ({code}). Daha sonra yeniden deneyin.
 mac.server_no_email = Sunucu e-postayla kod gönderemedi. Yeniden deneyin veya başka bir yöntem kullanın.
 mac.server_said = Sunucunun yanıtı: {words}

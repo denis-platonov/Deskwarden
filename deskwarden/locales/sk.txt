@@ -2222,6 +2222,7 @@ mac.address_cloud = Účty bitwarden.com a bitwarden.eu na Macu zatiaľ nefunguj
 mac.server_unreachable = Server nie je dostupný. Skontrolujte adresu a pripojenie.
 mac.server_not_bitwarden = Na tejto adrese nie je server kompatibilný s Bitwardenom.
 mac.server_too_many = Príliš veľa pokusov. Počkajte minútu a skúste to znova.
+mac.server_weak = Tento server chráni vaše hlavné heslo príliš slabo, preto ste neboli prihlásení. Najprv zvýšte nastavenia odvodenia kľúča (KDF) v jeho webovom trezore.
 mac.server_trouble = Server má práve problém ({code}). Skúste to neskôr.
 mac.server_no_email = Server nemohol poslať kód e-mailom. Skúste to znova alebo použite inú metódu.
 mac.server_said = Server odpovedal: {words}

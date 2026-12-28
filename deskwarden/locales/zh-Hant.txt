@@ -2102,6 +2102,7 @@ mac.address_cloud = bitwarden.com 和 bitwarden.eu 帳號在 Mac 上還不能用
 mac.server_unreachable = 無法連線至伺服器。請檢查位址和網路連線。
 mac.server_not_bitwarden = 該位址沒有與 Bitwarden 相容的伺服器。
 mac.server_too_many = 嘗試次數過多。請等待一分鐘後再試一次。
+mac.server_weak = 此伺服器對主密碼的保護過弱，因此未登入。請先在其網頁密碼庫中提高金鑰衍生 (KDF) 設定。
 mac.server_trouble = 伺服器目前有問題（{code}）。請稍後再試。
 mac.server_no_email = 伺服器無法以電子郵件傳送驗證碼。請再試一次，或使用其他方式。
 mac.server_said = 伺服器回應：{words}

@@ -2284,6 +2284,7 @@ mac.address_cloud = Računi bitwarden.com in bitwarden.eu na Macu še ne delujej
 mac.server_unreachable = Strežnik ni dosegljiv. Preverite naslov in povezavo.
 mac.server_not_bitwarden = Na tem naslovu ni strežnika, združljivega z Bitwardnom.
 mac.server_too_many = Preveč poskusov. Počakajte minuto in poskusite znova.
+mac.server_weak = Ta strežnik prešibko varuje vaše glavno geslo, zato niste bili prijavljeni. Najprej povečajte nastavitve izpeljave ključa (KDF) v njegovem spletnem trezorju.
 mac.server_trouble = Strežnik ima trenutno težavo ({code}). Poskusite pozneje.
 mac.server_no_email = Strežnik ni mogel poslati kode po e-pošti. Poskusite znova ali uporabite drug način.
 mac.server_said = Strežnik je odgovoril: {words}

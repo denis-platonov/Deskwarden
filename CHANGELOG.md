@@ -15,6 +15,11 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+### Changed
+
+- A server refused for protecting your master password too weakly is now named as
+  the reason, with what to change on it.
+
 ## 1.1.6 - 2026-12-27
 
 > A security fix for signing in: your master password is safer from a server that

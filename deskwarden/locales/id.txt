@@ -2097,6 +2097,7 @@ mac.address_cloud = Akun bitwarden.com dan bitwarden.eu belum berfungsi di Mac. 
 mac.server_unreachable = Server tidak dapat dijangkau. Periksa alamat dan koneksi Anda.
 mac.server_not_bitwarden = Tidak ada server yang kompatibel dengan Bitwarden di alamat itu.
 mac.server_too_many = Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.
+mac.server_weak = Server ini melindungi kata sandi utama Anda terlalu lemah, jadi Anda tidak dimasukkan. Naikkan dulu pengaturan derivasi kunci (KDF) di brankas webnya.
 mac.server_trouble = Server sedang bermasalah ({code}). Coba lagi nanti.
 mac.server_no_email = Server tidak dapat mengirim kode lewat email. Coba lagi, atau gunakan cara lain.
 mac.server_said = Server menjawab: {words}

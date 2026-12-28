@@ -2221,6 +2221,7 @@ mac.address_cloud = Conturile bitwarden.com și bitwarden.eu nu funcționează �
 mac.server_unreachable = Serverul nu a putut fi contactat. Verifică adresa și conexiunea.
 mac.server_not_bitwarden = La acea adresă nu există un server compatibil cu Bitwarden.
 mac.server_too_many = Prea multe încercări. Așteaptă un minut, apoi încearcă din nou.
+mac.server_weak = Acest server îți protejează prea slab parola principală, așa că nu ai fost conectat. Mărește mai întâi setările de derivare a cheii (KDF) în seiful său web.
 mac.server_trouble = Serverul are o problemă acum ({code}). Încearcă mai târziu.
 mac.server_no_email = Serverul nu a putut trimite un cod pe e-mail. Încearcă din nou sau folosește altă metodă.
 mac.server_said = Serverul a răspuns: {words}

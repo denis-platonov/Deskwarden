@@ -282,6 +282,9 @@ pub enum RestError {
     /// The response was not the shape this module reads. The `&'static str`
     /// names what was missing, never what was there.
     Parse(&'static str),
+    /// The server asks for next to no protection of the master password. It is
+    /// sent nothing made from it: see [`kdf_from`].
+    WeakProtection,
     /// A key could not be derived or a value could not be decrypted.
     Crypto(CryptoError),
     /// A refresh was needed and the session has no refresh token -- which
@@ -340,6 +343,7 @@ impl std::fmt::Display for RestError {
                 write!(f, "the server rejected the request ({error}): {description}")
             }
             Self::Parse(what) => write!(f, "the server's answer was missing {what}"),
+            Self::WeakProtection => f.write_str("the server protects the master password too weakly"),
             Self::Crypto(e) => write!(f, "{e}"),
             Self::NoRefreshToken => {
                 f.write_str("this session has no refresh token and cannot be renewed")
@@ -2802,14 +2806,13 @@ fn string_at(json: &serde_json::Value, key: &str) -> String {
 /// The least that is accepted is the least Bitwarden's own apps accept. A server
 /// that asks for next to nothing would get a password hash it can guess from.
 fn kdf_from(parsed: &PreloginResponse) -> Result<Kdf, RestError> {
-    const WEAK: RestError = RestError::Parse("KDF settings strong enough to be safe");
     let Some(iterations) = parsed.kdf_iterations else {
         return Err(RestError::Parse("the KDF iteration count"));
     };
     match parsed.kdf {
         // 0 is PBKDF2-SHA256. Absent is treated as 0 for one reason: it is
         // the only value that existed before the field did.
-        Some(0) | None if iterations < 5000 => Err(WEAK),
+        Some(0) | None if iterations < 5000 => Err(RestError::WeakProtection),
         Some(0) | None => Ok(Kdf::Pbkdf2 { iterations }),
         Some(1) => {
             // `KdfMemory` is **MiB** on this wire -- see [`Kdf::Argon2id`],
@@ -2820,7 +2823,7 @@ fn kdf_from(parsed: &PreloginResponse) -> Result<Kdf, RestError> {
                 return Err(RestError::Parse("the Argon2id memory or parallelism"));
             };
             if iterations < 2 || memory_mib < 16 || parallelism < 1 {
-                return Err(WEAK);
+                return Err(RestError::WeakProtection);
             }
             Ok(Kdf::Argon2id { iterations, memory_mib, parallelism })
         }
@@ -3040,7 +3043,9 @@ mod tests {
         ] {
             let mut server = crate::test_http::server();
             server.mock("POST", "/identity/accounts/prelogin").with_body(body).create();
-            assert_eq!(RestClient::new(server.url()).prelogin("a@b.c").is_ok(), taken, "{body}");
+            let told = RestClient::new(server.url()).prelogin("a@b.c");
+            assert_eq!(told.is_ok(), taken, "{body}");
+            assert!(taken || told == Err(RestError::WeakProtection), "{body}");
         }
     }
 
@@ -3990,6 +3995,7 @@ mod tests {
                 description: "device_type cannot be blank".to_string(),
             },
             RestError::Parse("an access token"),
+            RestError::WeakProtection,
             RestError::Crypto(CryptoError::MacMismatch),
             RestError::NoRefreshToken,
             RestError::UnsafeId,

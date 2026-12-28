@@ -2097,6 +2097,7 @@ mac.address_cloud = Akaun bitwarden.com dan bitwarden.eu belum berfungsi pada Ma
 mac.server_unreachable = Pelayan tidak dapat dihubungi. Semak alamat dan sambungan anda.
 mac.server_not_bitwarden = Tiada pelayan yang serasi dengan Bitwarden di alamat itu.
 mac.server_too_many = Terlalu banyak cubaan. Tunggu seminit, kemudian cuba lagi.
+mac.server_weak = Pelayan ini melindungi kata laluan induk anda dengan terlalu lemah, jadi anda tidak dilog masuk. Tingkatkan dahulu tetapan terbitan kunci (KDF) dalam peti besi webnya.
 mac.server_trouble = Pelayan menghadapi masalah sekarang ({code}). Cuba lagi nanti.
 mac.server_no_email = Pelayan tidak dapat menghantar kod melalui e-mel. Cuba lagi, atau gunakan cara lain.
 mac.server_said = Pelayan menjawab: {words}

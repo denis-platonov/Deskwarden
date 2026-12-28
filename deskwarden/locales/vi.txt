@@ -2097,6 +2097,7 @@ mac.address_cloud = Tài khoản bitwarden.com và bitwarden.eu chưa dùng đư
 mac.server_unreachable = Không thể kết nối với máy chủ. Hãy kiểm tra địa chỉ và kết nối.
 mac.server_not_bitwarden = Không có máy chủ tương thích với Bitwarden tại địa chỉ đó.
 mac.server_too_many = Thử quá nhiều lần. Hãy đợi một phút rồi thử lại.
+mac.server_weak = Máy chủ này bảo vệ mật khẩu chính của bạn quá yếu nên bạn chưa được đăng nhập. Trước tiên hãy tăng cài đặt dẫn xuất khóa (KDF) trong kho web của máy chủ.
 mac.server_trouble = Máy chủ đang gặp sự cố ({code}). Hãy thử lại sau.
 mac.server_no_email = Máy chủ không thể gửi mã qua email. Hãy thử lại hoặc dùng cách khác.
 mac.server_said = Máy chủ trả lời: {words}

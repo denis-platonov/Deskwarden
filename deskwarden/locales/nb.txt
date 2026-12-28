@@ -2191,6 +2191,7 @@ mac.address_cloud = Kontoer på bitwarden.com og bitwarden.eu virker ikke på Ma
 mac.server_unreachable = Serveren kunne ikke nås. Kontroller adressen og tilkoblingen din.
 mac.server_not_bitwarden = Det finnes ingen Bitwarden-kompatibel server på den adressen.
 mac.server_too_many = For mange forsøk. Vent et minutt, og prøv igjen.
+mac.server_weak = Denne serveren beskytter hovedpassordet ditt for svakt, så du ble ikke logget inn. Øk først innstillingene for nøkkelavledning (KDF) i netthvelvet.
 mac.server_trouble = Serveren har et problem akkurat nå ({code}). Prøv igjen senere.
 mac.server_no_email = Serveren kunne ikke sende en kode på e-post. Prøv igjen, eller bruk en annen metode.
 mac.server_said = Serveren svarte: {words}

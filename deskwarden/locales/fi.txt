@@ -2164,6 +2164,7 @@ mac.address_cloud = Bitwarden.com- ja bitwarden.eu-tilit eivät vielä toimi Mac
 mac.server_unreachable = Palvelimeen ei saatu yhteyttä. Tarkista osoite ja yhteytesi.
 mac.server_not_bitwarden = Tuossa osoitteessa ei ole Bitwarden-yhteensopivaa palvelinta.
 mac.server_too_many = Liian monta yritystä. Odota hetki ja yritä sitten uudelleen.
+mac.server_weak = Tämä palvelin suojaa pääsalasanasi liian heikosti, joten sinua ei kirjattu sisään. Nosta ensin avaimen johtamisen (KDF) asetuksia sen verkkoholvissa.
 mac.server_trouble = Palvelimella on juuri nyt ongelma ({code}). Yritä myöhemmin uudelleen.
 mac.server_no_email = Palvelin ei voinut lähettää koodia sähköpostilla. Yritä uudelleen tai käytä toista tapaa.
 mac.server_said = Palvelin vastasi: {words}

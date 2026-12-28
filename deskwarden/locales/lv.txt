@@ -2226,6 +2226,7 @@ mac.address_cloud = bitwarden.com un bitwarden.eu konti Mac datorā vēl nedarbo
 mac.server_unreachable = Neizdevās sasniegt serveri. Pārbaudiet adresi un savienojumu.
 mac.server_not_bitwarden = Šajā adresē nav ar Bitwarden saderīga servera.
 mac.server_too_many = Pārāk daudz mēģinājumu. Uzgaidiet minūti un mēģiniet vēlreiz.
+mac.server_weak = Šis serveris pārāk vāji aizsargā jūsu galveno paroli, tāpēc pieteikšanās nenotika. Vispirms palieliniet atslēgas atvasināšanas (KDF) iestatījumus tā tīmekļa glabātuvē.
 mac.server_trouble = Serverim pašlaik ir problēma ({code}). Mēģiniet vēlāk.
 mac.server_no_email = Serveris nevarēja nosūtīt kodu e-pastā. Mēģiniet vēlreiz vai izmantojiet citu veidu.
 mac.server_said = Serveris atbildēja: {words}

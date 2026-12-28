@@ -2160,6 +2160,7 @@ mac.address_cloud = A bitwarden.com- és bitwarden.eu-fiókok még nem működne
 mac.server_unreachable = A kiszolgáló nem érhető el. Ellenőrizze a címet és a kapcsolatot.
 mac.server_not_bitwarden = Ezen a címen nincs Bitwarden-kompatibilis kiszolgáló.
 mac.server_too_many = Túl sok próbálkozás. Várjon egy percet, majd próbálja újra.
+mac.server_weak = Ez a kiszolgáló túl gyengén védi a mesterjelszavát, ezért nem történt bejelentkezés. Előbb növelje a kulcsszármaztatás (KDF) beállításait a webes széfjében.
 mac.server_trouble = A kiszolgálónak most gondja van ({code}). Próbálja később.
 mac.server_no_email = A kiszolgáló nem tudott kódot küldeni e-mailben. Próbálja újra, vagy használjon más módszert.
 mac.server_said = A kiszolgáló válasza: {words}

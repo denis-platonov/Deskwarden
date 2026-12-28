@@ -2722,7 +2722,11 @@ fn start_direct_rest(
 ) -> Result<crate::rest::api::LoginOutcome, String> {
     let client = crate::rest::api::RestClient::new(server_url);
     let device = crate::rest::api::Device::windows_desktop(device_id, DEVICE_NAME);
-    client.authenticate(email, password, &device).map_err(|e| e.to_string())
+    client.authenticate(email, password, &device).map_err(|e| match e {
+        // The one refusal a person can do something about on the server.
+        crate::rest::api::RestError::WeakProtection => crate::i18n::t("mac.server_weak").to_string(),
+        e => e.to_string(),
+    })
 }
 
 fn send_direct_rest_email(challenge: &crate::rest::api::Challenge) -> Result<(), String> {

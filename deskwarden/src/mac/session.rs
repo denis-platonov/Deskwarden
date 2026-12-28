@@ -663,6 +663,7 @@ fn rest_message(error: &RestError) -> String {
         RestError::Status(code) if *code >= 500 => {
             tf("mac.server_trouble", &[("code", &code.to_string())])
         }
+        RestError::WeakProtection => t("mac.server_weak").into(),
         RestError::CodeNotSent(_) => t("mac.server_no_email").into(),
         RestError::Rejected { description, .. } if !description.trim().is_empty() => {
             tf("mac.server_said", &[("words", description.trim())])
@@ -808,6 +809,18 @@ pub(crate) mod tests {
         let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
         session.ask(sign_in(&server.url()));
         assert!(matches!(wait(&session), WorkerTold::WrongPassword));
+    }
+
+    #[test]
+    fn a_server_with_weak_protection_is_told_nothing_and_the_person_is_told_why() {
+        let mut server = server();
+        server.mock("POST", "/identity/accounts/prelogin").with_body(r#"{"kdf":0,"kdfIterations":1}"#).create();
+        let token = server.mock("POST", "/identity/connect/token").expect(0).create();
+        let session = Worker::start(TouchId::system(None), SharingSetup::none(), || {});
+        session.ask(sign_in(&server.url()));
+        let WorkerTold::SignInFailed(why) = wait(&session) else { panic!("it signed in") };
+        assert_eq!(why, t("mac.server_weak"));
+        token.assert();
     }
 
     #[test]

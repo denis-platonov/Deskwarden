@@ -2249,6 +2249,7 @@ mac.address_cloud = Les comptes bitwarden.com et bitwarden.eu ne fonctionnent pa
 mac.server_unreachable = Le serveur est injoignable. Vérifiez l'adresse et votre connexion.
 mac.server_not_bitwarden = Il n'y a pas de serveur compatible Bitwarden à cette adresse.
 mac.server_too_many = Trop de tentatives. Attendez une minute, puis réessayez.
+mac.server_weak = Ce serveur protège trop faiblement votre mot de passe principal, vous n'avez donc pas été connecté. Augmentez d'abord les paramètres de dérivation de clé (KDF) dans son coffre web.
 mac.server_trouble = Le serveur rencontre un problème en ce moment ({code}). Réessayez plus tard.
 mac.server_no_email = Le serveur n'a pas pu envoyer de code par e-mail. Réessayez ou utilisez une autre méthode.
 mac.server_said = Le serveur a répondu : {words}

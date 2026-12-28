@@ -2102,6 +2102,7 @@ mac.address_cloud = bitwarden.com と bitwarden.eu のアカウントは Mac で
 mac.server_unreachable = サーバーに接続できませんでした。アドレスと接続を確認してください。
 mac.server_not_bitwarden = そのアドレスに Bitwarden 互換のサーバーはありません。
 mac.server_too_many = 試行回数が多すぎます。1 分待ってからもう一度お試しください。
+mac.server_weak = このサーバーはマスターパスワードの保護が弱すぎるため、ログインしませんでした。先にサーバーのウェブ保管庫で鍵導出（KDF）の設定を強くしてください。
 mac.server_trouble = サーバーで問題が起きています（{code}）。あとでもう一度お試しください。
 mac.server_no_email = サーバーがコードをメールで送れませんでした。もう一度試すか、別の方法を使ってください。
 mac.server_said = サーバーからの応答: {words}
