@@ -17,7 +17,8 @@ Builds from this section report their version with a `-dev` suffix -- see
 
 ## 1.1.8 - 2026-12-29
 
-> Two small fixes to how the list and one-time codes look.
+> Two small fixes to how the list and one-time codes look, and a security
+> update to a library.
 
 ### Fixed
 
@@ -25,6 +26,12 @@ Builds from this section report their version with a `-dev` suffix -- see
   ring. They are now in the middle of it.
 - The letters on an item's tile skip brackets and other symbols: "Windows (OMF)"
   shows "WO", not "W(".
+
+### Security
+
+- `tiny_http`, the library behind the web server Deskwarden runs for its own parts
+  on this computer, is now 0.12.2. It fixes two weaknesses in how requests and
+  headers are read (RUSTSEC-2026-0729 and RUSTSEC-2026-0730).
 
 ## 1.1.7 - 2026-12-27
 
