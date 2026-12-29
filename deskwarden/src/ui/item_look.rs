@@ -114,12 +114,17 @@ pub fn item_bank(item: &VaultItem) -> Option<Bank> {
 }
 
 /// A row's initials (spec 3.2): two words give their first letters, one word
-/// its first two, nothing a `?`; upper-cased.
+/// its first two, nothing a `?`; upper-cased. Only letters and digits count:
+/// `Windows (OMF)` is `WO`, and a word of symbols alone is no word. A mark
+/// inside a word doesn't split it, so `O'Reilly Media` is `OM`.
 pub fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace();
+    let mut words = name
+        .split_whitespace()
+        .map(|w| w.chars().filter(|c| c.is_alphanumeric()))
+        .filter(|w| w.clone().next().is_some());
     let text: String = match (words.next(), words.next()) {
-        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect(),
-        (Some(a), None) => a.chars().take(2).collect(),
+        (Some(a), Some(b)) => a.take(1).chain(b.take(1)).collect(),
+        (Some(a), None) => a.take(2).collect(),
         _ => "?".to_string(),
     };
     text.to_uppercase()
@@ -157,4 +162,30 @@ pub fn row_look(item: &VaultItem, icon: Option<&TextureHandle>) -> avatar::Look 
     }
     let (bg, fg) = avatar::initials_colours(&item.name);
     avatar::Look::Initials { text: initials(&item.name), bg, fg }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initials;
+
+    #[test]
+    fn a_rows_initials_are_letters_and_digits_only() {
+        for (name, tile) in [
+            ("Windows (OMF)", "WO"),
+            ("Vantage VPN", "VV"),
+            ("Ledgerline", "LE"),
+            ("booking.com", "BO"),
+            ("Remote \u{2014} Bastion", "RB"),
+            ("[work] mail", "WM"),
+            ("O'Reilly Media", "OM"),
+            ("a.novak", "AN"),
+            ("#1 bank", "1B"),
+            ("(x)", "X"),
+            ("\u{41f}\u{43e}\u{447}\u{442}\u{430} (\u{434}\u{43e}\u{43c})", "\u{41f}\u{414}"),
+            ("***", "?"),
+            ("  ", "?"),
+        ] {
+            assert_eq!(initials(name), tile, "{name:?}");
+        }
+    }
 }
