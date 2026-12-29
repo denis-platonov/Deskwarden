@@ -15,6 +15,17 @@ Builds from this section report their version with a `-dev` suffix -- see
 `-dev`, the build is from the working tree and not from a
 [GitHub release](https://github.com/denis-platonov/deskwarden/releases).
 
+## 1.1.8 - 2026-12-29
+
+> Two small fixes to how the list and one-time codes look.
+
+### Fixed
+
+- The seconds left on a one-time code sat slightly up and to the left in their
+  ring. They are now in the middle of it.
+- The letters on an item's tile skip brackets and other symbols: "Windows (OMF)"
+  shows "WO", not "W(".
+
 ## 1.1.7 - 2026-12-27
 
 > The sign-in and lock screens no longer keep the computer busy, and a server
