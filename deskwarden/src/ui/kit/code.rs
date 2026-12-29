@@ -69,15 +69,81 @@ pub fn ring_points(centre: egui::Pos2, radius: f32, fraction: f32) -> Vec<egui::
         .collect()
 }
 
+/// Where the ring's centre and its number's corner go, for a ring wanted about
+/// `centre`: the middle of what the digits paint on the middle of the ring.
+/// A line box is no guide, having uneven room on every side of a digit, and
+/// text lands on whole pixels, so the ring gives way by less than one.
+///
+/// `ink` is what this number paints and `zero` what a 0 does, both from their
+/// galley's corner. The height is always the 0's, so that the number keeps
+/// one baseline as it counts. Across, an odd width of ink centres on half a
+/// pixel and an even one on a whole one; the ring stands between the two, a
+/// quarter from either, and doesn't move with the seconds.
+fn ring_places(centre: egui::Pos2, ink: egui::Rect, zero: egui::Rect, ppp: f32) -> (egui::Pos2, egui::Pos2) {
+    let ring_x = ((centre.x * ppp).floor() + 0.25) / ppp;
+    let text_x = ((ring_x - ink.center().x) * ppp).round() / ppp;
+    let text_y = ((centre.y - zero.center().y) * ppp).round() / ppp;
+    (egui::pos2(ring_x, text_y + zero.center().y), egui::pos2(text_x, text_y))
+}
+
 /// The ring about `centre`, 30 across, with the seconds left inside it.
 pub fn paint_ring(ui: &egui::Ui, centre: egui::Pos2, seconds_left: u8, period: u16, ink: egui::Color32) {
     let p = tokens::palette(ui.ctx());
+    let role = tokens::Role { size: 12.0, face: theme::BOLD, tracking_em: 0.0 };
+    let set = |text: &str| ui.painter().layout_job(tokens::job(role, text, p.text_icon));
+    let seconds = set(&seconds_left.to_string());
+    let (centre, corner) = ring_places(centre, seconds.mesh_bounds, set("0").mesh_bounds, ui.pixels_per_point());
     ui.painter().circle_stroke(centre, 15.0, egui::Stroke::new(4.0, p.badge_bg));
     let points = ring_points(centre, 15.0, fraction(seconds_left, period));
     if points.len() >= 2 {
         ui.painter().add(egui::Shape::line(points, egui::Stroke::new(4.0, ink)));
     }
-    let role = tokens::Role { size: 12.0, face: theme::BOLD, tracking_em: 0.0 };
-    let seconds = ui.painter().layout_job(tokens::job(role, &seconds_left.to_string(), p.text_icon));
-    ui.painter().galley(centre - seconds.size() / 2.0, seconds, p.text_icon);
+    ui.painter().galley(corner, seconds, p.text_icon);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::testing::ctx;
+    use eframe::egui::{pos2, vec2, Event, Rect, Shape};
+
+    /// Every second of a minute, at the scalings Windows offers and one
+    /// between: the digits' own ink is on the ring's centre to within half a
+    /// pixel, and the ring stays put while they count.
+    #[test]
+    fn the_seconds_stand_in_the_middle_of_their_ring() {
+        for ppp in [1.0_f32, 1.1, 1.25, 1.5, 1.75, 2.0] {
+            for at in [pos2(40.0, 40.0), pos2(40.4, 40.7)] {
+                let ctx = ctx();
+                ctx.set_pixels_per_point(ppp);
+                let mut rings: Vec<egui::Pos2> = Vec::new();
+                for left in 1..=60u8 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(200.0, 200.0))),
+                        events: Vec::<Event>::new(),
+                        ..Default::default()
+                    };
+                    let out = ctx.run_ui(input, |ui| paint_ring(ui, at, left, 60, egui::Color32::BLUE));
+                    let (mut ring, mut ink) = (None, None);
+                    for clipped in &out.shapes {
+                        match &clipped.shape {
+                            Shape::Circle(c) => ring = Some(c.center),
+                            Shape::Text(t) => {
+                                // As the tessellator does it: the corner on a whole pixel.
+                                let corner = (t.pos.to_vec2() * ppp).round() / ppp;
+                                ink = Some(t.galley.mesh_bounds.translate(corner));
+                            }
+                            _ => {}
+                        }
+                    }
+                    let (ring, ink) = (ring.expect("a ring"), ink.expect("its number"));
+                    let off = (ink.center() - ring) * ppp;
+                    assert!(off.x.abs() <= 0.3 && off.y.abs() <= 0.55, "{left} at {ppp}: {off:?} pixels off");
+                    assert!((ring - at).length() * ppp < 1.0, "{left} at {ppp}: the ring moved to {ring:?}");
+                    rings.push(ring);
+                }
+                assert!(rings.windows(2).all(|w| w[0] == w[1]), "the ring moves as it counts at {ppp}");
+            }
+        }
+    }
 }
